@@ -4,7 +4,7 @@ import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { Icon, SnackbarHost } from './components/ui';
 import { db } from './db';
 import { resumeDownloads } from './lib/downloads';
-import { maybeAutoUpdate } from './lib/library';
+import { maybeAutoUpdate, wrapDirectCoverUrls } from './lib/library';
 import { loadRepos } from './lib/repos';
 import { startSync } from './lib/sync';
 import { loadAccount } from './lib/account';
@@ -53,6 +53,7 @@ export default function App() {
     loadRunner();
     loadAccount();
     startSync();
+    wrapDirectCoverUrls().catch((e) => console.warn('cover links', e));
   }, []);
   // re-render screens when server-run extensions are installed or removed
   runnerStore.use();

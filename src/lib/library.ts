@@ -9,11 +9,24 @@ import {
   type Manga,
 } from '../db';
 import { getSettings, setSettings } from '../settings';
-import { getSource, sourceName } from '../sources';
+import { getSource, localSource, sourceName } from '../sources';
+import { runnerCoverUrl } from '../sources/runner';
 import type { SChapter, SManga } from '../sources/types';
 import { enqueueDownloads } from './downloads';
 import { createStore, errorMessage, toast } from './store';
 import { markLocalOnly } from './sync';
+
+/**
+ * Covers stored as direct links (from the old built-in MangaDex source, which used /proxy) load through the
+ * source's extension on the server instead, like every other cover. Runs at start; the change syncs.
+ */
+export async function wrapDirectCoverUrls() {
+  const direct = await db.manga.filter((m) => !!m.thumbnailUrl && /^https?:\/\//i.test(m.thumbnailUrl) && m.sourceId !== localSource.id).toArray();
+  if (!direct.length) return;
+  await db.transaction('rw', db.manga, async () => {
+    for (const m of direct) await db.manga.update(m.id, { thumbnailUrl: runnerCoverUrl(m.sourceId, m.thumbnailUrl) });
+  });
+}
 
 /** Insert or refresh a manga seen while browsing (like Tachiyomi's networkToLocalManga). */
 export async function upsertNetworkManga(sourceId: string, s: SManga): Promise<Manga> {
