@@ -18,7 +18,7 @@ export function SourceIcon({ source }: { source: Pick<Source, 'extensionId' | 'n
     );
   const icon =source.extensionId.startsWith('runner:') ? repoExtension(source.extensionId.slice(7))?.iconUrl : undefined;
   if (icon) return <img src={icon} alt="" width={40} height={40} loading="lazy" style={{ borderRadius: 10, flexShrink: 0 }} />;
-  const colors: Record<string, string> = { mangadex: '#FF6740' };
+  const colors: Record<string, string> = {};
   return (
     <div className="source-icon" style={{ background: colors[source.extensionId] ?? '#607D8B' }}>
       {source.name.slice(0, 2).toUpperCase()}

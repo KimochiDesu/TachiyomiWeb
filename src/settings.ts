@@ -80,9 +80,6 @@ export interface Settings {
   installedExtensions: string[];
   extensionRepos: string[];
   showNsfwExtensions: boolean;
-  mangadexContentRating: string[];
-  mangadexDataSaver: boolean;
-  mangadexCoverQuality: 'original' | '512' | '256';
   // More
   downloadedOnly: boolean;
   incognito: boolean;
@@ -145,15 +142,12 @@ export const DEFAULT_SETTINGS: Settings = {
   hideInLibrary: false,
   pinnedSources: [],
   lastUsedSource: '',
-  installedExtensions: ['mangadex'],
+  installedExtensions: [],
   extensionRepos: [
     'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb',
     'https://raw.githubusercontent.com/mojuru/cursed-manga-repo/repo/index.pb',
   ],
   showNsfwExtensions: true,
-  mangadexContentRating: ['safe', 'suggestive'],
-  mangadexDataSaver: false,
-  mangadexCoverQuality: '512',
   downloadedOnly: false,
   incognito: false,
   syncEnabled: true,

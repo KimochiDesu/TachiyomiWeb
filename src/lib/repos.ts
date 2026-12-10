@@ -41,9 +41,7 @@ export interface RepoIndex {
 const FORMAT = 2;
 
 /** Repo packages that have a web-native implementation, mapped to the built-in extension id. */
-export const WEB_IMPLEMENTATIONS: Record<string, string> = {
-  'eu.kanade.tachiyomi.extension.all.mangadex': 'mangadex',
-};
+export const WEB_IMPLEMENTATIONS: Record<string, string> = {};
 
 // ---------- protobuf ----------
 type Msg = Map<number, (bigint | Uint8Array)[]>;

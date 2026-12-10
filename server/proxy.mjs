@@ -3,10 +3,8 @@
 // not be used as an open proxy.
 import { Readable } from 'node:stream';
 
-const ALLOWED_HOSTS = [
-  /(^|\.)mangadex\.org$/i,
-  /(^|\.)mangadex\.network$/i,
-];
+// Empty: every source now runs as an extension on the server, which fetches its own pages and images.
+const ALLOWED_HOSTS = [];
 
 const USER_AGENT = 'TachiyomiWeb/1.0 (+https://github.com/jobobby04/TachiyomiSY)';
 

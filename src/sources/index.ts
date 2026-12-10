@@ -1,11 +1,11 @@
 import { repoSource } from '../lib/repos';
 import { getSettings } from '../settings';
 import { localSource } from './local';
-import { mangadexExtension } from './mangadex';
 import { runnerSource, runnerSources } from './runner';
 import type { Extension, Source } from './types';
 
-export const EXTENSIONS: Extension[] = [mangadexExtension];
+/** Extensions built into the web app. None: every source comes from an extension repo, run on the server. */
+export const EXTENSIONS: Extension[] = [];
 
 const allSources = new Map<string, Source>();
 for (const ext of EXTENSIONS) for (const s of ext.createSources()) allSources.set(s.id, s);

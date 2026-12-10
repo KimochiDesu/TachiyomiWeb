@@ -19,7 +19,7 @@ import {
 } from '../sources/runner';
 import { getSettings, setSettings, useSettings } from '../settings';
 import { EXTENSIONS, getEnabledSources, getSource, localSource, sourceName } from '../sources';
-import { LANGUAGE_NAMES } from '../sources/mangadex';
+import { LANGUAGE_NAMES } from '../sources/languages';
 import type { Source } from '../sources/types';
 
 type BrowseTab = 'sources' | 'feed' | 'extensions' | 'migrate';
@@ -481,7 +481,6 @@ function ExtensionsTab({ query }: { query: string }) {
         Repo extensions run on the server this site is hosted on, so they work the same on every device. They're checked against the repo's signing key before
         they're loaded. Change shown languages with the language button above.
       </p>
-      {settingsFor === 'mangadex' && <MangaDexSettings onClose={() => setSettingsFor(null)} />}
       {runnerSettings && <RunnerExtensionSettings extension={runnerSettings} onClose={() => setRunnerSettings(null)} />}
       {unavailable && (
         <Dialog
@@ -655,42 +654,6 @@ function RunnerExtensionSettings({ extension, onClose }: { extension: RunnerExte
             ))}
         </Dialog>
       )}
-    </Dialog>
-  );
-}
-
-export function MangaDexSettings({ onClose }: { onClose: () => void }) {
-  const st = useSettings();
-  const ratings = ['safe', 'suggestive', 'erotica', 'pornographic'];
-  return (
-    <Dialog title="MangaDex" flush onClose={onClose} actions={<button className="btn text" onClick={onClose}>Close</button>}>
-      <div className="list-header">Default content rating</div>
-      {ratings.map((r) => (
-        <CheckRow
-          key={r}
-          label={r[0].toUpperCase() + r.slice(1)}
-          checked={st.mangadexContentRating.includes(r)}
-          onChange={(v) => setSettings({ mangadexContentRating: v ? [...st.mangadexContentRating, r] : st.mangadexContentRating.filter((x) => x !== r) })}
-        />
-      ))}
-      <div className="list-header">Images</div>
-      <div className="row" onClick={() => setSettings({ mangadexDataSaver: !st.mangadexDataSaver })}>
-        <div className="body">
-          <div>Data saver</div>
-          <div className="secondary-text wrap">Use compressed images for reading and downloading</div>
-        </div>
-        <Switch checked={st.mangadexDataSaver} onChange={(v) => setSettings({ mangadexDataSaver: v })} />
-      </div>
-      <div className="list-header">Cover quality</div>
-      {(
-        [
-          ['original', 'Original'],
-          ['512', 'Medium'],
-          ['256', 'Low'],
-        ] as const
-      ).map(([v, l]) => (
-        <RadioRow key={v} label={l} checked={st.mangadexCoverQuality === v} onClick={() => setSettings({ mangadexCoverQuality: v })} />
-      ))}
     </Dialog>
   );
 }

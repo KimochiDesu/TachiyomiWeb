@@ -13,7 +13,7 @@ import { accountStore } from '../lib/account';
 import AccountSettings from './AccountSettings';
 import { runnerStore } from '../sources/runner';
 import { COLOR_SCHEMES } from '../theme';
-import { LanguagesDialog, MangaDexSettings } from './Browse';
+import { LanguagesDialog } from './Browse';
 import { SwitchRow } from './Library';
 
 const SECTIONS = [
@@ -370,12 +370,10 @@ function BrowseSettings() {
   const st = useSettings();
   const nav = useNavigate();
   const [langs, setLangs] = useState(false);
-  const [md, setMd] = useState(false);
   return (
     <>
       <Header>Sources</Header>
       <Pref title="Languages" sub={st.enabledLanguages.filter((l) => l !== 'all').join(', ') || 'None'} onClick={() => setLangs(true)} />
-      <Pref title="MangaDex settings" sub="Content rating, data saver, cover quality" onClick={() => setMd(true)} />
       <SwitchRow label="Hide entries already in library" value={st.hideInLibrary} onChange={(v) => setSettings({ hideInLibrary: v })} />
       <Header>Extensions</Header>
       <Pref title="Extension repos" sub={`${st.extensionRepos.length} repos`} onClick={() => nav('/browse/repos')} />
@@ -392,7 +390,6 @@ function BrowseSettings() {
         }}
       />
       {langs && <LanguagesDialog onClose={() => setLangs(false)} />}
-      {md && <MangaDexSettings onClose={() => setMd(false)} />}
     </>
   );
 }
@@ -461,7 +458,7 @@ function DataSettings() {
       </div>
       <Pref
         title="Backups are Tachiyomi / Mihon / TachiyomiSY compatible (.tachibk)"
-        sub="Restore your Android library here, or take your web library back to the app. MangaDex entries open directly; entries from other sources show as 'Source not installed' but keep their read progress."
+        sub="Restore your Android library here, or take your web library back to the app. Entries open once their source's extension is installed; until then they show as 'Source not installed' but keep their read progress."
       />
       {busy && (
         <div className="row" style={{ cursor: 'default' }}>
@@ -568,10 +565,6 @@ function Advanced() {
       <Pref title="Reset all settings" sub="Library, reader and appearance settings go back to defaults" onClick={() => setConfirm('settings')} />
       <Pref title="Delete all app data" sub="Library, history, downloads, local source and settings" onClick={() => setConfirm('all')} />
       <Header>Network</Header>
-      <Pref
-        title="Source proxy"
-        sub="Built-in sources are reached through this site's /proxy endpoint, which only allows their hosts."
-      />
       <Pref title="Extension runner" sub={runnerSummary} />
       {confirm === 'downloads' && (
         <ConfirmDialog
