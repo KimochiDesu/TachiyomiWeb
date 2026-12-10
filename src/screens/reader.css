@@ -1,0 +1,216 @@
+.reader {
+  min-height: 100vh;
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.reader .ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reader-center {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+}
+.pager {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: pan-y pinch-zoom;
+}
+.pager.scale-fitWidth,
+.pager.scale-original,
+.pager.scale-fitHeight,
+.pager.zoomed {
+  overflow: auto;
+  align-items: flex-start;
+}
+.pager.scale-fitHeight {
+  align-items: center;
+}
+.spread {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+.spread.rtl {
+  flex-direction: row-reverse;
+}
+.pager.scale-fitWidth .spread,
+.pager.scale-original .spread,
+.pager.zoomed .spread {
+  height: auto;
+  min-height: 100%;
+}
+.page {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+.page img {
+  display: block;
+}
+.pager .page {
+  max-width: 100%;
+  max-height: 100%;
+}
+.pager .page.half {
+  max-width: 50%;
+}
+.pager.scale-fitScreen .page img {
+  max-width: 100%;
+  max-height: 100vh;
+  object-fit: contain;
+}
+.pager.scale-fitScreen .page.half img {
+  max-width: 50vw;
+}
+.pager.scale-fitWidth .page {
+  width: 100%;
+  max-height: none;
+}
+.pager.scale-fitWidth .page.half {
+  width: 50%;
+}
+.pager.scale-fitWidth .page img {
+  width: 100%;
+  height: auto;
+}
+.pager.scale-fitHeight .page {
+  max-width: none;
+}
+.pager.scale-fitHeight .page img {
+  height: 100vh;
+  width: auto;
+}
+.pager.scale-original .page {
+  max-width: none;
+  max-height: none;
+}
+.pager.zoomed .page img {
+  max-width: none !important;
+  max-height: none !important;
+  width: 200vw !important;
+  height: auto !important;
+}
+.pager.zoomed .page.half img {
+  width: 100vw !important;
+}
+.page-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 40px;
+  opacity: 0.8;
+  min-height: 60vh;
+  justify-content: center;
+}
+.page-status .spinner {
+  margin: 0;
+}
+.webtoon {
+  max-width: 900px;
+  margin: 0 auto;
+  overflow-anchor: auto;
+}
+.webtoon .page {
+  width: 100%;
+  min-height: 0;
+}
+.webtoon .page:not(.loaded) {
+  min-height: 80vh;
+}
+.webtoon .page img {
+  width: 100%;
+  height: auto;
+}
+.webtoon.gap > div + div {
+  margin-top: 12px;
+}
+.transition {
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 32px;
+  text-align: center;
+}
+.pager .transition {
+  width: min(480px, 90vw);
+  height: auto;
+}
+.page-number {
+  position: fixed;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  font-size: 13px;
+  font-weight: 500;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 6px #000;
+  pointer-events: none;
+  z-index: 5;
+}
+.reader-top,
+.reader-bottom {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  background: color-mix(in srgb, var(--surface-container) 94%, transparent);
+  color: var(--on-surface);
+  animation: fade 0.15s;
+}
+.reader-top {
+  top: 0;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+.reader-bottom {
+  bottom: 0;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+}
+.reader-slider {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.slider-pill {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  height: 48px;
+  border-radius: 24px;
+  background: var(--surface-container-high);
+  font-size: 13px;
+}
+.reader-actions {
+  display: flex;
+  justify-content: space-around;
+  max-width: 480px;
+  margin: 4px auto 0;
+}

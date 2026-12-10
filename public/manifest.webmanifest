@@ -1,0 +1,14 @@
+{
+  "name": "Tachiyomi Web",
+  "short_name": "Tachiyomi",
+  "description": "Free and open source manga reader for the web",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1B1B1F",
+  "theme_color": "#1B1B1F",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

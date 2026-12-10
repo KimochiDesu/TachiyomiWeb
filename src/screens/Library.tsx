@@ -1,0 +1,524 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { CategoryPickerDialog, MangaCard, MangaGrid, type CardBadge } from '../components/manga';
+import {
+  CheckRow,
+  Dialog,
+  Empty,
+  IconButton,
+  OverflowMenu,
+  RadioRow,
+  SearchBar,
+  Sheet,
+  SortRow,
+  Spinner,
+  Switch,
+  Tabs,
+  TopBar,
+  TriRow,
+} from '../components/ui';
+import { db, displayTitle, MangaStatus, STATUS_LABEL, type TriState } from '../db';
+import { deleteDownloads, enqueueDownloads } from '../lib/downloads';
+import { coverRef } from '../lib/images';
+import { cancelLibraryUpdate, libraryUpdate, markMangaRead, nextUnread, setMangaCategories, updateLibrary } from '../lib/library';
+import { useLibrary, type LibraryEntry } from '../lib/libraryData';
+import { mangaPath, readerPath } from '../lib/routes';
+import { toast } from '../lib/store';
+import { setSettings, useSettings, type LibrarySort, type Settings } from '../settings';
+import { knownSource, sourceName } from '../sources';
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+function tri(v: TriState, cond: boolean) {
+  return v === 0 || (v === 1 ? cond : !cond);
+}
+
+const SORTS: { value: LibrarySort; label: string }[] = [
+  { value: 'alpha', label: 'Alphabetically' },
+  { value: 'total', label: 'Total chapters' },
+  { value: 'lastRead', label: 'Last read' },
+  { value: 'lastUpdate', label: 'Last update check' },
+  { value: 'unread', label: 'Unread count' },
+  { value: 'latestChapter', label: 'Latest chapter' },
+  { value: 'dateAdded', label: 'Date added' },
+  { value: 'random', label: 'Random' },
+];
+
+interface Group {
+  key: string;
+  name: string;
+  entries: LibraryEntry[];
+  categoryId?: number;
+}
+
+export default function Library() {
+  const nav = useNavigate();
+  const st = useSettings();
+  const library = useLibrary();
+  const categories = useLiveQuery(() => db.categories.orderBy('order').toArray(), []) ?? [];
+  const update = libraryUpdate.use();
+  const [tab, setTab] = useState<string>(() => sessionStorage.getItem('library-tab') ?? '');
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [dialog, setDialog] = useState<'categories' | 'delete' | null>(null);
+  const [seed] = useState(() => Math.random());
+
+  useEffect(() => sessionStorage.setItem('library-tab', tab), [tab]);
+
+  const filtered = useMemo(() => {
+    if (!library) return [];
+    const q = query.trim().toLowerCase();
+    return library.filter((e) => {
+      const m = e.manga;
+      if (st.downloadedOnly && e.downloaded === 0) return false;
+      if (!tri(st.filterDownloaded, e.downloaded > 0 || m.sourceId === '0')) return false;
+      if (!tri(st.filterUnread, e.unread > 0)) return false;
+      if (!tri(st.filterStarted, e.read > 0 || e.chapters.some((c) => c.lastPageRead > 0))) return false;
+      if (!tri(st.filterBookmarked, e.bookmarks > 0)) return false;
+      if (!tri(st.filterCompleted, (m.custom?.status ?? m.status) === MangaStatus.Completed)) return false;
+      if (q) {
+        const hay = [displayTitle(m), m.title, m.author, m.artist, ...(m.custom?.genres ?? m.genres), sourceName(m.sourceId)]
+          .filter(Boolean)
+          .join('\n')
+          .toLowerCase();
+        // comma separated terms, "-term" excludes (Tachiyomi tag search)
+        const terms = q.split(',').map((t) => t.trim()).filter(Boolean);
+        for (const t of terms) {
+          if (t.startsWith('-')) {
+            if (hay.includes(t.slice(1))) return false;
+          } else if (!hay.includes(t)) return false;
+        }
+      }
+      return true;
+    });
+  }, [library, query, st]);
+
+  const sorted = useMemo(() => {
+    const dir = st.librarySortDesc ? -1 : 1;
+    const key = (e: LibraryEntry): number => {
+      switch (st.librarySort) {
+        case 'total':
+          return e.total;
+        case 'lastRead':
+          return e.lastRead;
+        case 'lastUpdate':
+          return e.manga.lastUpdate;
+        case 'unread':
+          return e.unread;
+        case 'latestChapter':
+          return e.latestUpload;
+        case 'dateAdded':
+          return e.manga.dateAdded;
+        case 'random': {
+          let h = seed * 1e9;
+          for (const c of e.manga.id) h = (h * 31 + c.charCodeAt(0)) % 1e9;
+          return h;
+        }
+        default:
+          return 0;
+      }
+    };
+    return [...filtered].sort((a, b) => {
+      if (st.librarySort === 'alpha') return dir * collator.compare(displayTitle(a.manga), displayTitle(b.manga));
+      return dir * (key(a) - key(b)) || collator.compare(displayTitle(a.manga), displayTitle(b.manga));
+    });
+  }, [filtered, st.librarySort, st.librarySortDesc, seed]);
+
+  const groups: Group[] = useMemo(() => {
+    switch (st.libraryGroup) {
+      case 'none':
+        return [{ key: 'all', name: 'All', entries: sorted }];
+      case 'source': {
+        const map = new Map<string, LibraryEntry[]>();
+        sorted.forEach((e) => map.set(e.manga.sourceId, [...(map.get(e.manga.sourceId) ?? []), e]));
+        return [...map.entries()]
+          .map(([id, entries]) => ({ key: `s:${id}`, name: sourceName(id), entries }))
+          .sort((a, b) => collator.compare(a.name, b.name));
+      }
+      case 'status': {
+        const map = new Map<number, LibraryEntry[]>();
+        sorted.forEach((e) => {
+          const s = e.manga.custom?.status ?? e.manga.status;
+          map.set(s, [...(map.get(s) ?? []), e]);
+        });
+        return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([s, entries]) => ({ key: `st:${s}`, name: STATUS_LABEL[s], entries }));
+      }
+      default: {
+        const out: Group[] = [];
+        const uncategorized = sorted.filter((e) => !e.manga.categories.some((c) => categories.some((k) => k.id === c)));
+        if (uncategorized.length || !categories.length) out.push({ key: 'c:0', name: 'Default', entries: uncategorized, categoryId: 0 });
+        for (const c of categories) {
+          if (c.hidden) continue;
+          out.push({ key: `c:${c.id}`, name: c.name, entries: sorted.filter((e) => e.manga.categories.includes(c.id!)), categoryId: c.id });
+        }
+        return out;
+      }
+    }
+  }, [sorted, categories, st.libraryGroup]);
+
+  const current = groups.find((g) => g.key === tab) ?? groups[0];
+  const showTabs = st.showCategoryTabs && groups.length > 1;
+  const selecting = selected.size > 0;
+  const total = library?.length ?? 0;
+
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+
+  const selectedEntries = () => (library ?? []).filter((e) => selected.has(e.manga.id));
+
+  const openRandom = () => {
+    const pool = current?.entries ?? [];
+    if (!pool.length) return;
+    nav(mangaPath(pool[Math.floor(Math.random() * pool.length)].manga.id));
+  };
+
+  const badges = (e: LibraryEntry): CardBadge[] => {
+    const out: CardBadge[] = [];
+    if (st.badgeDownloaded && e.downloaded > 0 && e.manga.sourceId !== '0') out.push({ kind: 'dl', text: String(e.downloaded) });
+    if (st.badgeUnread && e.unread > 0) out.push({ kind: 'unread', text: String(e.unread) });
+    if (st.badgeLocal && e.manga.sourceId === '0') out.push({ kind: 'local', text: 'Local' });
+    if (st.badgeLanguage) {
+      const lang = knownSource(e.manga.sourceId)?.lang;
+      if (lang && lang !== 'other') out.push({ kind: 'lang', text: lang.toUpperCase() });
+    }
+    return out;
+  };
+
+  const anyFilter = st.filterDownloaded || st.filterUnread || st.filterStarted || st.filterBookmarked || st.filterCompleted;
+
+  return (
+    <div>
+      {selecting ? (
+        <TopBar
+          className="selecting"
+          title={`${selected.size}`}
+          actions={
+            <>
+              <IconButton
+                icon="select_all"
+                label="Select all"
+                onClick={() => setSelected(new Set([...selected, ...(current?.entries ?? []).map((e) => e.manga.id)]))}
+              />
+              <IconButton
+                icon="flip_to_back"
+                label="Invert selection"
+                onClick={() => setSelected(new Set((current?.entries ?? []).map((e) => e.manga.id).filter((id) => !selected.has(id))))}
+              />
+            </>
+          }
+        >
+          <IconButton icon="close" label="Clear selection" onClick={() => setSelected(new Set())} />
+          <div className="title">{selected.size} selected</div>
+        </TopBar>
+      ) : searching ? (
+        <TopBar>
+          <SearchBar
+            value={query}
+            onChange={setQuery}
+            placeholder="Search title, author, tags (comma separated, -exclude)"
+            onClose={() => {
+              setSearching(false);
+              setQuery('');
+            }}
+          />
+        </TopBar>
+      ) : (
+        <TopBar
+          title={
+            <>
+              Library
+              {st.showItemCount && <span className="count">{showTabs ? current?.entries.length : total}</span>}
+            </>
+          }
+          actions={
+            <>
+              <IconButton icon="search" label="Search" onClick={() => setSearching(true)} />
+              <IconButton icon="filter_list" label="Filter" active={!!anyFilter} onClick={() => setSheet(true)} />
+              <OverflowMenu
+                items={[
+                  { label: 'Update library', icon: 'refresh', onClick: () => updateLibrary() },
+                  {
+                    label: 'Update category',
+                    icon: 'sync',
+                    hidden: st.libraryGroup !== 'category' || current?.categoryId === undefined,
+                    onClick: () => updateLibrary(current?.categoryId),
+                  },
+                  { label: 'Open random entry', icon: 'shuffle', onClick: openRandom },
+                ]}
+              />
+            </>
+          }
+        />
+      )}
+
+      {showTabs && (
+        <Tabs
+          tabs={groups.map((g) => ({ value: g.key, label: g.name, count: st.showItemCount ? g.entries.length : undefined }))}
+          value={current?.key ?? ''}
+          onChange={setTab}
+        />
+      )}
+
+      {update.running && (
+        <div className="update-banner">
+          <div className="grow">
+            <div>
+              Updating library ({update.done}/{update.total}){update.current ? ` · ${update.current}` : ''}
+            </div>
+            <div className="progress-bar">
+              <div style={{ width: `${update.total ? (update.done / update.total) * 100 : 0}%` }} />
+            </div>
+          </div>
+          <button className="btn text small" onClick={cancelLibraryUpdate}>
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {!library ? (
+        <Spinner />
+      ) : total === 0 ? (
+        <Empty message="Your library is empty">
+          <button className="btn tonal" onClick={() => nav('/browse')}>
+            Getting started guide: Browse sources
+          </button>
+        </Empty>
+      ) : !current || current.entries.length === 0 ? (
+        <Empty message={query ? 'No matches found in your library.' : anyFilter ? 'No matches for the current filters.' : 'This category is empty.'} />
+      ) : (
+        <MangaGrid mode={st.displayMode} columns={st.columns}>
+          {current.entries.map((e) => {
+            const next = st.continueReadingButton && e.unread > 0 ? nextUnread(e.manga, e.chapters) : undefined;
+            return (
+              <MangaCard
+                key={e.manga.id}
+                title={displayTitle(e.manga)}
+                cover={coverRef(e.manga)}
+                mode={st.displayMode}
+                badges={badges(e)}
+                selected={selected.has(e.manga.id)}
+                subtitle={`${e.total} chapters · ${sourceName(e.manga.sourceId)}`}
+                onClick={() => (selecting ? toggle(e.manga.id) : nav(mangaPath(e.manga.id)))}
+                onLongPress={() => toggle(e.manga.id)}
+                onContinue={next ? () => nav(readerPath(next.id)) : undefined}
+              />
+            );
+          })}
+        </MangaGrid>
+      )}
+
+      {selecting && (
+        <div className="selection-bar">
+          <IconButton icon="label" label="Change category" onClick={() => setDialog('categories')} />
+          <IconButton
+            icon="done_all"
+            label="Mark as read"
+            onClick={async () => {
+              await markMangaRead([...selected], true);
+              setSelected(new Set());
+            }}
+          />
+          <IconButton
+            icon="remove_done"
+            label="Mark as unread"
+            onClick={async () => {
+              await markMangaRead([...selected], false);
+              setSelected(new Set());
+            }}
+          />
+          <IconButton
+            icon="download"
+            label="Download unread chapters"
+            onClick={async () => {
+              const ch = selectedEntries().flatMap((e) => e.chapters.filter((c) => !c.read));
+              await enqueueDownloads(ch);
+              toast(`Queued ${ch.length} chapters`);
+              setSelected(new Set());
+            }}
+          />
+          {selected.size === 1 && (
+            <IconButton icon="swap_horiz" label="Migrate" onClick={() => nav(`/migrate/${encodeURIComponent([...selected][0])}`)} />
+          )}
+          <IconButton icon="delete" label="Remove from library" onClick={() => setDialog('delete')} />
+        </div>
+      )}
+
+      {dialog === 'categories' && (
+        <CategoryPickerDialog
+          initial={selected.size === 1 ? selectedEntries()[0]?.manga.categories ?? [] : []}
+          onClose={() => setDialog(null)}
+          onConfirm={async (ids) => {
+            await setMangaCategories([...selected], ids);
+            setSelected(new Set());
+          }}
+        />
+      )}
+      {dialog === 'delete' && (
+        <DeleteDialog
+          count={selected.size}
+          onClose={() => setDialog(null)}
+          onConfirm={async (removeFav, removeDl) => {
+            const entries = selectedEntries();
+            if (removeDl) await deleteDownloads(entries.flatMap((e) => e.chapters.map((c) => c.id)));
+            if (removeFav) {
+              await db.transaction('rw', db.manga, async () => {
+                for (const e of entries) await db.manga.update(e.manga.id, { favorite: 0, categories: [] });
+              });
+            }
+            setSelected(new Set());
+          }}
+        />
+      )}
+      {sheet && <LibrarySheet st={st} onClose={() => setSheet(false)} />}
+    </div>
+  );
+}
+
+function DeleteDialog({ count, onClose, onConfirm }: { count: number; onClose: () => void; onConfirm: (fav: boolean, dl: boolean) => void }) {
+  const [fav, setFav] = useState(true);
+  const [dl, setDl] = useState(false);
+  return (
+    <Dialog
+      title="Remove"
+      small
+      flush
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn text" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="btn text"
+            disabled={!fav && !dl}
+            onClick={() => {
+              onConfirm(fav, dl);
+              onClose();
+            }}
+          >
+            OK
+          </button>
+        </>
+      }
+    >
+      <p style={{ padding: '0 24px', margin: '0 0 8px' }}>{count} selected</p>
+      <CheckRow label="From library" checked={fav} onChange={setFav} />
+      <CheckRow label="Downloaded chapters" checked={dl} onChange={setDl} />
+    </Dialog>
+  );
+}
+
+function LibrarySheet({ st, onClose }: { st: Settings; onClose: () => void }) {
+  const [tab, setTab] = useState<'filter' | 'sort' | 'display'>('filter');
+  const set = (p: Partial<Settings>) => setSettings(p);
+  return (
+    <Sheet
+      onClose={onClose}
+      tabs={
+        <Tabs
+          fill
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: 'filter', label: 'Filter' },
+            { value: 'sort', label: 'Sort' },
+            { value: 'display', label: 'Display' },
+          ]}
+        />
+      }
+    >
+      {tab === 'filter' && (
+        <>
+          <TriRow label="Downloaded" value={st.downloadedOnly ? 1 : st.filterDownloaded} disabled={st.downloadedOnly} onChange={(v) => set({ filterDownloaded: v })} />
+          <TriRow label="Unread" value={st.filterUnread} onChange={(v) => set({ filterUnread: v })} />
+          <TriRow label="Started" value={st.filterStarted} onChange={(v) => set({ filterStarted: v })} />
+          <TriRow label="Bookmarked" value={st.filterBookmarked} onChange={(v) => set({ filterBookmarked: v })} />
+          <TriRow label="Completed" value={st.filterCompleted} onChange={(v) => set({ filterCompleted: v })} />
+        </>
+      )}
+      {tab === 'sort' && (
+        <>
+          {SORTS.map((s) => (
+            <SortRow
+              key={s.value}
+              label={s.label}
+              active={st.librarySort === s.value}
+              desc={st.librarySortDesc}
+              onClick={() =>
+                st.librarySort === s.value
+                  ? set({ librarySortDesc: !st.librarySortDesc })
+                  : set({ librarySort: s.value, librarySortDesc: s.value !== 'alpha' })
+              }
+            />
+          ))}
+          <div className="list-header">Group by</div>
+          {(
+            [
+              ['category', 'Category'],
+              ['source', 'Source'],
+              ['status', 'Status'],
+              ['none', 'Ungrouped'],
+            ] as const
+          ).map(([v, l]) => (
+            <RadioRow key={v} label={l} checked={st.libraryGroup === v} onClick={() => set({ libraryGroup: v })} />
+          ))}
+        </>
+      )}
+      {tab === 'display' && (
+        <>
+          <div className="list-header">Display mode</div>
+          <div className="chip-row" style={{ flexWrap: 'wrap' }}>
+            {(
+              [
+                ['compact', 'Compact grid'],
+                ['comfortable', 'Comfortable grid'],
+                ['cover', 'Cover-only grid'],
+                ['list', 'List'],
+              ] as const
+            ).map(([v, l]) => (
+              <button key={v} className={`chip${st.displayMode === v ? ' selected' : ''}`} onClick={() => set({ displayMode: v })}>
+                {l}
+              </button>
+            ))}
+          </div>
+          {st.displayMode !== 'list' && (
+            <div className="section">
+              <div className="field-label">Grid size: {st.columns ? `${st.columns} per row` : 'Auto'}</div>
+              <input type="range" min={0} max={12} value={st.columns} onChange={(e) => set({ columns: Number(e.target.value) })} />
+            </div>
+          )}
+          <div className="list-header">Badges</div>
+          <SwitchRow label="Downloaded chapters" value={st.badgeDownloaded} onChange={(v) => set({ badgeDownloaded: v })} />
+          <SwitchRow label="Unread chapters" value={st.badgeUnread} onChange={(v) => set({ badgeUnread: v })} />
+          <SwitchRow label="Local source" value={st.badgeLocal} onChange={(v) => set({ badgeLocal: v })} />
+          <SwitchRow label="Language" value={st.badgeLanguage} onChange={(v) => set({ badgeLanguage: v })} />
+          <div className="list-header">Other</div>
+          <SwitchRow label="Show continue reading button" value={st.continueReadingButton} onChange={(v) => set({ continueReadingButton: v })} />
+          <SwitchRow label="Show category tabs" value={st.showCategoryTabs} onChange={(v) => set({ showCategoryTabs: v })} />
+          <SwitchRow label="Show number of items" value={st.showItemCount} onChange={(v) => set({ showItemCount: v })} />
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+export function SwitchRow({ label, sub, value, onChange }: { label: string; sub?: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="row" onClick={() => onChange(!value)}>
+      <div className="body">
+        <div className="primary-text" style={{ whiteSpace: 'normal' }}>
+          {label}
+        </div>
+        {sub && <div className="secondary-text wrap">{sub}</div>}
+      </div>
+      <Switch checked={value} onChange={onChange} label={label} />
+    </div>
+  );
+}

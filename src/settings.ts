@@ -1,0 +1,209 @@
+import { useSyncExternalStore } from 'react';
+import type { ReadingMode, TriState } from './db';
+
+export type ThemeMode = 'system' | 'light' | 'dark';
+export type DisplayMode = 'compact' | 'comfortable' | 'cover' | 'list';
+export type LibrarySort =
+  | 'alpha'
+  | 'lastRead'
+  | 'lastUpdate'
+  | 'unread'
+  | 'total'
+  | 'latestChapter'
+  | 'dateAdded'
+  | 'random';
+export type LibraryGroup = 'category' | 'source' | 'status' | 'none';
+export type TapLayout = 'default' | 'kindle' | 'edge' | 'rightleft' | 'disabled';
+export type ScaleType = 'fitScreen' | 'fitWidth' | 'fitHeight' | 'original';
+export type ReaderBg = 'black' | 'gray' | 'white' | 'auto';
+
+export interface Settings {
+  // Appearance
+  themeMode: ThemeMode;
+  colorScheme: string;
+  amoled: boolean;
+  relativeTime: boolean;
+  dateFormat: 'locale' | 'iso' | 'dmy' | 'mdy';
+  // Library
+  displayMode: DisplayMode;
+  columns: number; // 0 = auto
+  librarySort: LibrarySort;
+  librarySortDesc: boolean;
+  libraryGroup: LibraryGroup;
+  filterDownloaded: TriState;
+  filterUnread: TriState;
+  filterStarted: TriState;
+  filterBookmarked: TriState;
+  filterCompleted: TriState;
+  badgeUnread: boolean;
+  badgeDownloaded: boolean;
+  badgeLocal: boolean;
+  badgeLanguage: boolean;
+  continueReadingButton: boolean;
+  showCategoryTabs: boolean;
+  showItemCount: boolean;
+  defaultCategory: number; // -1 = always ask, 0 = default
+  updateInterval: number; // hours, 0 = off
+  updateSkipCompleted: boolean;
+  updateSkipUnread: boolean;
+  updateSkipNotStarted: boolean;
+  updateCategories: number[]; // empty = all
+  lastLibraryUpdate: number;
+  // Reader
+  readingMode: Exclude<ReadingMode, 'default'>;
+  tapLayout: TapLayout;
+  invertTap: boolean;
+  scaleType: ScaleType;
+  readerBg: ReaderBg;
+  showPageNumber: boolean;
+  fullscreen: boolean;
+  keepScreenOn: boolean;
+  doublePages: boolean;
+  webtoonPadding: number; // percent
+  webtoonGap: boolean;
+  skipRead: boolean;
+  skipFiltered: boolean;
+  autoNextChapter: boolean;
+  brightness: number; // 20 - 120
+  grayscale: boolean;
+  invertColors: boolean;
+  preloadPages: number;
+  // Downloads
+  removeAfterRead: boolean;
+  downloadNewChapters: boolean;
+  parallelPages: number;
+  // Browse
+  enabledLanguages: string[];
+  hideInLibrary: boolean;
+  pinnedSources: string[];
+  lastUsedSource: string;
+  installedExtensions: string[];
+  extensionRepos: string[];
+  showNsfwExtensions: boolean;
+  mangadexContentRating: string[];
+  mangadexDataSaver: boolean;
+  mangadexCoverQuality: 'original' | '512' | '256';
+  // More
+  downloadedOnly: boolean;
+  incognito: boolean;
+  /** keep the library, progress and history in sync through the server */
+  syncEnabled: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  themeMode: 'system',
+  colorScheme: 'default',
+  amoled: false,
+  relativeTime: true,
+  dateFormat: 'locale',
+  displayMode: 'compact',
+  columns: 0,
+  librarySort: 'alpha',
+  librarySortDesc: false,
+  libraryGroup: 'category',
+  filterDownloaded: 0,
+  filterUnread: 0,
+  filterStarted: 0,
+  filterBookmarked: 0,
+  filterCompleted: 0,
+  badgeUnread: true,
+  badgeDownloaded: true,
+  badgeLocal: true,
+  badgeLanguage: false,
+  continueReadingButton: false,
+  showCategoryTabs: true,
+  showItemCount: false,
+  defaultCategory: -1,
+  updateInterval: 24,
+  updateSkipCompleted: true,
+  updateSkipUnread: false,
+  updateSkipNotStarted: false,
+  updateCategories: [],
+  lastLibraryUpdate: 0,
+  readingMode: 'rtl',
+  tapLayout: 'default',
+  invertTap: false,
+  scaleType: 'fitScreen',
+  readerBg: 'black',
+  showPageNumber: true,
+  fullscreen: true,
+  keepScreenOn: true,
+  doublePages: false,
+  webtoonPadding: 0,
+  webtoonGap: false,
+  skipRead: false,
+  skipFiltered: true,
+  autoNextChapter: true,
+  brightness: 100,
+  grayscale: false,
+  invertColors: false,
+  preloadPages: 4,
+  removeAfterRead: false,
+  downloadNewChapters: false,
+  parallelPages: 3,
+  enabledLanguages: ['all', 'en'],
+  hideInLibrary: false,
+  pinnedSources: [],
+  lastUsedSource: '',
+  installedExtensions: ['mangadex'],
+  extensionRepos: [
+    'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb',
+    'https://raw.githubusercontent.com/mojuru/cursed-manga-repo/repo/index.pb',
+  ],
+  showNsfwExtensions: true,
+  mangadexContentRating: ['safe', 'suggestive'],
+  mangadexDataSaver: false,
+  mangadexCoverQuality: '512',
+  downloadedOnly: false,
+  incognito: false,
+  syncEnabled: true,
+};
+
+const KEY = 'tachiyomi-web:settings';
+let state: Settings = load();
+const listeners = new Set<() => void>();
+
+function load(): Settings {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {}
+  return { ...DEFAULT_SETTINGS };
+}
+
+export function getSettings() {
+  return state;
+}
+
+export function setSettings(patch: Partial<Settings>) {
+  state = { ...state, ...patch };
+  localStorage.setItem(KEY, JSON.stringify(state));
+  listeners.forEach((l) => l());
+}
+
+export function replaceSettings(next: Partial<Settings>) {
+  state = { ...DEFAULT_SETTINGS, ...next };
+  localStorage.setItem(KEY, JSON.stringify(state));
+  listeners.forEach((l) => l());
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+window.addEventListener('storage', (e) => {
+  if (e.key === KEY) {
+    state = load();
+    listeners.forEach((l) => l());
+  }
+});
+
+export function useSettings(): Settings {
+  return useSyncExternalStore(subscribe, getSettings);
+}
+
+export function useSetting<K extends keyof Settings>(key: K): [Settings[K], (v: Settings[K]) => void] {
+  const s = useSettings();
+  return [s[key], (v) => setSettings({ [key]: v } as Partial<Settings>)];
+}

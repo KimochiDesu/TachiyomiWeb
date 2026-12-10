@@ -1,0 +1,755 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { SourceCarousel, SourceIcon } from '../components/SourceResults';
+import { CheckRow, Dialog, Empty, Icon, IconButton, Menu, RadioRow, SearchBar, Spinner, Switch, Tabs, TopBar, useLongPress } from '../components/ui';
+import { repoExtension, repoStore, WEB_IMPLEMENTATIONS, type RepoExtension } from '../lib/repos';
+import { db, type FeedItem, type SavedSearch } from '../db';
+import { mangaPath, sourcePath, globalSearchPath } from '../lib/routes';
+import { errorMessage, toast } from '../lib/store';
+import { accountStore } from '../lib/account';
+import {
+  getRunnerPreferences,
+  installRunnerExtension,
+  runnerStore,
+  setRunnerPreference,
+  uninstallRunnerExtension,
+  type RunnerExtension,
+  type RunnerPreference,
+} from '../sources/runner';
+import { getSettings, setSettings, useSettings } from '../settings';
+import { EXTENSIONS, getEnabledSources, getSource, localSource, sourceName } from '../sources';
+import { LANGUAGE_NAMES } from '../sources/mangadex';
+import type { Source } from '../sources/types';
+
+type BrowseTab = 'sources' | 'feed' | 'extensions' | 'migrate';
+
+export default function Browse() {
+  const params = useParams();
+  const nav = useNavigate();
+  const tab = (params.tab as BrowseTab) ?? 'sources';
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const [langDialog, setLangDialog] = useState(false);
+
+  return (
+    <div>
+      {searching ? (
+        <TopBar>
+          <SearchBar
+            value={query}
+            onChange={setQuery}
+            placeholder={tab === 'extensions' ? 'Search extensions…' : 'Global search…'}
+            onClose={() => {
+              setSearching(false);
+              setQuery('');
+            }}
+            onSubmit={() => tab !== 'extensions' && query.trim() && nav(globalSearchPath(query.trim()))}
+          />
+        </TopBar>
+      ) : (
+        <TopBar
+          title="Browse"
+          actions={
+            <>
+              {tab !== 'migrate' && tab !== 'feed' && (
+                <IconButton icon={tab === 'extensions' ? 'search' : 'travel_explore'} label={tab === 'extensions' ? 'Search' : 'Global search'} onClick={() => setSearching(true)} />
+              )}
+              {(tab === 'sources' || tab === 'extensions') && <IconButton icon="translate" label="Languages" onClick={() => setLangDialog(true)} />}
+            </>
+          }
+        />
+      )}
+      <Tabs<BrowseTab>
+        fill
+        value={tab}
+        onChange={(t) => nav(t === 'sources' ? '/browse' : `/browse/tab/${t}`, { replace: true })}
+        tabs={[
+          { value: 'sources', label: 'Sources' },
+          { value: 'feed', label: 'Feed' },
+          { value: 'extensions', label: 'Extensions' },
+          { value: 'migrate', label: 'Migrate' },
+        ]}
+      />
+      <div className="narrow">
+        {tab === 'sources' && <SourcesTab />}
+        {tab === 'feed' && <FeedTab />}
+        {tab === 'extensions' && <ExtensionsTab query={query} />}
+        {tab === 'migrate' && <MigrateTab />}
+      </div>
+      {langDialog && <LanguagesDialog onClose={() => setLangDialog(false)} />}
+    </div>
+  );
+}
+
+function SourceRow({ source, pinned }: { source: Source; pinned: boolean }) {
+  const nav = useNavigate();
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const togglePin = () => {
+    const p = getSettings().pinnedSources;
+    setSettings({ pinnedSources: pinned ? p.filter((x) => x !== source.id) : [...p, source.id] });
+  };
+  const press = useLongPress(
+    () => setMenu({ x: 80, y: 200 }),
+    () => {
+      setSettings({ lastUsedSource: source.id });
+      nav(sourcePath(source.id));
+    },
+  );
+  return (
+    <div
+      className="row"
+      {...press}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
+      <SourceIcon source={source} />
+      <div className="body">
+        <div className="primary-text">{source.name}</div>
+        <div className="secondary-text">{LANGUAGE_NAMES[source.lang] ?? source.lang}</div>
+      </div>
+      {source.supportsLatest && (
+        <button
+          className="btn text small"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSettings({ lastUsedSource: source.id });
+            nav(sourcePath(source.id, { mode: 'latest' }));
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          Latest
+        </button>
+      )}
+      <IconButton
+        icon="push_pin"
+        label={pinned ? 'Unpin' : 'Pin'}
+        filled={pinned}
+        active={pinned}
+        onClick={(e) => {
+          e.stopPropagation();
+          togglePin();
+        }}
+      />
+      {menu && (
+        <Menu
+          anchor={menu}
+          onClose={() => setMenu(null)}
+          items={[
+            { label: pinned ? 'Unpin' : 'Pin', icon: 'push_pin', onClick: togglePin },
+            { label: 'Popular', icon: 'local_fire_department', onClick: () => nav(sourcePath(source.id)) },
+            { label: 'Latest', icon: 'schedule', onClick: () => nav(sourcePath(source.id, { mode: 'latest' })), hidden: !source.supportsLatest },
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
+function SourcesTab() {
+  const st = useSettings();
+  const runner = runnerStore.use();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const sources = useMemo(() => getEnabledSources(), [st.installedExtensions, st.enabledLanguages, st.showNsfwExtensions, runner.extensions]);
+  const pinned = sources.filter((s) => st.pinnedSources.includes(s.id));
+  const last = sources.find((s) => s.id === st.lastUsedSource);
+  const byLang = new Map<string, Source[]>();
+  for (const s of sources) {
+    const lang = s.lang;
+    byLang.set(lang, [...(byLang.get(lang) ?? []), s]);
+  }
+  const langs = [...byLang.keys()].sort((a, b) => (a === 'other' ? 1 : b === 'other' ? -1 : a === 'en' ? -1 : b === 'en' ? 1 : a.localeCompare(b)));
+  if (sources.length === 1)
+    return (
+      <Empty message="No sources installed. Install an extension or enable more languages.">
+        <SourceRow source={localSource} pinned={false} />
+      </Empty>
+    );
+  return (
+    <div className="list">
+      {pinned.length > 0 && (
+        <>
+          <div className="list-header">Pinned</div>
+          {pinned.map((s) => (
+            <SourceRow key={`p${s.id}`} source={s} pinned />
+          ))}
+        </>
+      )}
+      {last && (
+        <>
+          <div className="list-header">Last used</div>
+          <SourceRow source={last} pinned={st.pinnedSources.includes(last.id)} />
+        </>
+      )}
+      {langs.map((l) => (
+        <div key={l}>
+          <div className="list-header">{LANGUAGE_NAMES[l] ?? l}</div>
+          {byLang.get(l)!.map((s) => (
+            <SourceRow key={s.id} source={s} pinned={st.pinnedSources.includes(s.id)} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FeedTab() {
+  const nav = useNavigate();
+  const feed = useLiveQuery(() => db.feed.orderBy('order').toArray(), []);
+  const saved = useLiveQuery(() => db.savedSearches.toArray(), []) ?? [];
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <div>
+      <div className="row" style={{ cursor: 'default' }}>
+        <div className="body muted small-text">Saved searches and latest updates from your sources, in one place.</div>
+        <button className="btn tonal small" onClick={() => setAdding(true)}>
+          <Icon name="add" /> Add
+        </button>
+      </div>
+      {feed?.length === 0 && <Empty message="Your feed is empty. Add a source's latest updates or a saved search." />}
+      {feed?.map((f) => <FeedRow key={f.id} item={f} saved={saved.find((s) => s.id === f.savedSearchId)} onPick={(id) => nav(mangaPath(id))} />)}
+      {adding && <AddFeedDialog onClose={() => setAdding(false)} count={feed?.length ?? 0} />}
+    </div>
+  );
+}
+
+function FeedRow({ item, saved, onPick }: { item: FeedItem; saved?: { name: string; query: string; filters: any }; onPick: (id: string) => void }) {
+  const nav = useNavigate();
+  const source = getSource(item.sourceId);
+  const load = useCallback(() => {
+    if (!source) return Promise.reject(new Error('Source not installed'));
+    if (saved) return source.search(1, saved.query, saved.filters ?? {});
+    return source.supportsLatest ? source.getLatest(1) : source.getPopular(1);
+  }, [source, saved]);
+  return (
+    <SourceCarousel
+      title={sourceName(item.sourceId)}
+      subtitle={saved ? saved.name : 'Latest'}
+      load={load}
+      sourceId={item.sourceId}
+      onPick={(_, id) => onPick(id)}
+      onMore={() => nav(sourcePath(item.sourceId, saved ? { saved: item.savedSearchId } : { mode: 'latest' }))}
+      extra={
+        <IconButton
+          icon="delete"
+          label="Remove from feed"
+          onClick={(e) => {
+            e.stopPropagation();
+            db.feed.delete(item.id!);
+          }}
+        />
+      }
+    />
+  );
+}
+
+function AddFeedDialog({ onClose, count }: { onClose: () => void; count: number }) {
+  const sources = getEnabledSources().filter((s) => !s.isLocal);
+  const [sourceId, setSourceId] = useState<string | null>(null);
+  const saved = useLiveQuery(async (): Promise<SavedSearch[]> => (sourceId ? db.savedSearches.where('sourceId').equals(sourceId).toArray() : []), [sourceId]) ?? [];
+  const add = async (savedSearchId?: number) => {
+    await db.feed.add({ sourceId: sourceId!, savedSearchId, order: count });
+    toast('Added to feed');
+    onClose();
+  };
+  return (
+    <Dialog title={sourceId ? sourceName(sourceId) : 'Add to feed'} small flush onClose={onClose} actions={<button className="btn text" onClick={onClose}>Cancel</button>}>
+      {!sourceId &&
+        sources.map((s) => (
+          <div className="row" key={s.id} onClick={() => setSourceId(s.id)}>
+            <SourceIcon source={s} />
+            <div className="body">{sourceName(s.id)}</div>
+          </div>
+        ))}
+      {sourceId && (
+        <>
+          <RadioRow label="Latest" checked={false} onClick={() => add()} />
+          {saved.map((s) => (
+            <RadioRow key={s.id} label={s.name} checked={false} onClick={() => add(s.id)} />
+          ))}
+          {!saved.length && <p className="small-text" style={{ padding: '0 24px' }}>Save a search from the source's filter sheet to add it here.</p>}
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+function ExtensionsTab({ query }: { query: string }) {
+  const st = useSettings();
+  const nav = useNavigate();
+  const repos = repoStore.use();
+  const runner = runnerStore.use();
+  // server extensions are shared by everyone: only admins add and remove them
+  const canManage = accountStore.use().admin;
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  const [runnerSettings, setRunnerSettings] = useState<RunnerExtension | null>(null);
+  const [unavailable, setUnavailable] = useState<RepoExtension | null>(null);
+  const [limit, setLimit] = useState(150);
+  const q = query.toLowerCase();
+  const list = EXTENSIONS.filter((e) => !q || e.name.toLowerCase().includes(q));
+  const installed = list.filter((e) => st.installedExtensions.includes(e.id));
+  const available = list.filter((e) => !st.installedExtensions.includes(e.id));
+  const toggle = (id: string, on: boolean) =>
+    setSettings({ installedExtensions: on ? [...st.installedExtensions, id] : st.installedExtensions.filter((x) => x !== id) });
+  const runnerInstalled = runner.extensions.filter((e) => !q || e.name.toLowerCase().includes(q) || e.pkg.includes(q));
+  const runnerPkgs = new Set(runner.extensions.map((e) => e.pkg));
+
+  const installFromRepo = async (e: RepoExtension) => {
+    try {
+      const ext = await installRunnerExtension(e.pkg, e.jarUrl!, repos.repos[e.repoUrl]?.fingerprint);
+      toast(`${ext.name} installed`);
+    } catch (err) {
+      toast(`Couldn't install ${e.name}: ${errorMessage(err)}`, undefined, 7000);
+    }
+  };
+  const uninstall = async (e: RunnerExtension) => {
+    try {
+      await uninstallRunnerExtension(e.pkg);
+      toast(`${e.name} uninstalled`);
+    } catch (err) {
+      toast(`Couldn't uninstall ${e.name}: ${errorMessage(err)}`, undefined, 7000);
+    }
+  };
+
+  // repo catalog: filtered by enabled languages, NSFW setting and search
+  const catalog = useMemo(() => {
+    const seen = new Set<string>();
+    const out: RepoExtension[] = [];
+    for (const url of st.extensionRepos) {
+      for (const e of repos.repos[url]?.extensions ?? []) {
+        if (seen.has(e.pkg)) continue;
+        seen.add(e.pkg);
+        if (runnerPkgs.has(e.pkg)) continue; // shown under Installed
+        const web = WEB_IMPLEMENTATIONS[e.pkg];
+        if (web && st.installedExtensions.includes(web)) continue; // shown under Installed
+        if (!st.showNsfwExtensions && e.nsfw) continue;
+        if (e.lang !== 'all' && !st.enabledLanguages.includes(e.lang) && !e.sources.some((s) => st.enabledLanguages.includes(s.lang))) continue;
+        if (q && !e.name.toLowerCase().includes(q) && !e.pkg.includes(q)) continue;
+        out.push(e);
+      }
+    }
+    // web-installable first, then by language and name
+    return out.sort(
+      (a, b) =>
+        Number(!WEB_IMPLEMENTATIONS[a.pkg]) - Number(!WEB_IMPLEMENTATIONS[b.pkg]) ||
+        (a.lang === b.lang ? 0 : a.lang === 'all' ? -1 : b.lang === 'all' ? 1 : a.lang.localeCompare(b.lang)) ||
+        a.name.localeCompare(b.name),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repos.repos, st.extensionRepos, st.installedExtensions, st.enabledLanguages, st.showNsfwExtensions, q, runner.extensions]);
+  const repoName = (url: string) => repos.repos[url]?.shortName ?? repos.repos[url]?.name ?? '';
+
+  const row = (e: (typeof EXTENSIONS)[number], isInstalled: boolean) => (
+    <div className="row" key={e.id} style={{ cursor: 'default' }}>
+      <div className="source-icon" style={{ background: e.iconColor }}>
+        {e.iconText}
+      </div>
+      <div className="body">
+        <div className="primary-text">{e.name}</div>
+        <div className="secondary-text">
+          {e.langs.length > 1 ? 'Multi' : e.langs[0]} · {e.version} · Web
+          {e.nsfw && <span className="error-text"> · 18+</span>}
+        </div>
+        <div className="secondary-text wrap">{e.description}</div>
+      </div>
+      {isInstalled && e.hasSettings && <IconButton icon="settings" label="Settings" onClick={() => setSettingsFor(e.id)} />}
+      <button className={`btn small ${isInstalled ? 'outlined' : 'tonal'}`} onClick={() => toggle(e.id, !isInstalled)}>
+        {isInstalled ? 'Uninstall' : 'Install'}
+      </button>
+    </div>
+  );
+
+  let lastLang = '';
+  return (
+    <div className="list">
+      <div className="row" onClick={() => nav('/browse/repos')}>
+        <Icon name="dns" className="lead" style={{ color: 'var(--primary)' }} />
+        <div className="body">
+          <div className="primary-text">Extension repos</div>
+          <div className="secondary-text">
+            {st.extensionRepos.length} repo{st.extensionRepos.length === 1 ? '' : 's'}
+            {Object.values(repos.repos).length ? ` · ${Object.values(repos.repos).reduce((n, r) => n + r.extensions.length, 0)} extensions` : ''}
+            {repos.loading ? ' · refreshing…' : ''}
+            {Object.keys(repos.errors).length ? ` · ${Object.keys(repos.errors).length} failed to load` : ''}
+          </div>
+        </div>
+        <Icon name="chevron_right" />
+      </div>
+      {installed.length + runnerInstalled.length > 0 && <div className="list-header">Installed</div>}
+      {installed.map((e) => row(e, true))}
+      {runnerInstalled.map((e) => {
+        const listing = repoExtension(e.pkg);
+        const update = listing && listing.versionCode > e.versionCode && listing.jarUrl ? listing : undefined;
+        const busy = runner.busy[e.pkg];
+        return (
+          <div className="row" key={e.pkg} style={{ cursor: 'default' }}>
+            {listing?.iconUrl ? (
+              <img src={listing.iconUrl} alt="" width={40} height={40} loading="lazy" style={{ borderRadius: 10, flexShrink: 0 }} />
+            ) : (
+              <div className="source-icon" style={{ background: '#607D8B' }}>{e.name.slice(0, 2)}</div>
+            )}
+            <div className="body">
+              <div className="primary-text">{e.name}</div>
+              <div className="secondary-text">
+                {e.lang === 'all' ? 'Multi' : e.lang} · {e.versionName} · Server
+                {e.nsfw && <span className="error-text"> · 18+</span>}
+                {update && <span style={{ color: 'var(--primary)' }}> · update {update.version}</span>}
+              </div>
+            </div>
+            {e.sources.some((s) => s.configurable) && <IconButton icon="settings" label="Settings" onClick={() => setRunnerSettings(e)} />}
+            {!canManage ? null : busy ? (
+              <Spinner small />
+            ) : update ? (
+              <button className="btn small tonal" onClick={() => installFromRepo(update)}>
+                Update
+              </button>
+            ) : (
+              <button className="btn small outlined" onClick={() => uninstall(e)}>
+                Uninstall
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {(!q || 'local source'.includes(q)) && (
+        <div className="row" style={{ cursor: 'default' }}>
+          <SourceIcon source={localSource} />
+          <div className="body">
+            <div className="primary-text">Local source</div>
+            <div className="secondary-text wrap">Built in. Read .cbz/.zip archives and image folders imported from your device.</div>
+          </div>
+        </div>
+      )}
+      {available.length > 0 && <div className="list-header">Available</div>}
+      {available.map((e) => row(e, false))}
+      {catalog.slice(0, limit).map((e) => {
+        const web = WEB_IMPLEMENTATIONS[e.pkg];
+        const groupKey = web ? 'web' : e.lang;
+        const header = groupKey !== lastLang ? (LANGUAGE_NAMES[e.lang] ?? e.lang) : null;
+        lastLang = groupKey;
+        return (
+          <div key={e.repoUrl + e.pkg} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 72px' }}>
+            {header && <div className="list-header">{web ? 'Available for the web' : header}</div>}
+            <div className="row" style={{ cursor: 'default' }}>
+              {e.iconUrl ? (
+                <img src={e.iconUrl} alt="" width={40} height={40} loading="lazy" style={{ borderRadius: 10, flexShrink: 0 }} />
+              ) : (
+                <div className="source-icon" style={{ background: '#607D8B' }}>{e.name.slice(0, 2)}</div>
+              )}
+              <div className="body">
+                <div className="primary-text">{e.name}</div>
+                <div className="secondary-text">
+                  {e.lang === 'all' ? 'Multi' : e.lang} · {e.version} · {repoName(e.repoUrl)}
+                  {e.nsfw && <span className="error-text"> · 18+</span>}
+                </div>
+              </div>
+              {web ? (
+                <button className="btn small tonal" onClick={() => toggle(web, true)}>
+                  Install
+                </button>
+              ) : runner.busy[e.pkg] ? (
+                <Spinner small />
+              ) : runner.available && e.jarUrl && !canManage ? (
+                <button className="btn small outlined" disabled title="Ask an admin of this server to install it">
+                  Admin only
+                </button>
+              ) : runner.available && e.jarUrl ? (
+                <button className="btn small tonal" onClick={() => installFromRepo(e)}>
+                  Install
+                </button>
+              ) : (
+                <button className="btn small outlined" onClick={() => setUnavailable(e)}>
+                  {runner.available === null ? 'Checking…' : 'Unavailable'}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {catalog.length > limit && (
+        <div className="center" style={{ padding: 16 }}>
+          <button className="btn tonal" onClick={() => setLimit(limit + 300)}>
+            Show more ({catalog.length - limit} left)
+          </button>
+        </div>
+      )}
+      {repos.loading && !catalog.length && <Spinner />}
+      <p className="small-text muted section" style={{ marginTop: 24 }}>
+        Repo extensions run on the server this site is hosted on, so they work the same on every device. They're checked against the repo's signing key before
+        they're loaded. Change shown languages with the language button above.
+      </p>
+      {settingsFor === 'mangadex' && <MangaDexSettings onClose={() => setSettingsFor(null)} />}
+      {runnerSettings && <RunnerExtensionSettings extension={runnerSettings} onClose={() => setRunnerSettings(null)} />}
+      {unavailable && (
+        <Dialog
+          title={unavailable.name}
+          small
+          onClose={() => setUnavailable(null)}
+          actions={
+            <button className="btn text" onClick={() => setUnavailable(null)}>
+              OK
+            </button>
+          }
+        >
+          <p style={{ marginTop: 0 }}>
+            <b>{unavailable.pkg}</b> v{unavailable.version} from {repos.repos[unavailable.repoUrl]?.name}
+          </p>
+          {!unavailable.jarUrl ? (
+            <p>This repo doesn't publish a desktop (.jar) build of the extension, which the server needs to run it. Try refreshing the repo.</p>
+          ) : (
+            <p>
+              Extensions run on the server's extension runner, which isn't available right now
+              {runner.error ? `: ${runner.error}` : '.'}
+            </p>
+          )}
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+/** An extension's own settings screen, read from and saved on the server. */
+function RunnerExtensionSettings({ extension, onClose }: { extension: RunnerExtension; onClose: () => void }) {
+  const configurable = extension.sources.filter((s) => s.configurable);
+  const [sourceId, setSourceId] = useState(configurable.length === 1 ? configurable[0].id : null);
+  const [prefs, setPrefs] = useState<RunnerPreference[] | null>(null);
+  const [error, setError] = useState<string>();
+  const [editing, setEditing] = useState<{ position: number; draft: any } | null>(null);
+
+  useEffect(() => {
+    if (!sourceId) return;
+    setPrefs(null);
+    setError(undefined);
+    getRunnerPreferences(sourceId)
+      .then(setPrefs)
+      .catch((e) => setError(errorMessage(e)));
+  }, [sourceId]);
+
+  const save = async (position: number, value: unknown) => {
+    try {
+      setPrefs(await setRunnerPreference(sourceId!, position, value));
+    } catch (e) {
+      toast(`Couldn't save: ${errorMessage(e)}`);
+    }
+  };
+  const label = (p: RunnerPreference, v: any) => p.entries?.[p.entryValues?.indexOf(String(v)) ?? -1] ?? String(v ?? '');
+  const summary = (p: RunnerPreference) => {
+    const s = p.summary ?? '';
+    if (p.type === 'list') return s.includes('%s') ? s.replace('%s', label(p, p.value)) : s || label(p, p.value);
+    if (p.type === 'multiselect') return s || (p.value ?? []).map((v: string) => label(p, v)).join(', ');
+    if (p.type === 'text') return s || p.value;
+    return s;
+  };
+  const editingPref = editing && prefs?.[editing.position];
+  const source = extension.sources.find((s) => s.id === sourceId);
+
+  return (
+    <Dialog
+      title={source && configurable.length > 1 ? `${extension.name} (${source.lang})` : extension.name}
+      flush
+      onClose={onClose}
+      actions={
+        <button className="btn text" onClick={onClose}>
+          Close
+        </button>
+      }
+    >
+      {!sourceId &&
+        configurable.map((s) => (
+          <div className="row" key={s.id} onClick={() => setSourceId(s.id)}>
+            <div className="body">
+              <div className="primary-text">{s.name}</div>
+              <div className="secondary-text">{LANGUAGE_NAMES[s.lang] ?? s.lang}</div>
+            </div>
+            <Icon name="chevron_right" />
+          </div>
+        ))}
+      {sourceId && !prefs && !error && <Spinner />}
+      {error && <p className="error-text section">{error}</p>}
+      {prefs?.map((p, i) => {
+        if (!p.visible) return null;
+        const disabled = !p.enabled;
+        const style = disabled ? { opacity: 0.5, pointerEvents: 'none' as const } : undefined;
+        if (p.type === 'info')
+          return (
+            <div key={i} className="row" style={{ cursor: 'default' }}>
+              <div className="body">
+                {p.title && <div className="primary-text">{p.title}</div>}
+                {p.summary && <div className="secondary-text wrap">{p.summary}</div>}
+              </div>
+            </div>
+          );
+        if (p.type === 'switch' || p.type === 'checkbox')
+          return (
+            <div key={i} className="row" style={style} onClick={() => save(i, !p.value)}>
+              <div className="body">
+                <div>{p.title}</div>
+                {p.summary && <div className="secondary-text wrap">{p.summary}</div>}
+              </div>
+              <Switch checked={!!p.value} onChange={(v) => save(i, v)} />
+            </div>
+          );
+        return (
+          <div key={i} className="row" style={style} onClick={() => setEditing({ position: i, draft: p.type === 'multiselect' ? [...(p.value ?? [])] : (p.value ?? '') })}>
+            <div className="body">
+              <div>{p.title}</div>
+              <div className="secondary-text wrap">{summary(p)}</div>
+            </div>
+          </div>
+        );
+      })}
+      {editing && editingPref && (
+        <Dialog
+          title={editingPref.dialogTitle ?? editingPref.title ?? ''}
+          small
+          flush={editingPref.type !== 'text'}
+          onClose={() => setEditing(null)}
+          actions={
+            <>
+              <button className="btn text" onClick={() => setEditing(null)}>
+                Cancel
+              </button>
+              {editingPref.type !== 'list' && (
+                <button
+                  className="btn text"
+                  onClick={() => {
+                    save(editing.position, editing.draft);
+                    setEditing(null);
+                  }}
+                >
+                  OK
+                </button>
+              )}
+            </>
+          }
+        >
+          {editingPref.type === 'text' && (
+            <>
+              {editingPref.dialogMessage && <p style={{ marginTop: 0 }}>{editingPref.dialogMessage}</p>}
+              <input className="textfield" autoFocus value={editing.draft} onChange={(e) => setEditing({ ...editing, draft: e.target.value })} />
+            </>
+          )}
+          {editingPref.type === 'list' &&
+            (editingPref.entryValues ?? []).map((v, j) => (
+              <RadioRow
+                key={v}
+                label={editingPref.entries?.[j] ?? v}
+                checked={String(editingPref.value) === v}
+                onClick={() => {
+                  save(editing.position, v);
+                  setEditing(null);
+                }}
+              />
+            ))}
+          {editingPref.type === 'multiselect' &&
+            (editingPref.entryValues ?? []).map((v, j) => (
+              <CheckRow
+                key={v}
+                label={editingPref.entries?.[j] ?? v}
+                checked={editing.draft.includes(v)}
+                onChange={(on) => setEditing({ ...editing, draft: on ? [...editing.draft, v] : editing.draft.filter((x: string) => x !== v) })}
+              />
+            ))}
+        </Dialog>
+      )}
+    </Dialog>
+  );
+}
+
+export function MangaDexSettings({ onClose }: { onClose: () => void }) {
+  const st = useSettings();
+  const ratings = ['safe', 'suggestive', 'erotica', 'pornographic'];
+  return (
+    <Dialog title="MangaDex" flush onClose={onClose} actions={<button className="btn text" onClick={onClose}>Close</button>}>
+      <div className="list-header">Default content rating</div>
+      {ratings.map((r) => (
+        <CheckRow
+          key={r}
+          label={r[0].toUpperCase() + r.slice(1)}
+          checked={st.mangadexContentRating.includes(r)}
+          onChange={(v) => setSettings({ mangadexContentRating: v ? [...st.mangadexContentRating, r] : st.mangadexContentRating.filter((x) => x !== r) })}
+        />
+      ))}
+      <div className="list-header">Images</div>
+      <div className="row" onClick={() => setSettings({ mangadexDataSaver: !st.mangadexDataSaver })}>
+        <div className="body">
+          <div>Data saver</div>
+          <div className="secondary-text wrap">Use compressed images for reading and downloading</div>
+        </div>
+        <Switch checked={st.mangadexDataSaver} onChange={(v) => setSettings({ mangadexDataSaver: v })} />
+      </div>
+      <div className="list-header">Cover quality</div>
+      {(
+        [
+          ['original', 'Original'],
+          ['512', 'Medium'],
+          ['256', 'Low'],
+        ] as const
+      ).map(([v, l]) => (
+        <RadioRow key={v} label={l} checked={st.mangadexCoverQuality === v} onClick={() => setSettings({ mangadexCoverQuality: v })} />
+      ))}
+    </Dialog>
+  );
+}
+
+export function LanguagesDialog({ onClose }: { onClose: () => void }) {
+  const st = useSettings();
+  const repos = repoStore.use();
+  const builtIn = EXTENSIONS.flatMap((e) => e.langs);
+  const fromRepos = Object.values(repos.repos)
+    .flatMap((r) => r.extensions.flatMap((e) => [e.lang, ...e.sources.map((s) => s.lang)]))
+    .filter((l) => l && l !== 'all');
+  const langs = [...new Set([...builtIn, ...[...new Set(fromRepos)].sort()])];
+  return (
+    <Dialog title="Languages" flush onClose={onClose} actions={<button className="btn text" onClick={onClose}>Done</button>}>
+      {langs.map((l) => (
+        <div
+          key={l}
+          className="row"
+          onClick={() =>
+            setSettings({ enabledLanguages: st.enabledLanguages.includes(l) ? st.enabledLanguages.filter((x) => x !== l) : [...st.enabledLanguages, l] })
+          }
+        >
+          <div className="body">{LANGUAGE_NAMES[l] ?? l}</div>
+          <Switch
+            checked={st.enabledLanguages.includes(l)}
+            onChange={(v) => setSettings({ enabledLanguages: v ? [...st.enabledLanguages, l] : st.enabledLanguages.filter((x) => x !== l) })}
+          />
+        </div>
+      ))}
+    </Dialog>
+  );
+}
+
+function MigrateTab() {
+  const nav = useNavigate();
+  const counts = useLiveQuery(async () => {
+    const favs = await db.manga.where('favorite').equals(1).toArray();
+    const m = new Map<string, number>();
+    favs.forEach((f) => m.set(f.sourceId, (m.get(f.sourceId) ?? 0) + 1));
+    return [...m.entries()].sort((a, b) => sourceName(a[0]).localeCompare(sourceName(b[0])));
+  }, []);
+  if (counts && !counts.length) return <Empty message="You have no library entries to migrate." />;
+  return (
+    <div className="list">
+      <div className="list-header">Select a source to migrate from</div>
+      {counts?.map(([id, n]) => {
+        const s = getSource(id);
+        return (
+          <div className="row" key={id} onClick={() => nav(`/browse/migrate/${encodeURIComponent(id)}`)}>
+            {s ? <SourceIcon source={s} /> : <div className="source-icon" style={{ background: '#555' }}>?</div>}
+            <div className="body">
+              <div className="primary-text">{sourceName(id)}</div>
+            </div>
+            <span className="badge lib" style={{ borderRadius: 10, padding: '2px 10px' }}>
+              {n}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

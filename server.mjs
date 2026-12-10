@@ -1,0 +1,61 @@
+// Production server: serves the built site from ./dist, the source proxy and the extension-server bridge.
+//   npm run build && npm start
+import http from 'node:http';
+import { createReadStream, statSync } from 'node:fs';
+import { extname, join, normalize, resolve } from 'node:path';
+import { accountsEnabled, checkAccess } from './server/access.mjs';
+import { handleProxy } from './server/proxy.mjs';
+import { handleRunner, startRunner } from './server/runner.mjs';
+import { handleSync } from './server/sync.mjs';
+import { handleAccount } from './server/account.mjs';
+
+const PORT = Number(process.env.PORT ?? 8080);
+const DIST = resolve('dist');
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+};
+
+function serveFile(res, file) {
+  const type = TYPES[extname(file)] ?? 'application/octet-stream';
+  res.setHeader('Content-Type', type);
+  res.setHeader('Cache-Control', file.includes(`${join('dist', 'assets')}`) ? 'public, max-age=31536000, immutable' : 'no-cache');
+  createReadStream(file).pipe(res);
+}
+
+http
+  .createServer(async (req, res) => {
+    try {
+      if (!(await checkAccess(req, res))) return;
+    } catch (e) {
+      console.error('sign-in check failed:', e);
+      if (!res.headersSent) res.writeHead(500);
+      return void res.end();
+    }
+    const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (path === '/proxy' || path === '/proxy/') return void handleProxy(req, res);
+    if (path.startsWith('/ext/')) return void handleRunner(req, res);
+    if (path === '/sync' || path.startsWith('/sync/')) return void handleSync(req, res);
+    if (path === '/__account' || path.startsWith('/__account/')) return void handleAccount(req, res);
+    const file = normalize(join(DIST, path));
+    if (file.startsWith(DIST)) {
+      try {
+        if (statSync(file).isFile()) return serveFile(res, file);
+      } catch {}
+    }
+    serveFile(res, join(DIST, 'index.html')); // SPA fallback
+  })
+  .listen(PORT, () => {
+    console.log(`Tachiyomi Web running at http://localhost:${PORT}`);
+    startRunner();
+    if (!accountsEnabled())
+      console.log('Warning: no accounts yet, so anyone who can reach this port can use the site. Add one: node server/users.mjs add <name>');
+  });

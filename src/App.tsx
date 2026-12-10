@@ -1,0 +1,114 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect } from 'react';
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { Icon, SnackbarHost } from './components/ui';
+import { db } from './db';
+import { resumeDownloads } from './lib/downloads';
+import { maybeAutoUpdate } from './lib/library';
+import { loadRepos } from './lib/repos';
+import { startSync } from './lib/sync';
+import { loadAccount } from './lib/account';
+import { loadRunner, runnerStore } from './sources/runner';
+import ExtensionRepos from './screens/ExtensionRepos';
+import About from './screens/About';
+import Browse from './screens/Browse';
+import Categories from './screens/Categories';
+import Downloads from './screens/Downloads';
+import GlobalSearch from './screens/GlobalSearch';
+import HistoryScreen from './screens/History';
+import Library from './screens/Library';
+import MangaDetails from './screens/MangaDetails';
+import MigrateSearch from './screens/MigrateSearch';
+import MigrateSource from './screens/MigrateSource';
+import More from './screens/More';
+import Reader from './screens/Reader';
+import Settings from './screens/Settings';
+import SourceBrowse from './screens/SourceBrowse';
+import Stats from './screens/Stats';
+import Updates from './screens/Updates';
+import { useSettings } from './settings';
+import { useApplyTheme } from './theme';
+
+const TABS = [
+  { to: '/library', icon: 'collections_bookmark', label: 'Library' },
+  { to: '/updates', icon: 'new_releases', label: 'Updates' },
+  { to: '/history', icon: 'history', label: 'History' },
+  { to: '/browse', icon: 'explore', label: 'Browse' },
+  { to: '/more', icon: 'more_horiz', label: 'More' },
+];
+const TOP_LEVEL = ['/library', '/updates', '/history', '/browse', '/more'];
+
+export default function App() {
+  useApplyTheme();
+  const location = useLocation();
+  const { downloadedOnly, incognito } = useSettings();
+  const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading').count(), []) ?? 0;
+  const isReader = location.pathname.startsWith('/reader/');
+  const showNav = TOP_LEVEL.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/tab`)) || location.pathname === '/browse';
+
+  useEffect(() => {
+    resumeDownloads();
+    maybeAutoUpdate();
+    loadRepos();
+    loadRunner();
+    loadAccount();
+    startSync();
+  }, []);
+  // re-render screens when server-run extensions are installed or removed
+  runnerStore.use();
+
+  useEffect(() => {
+    if (!isReader) window.scrollTo(0, 0);
+  }, [location.pathname, isReader]);
+
+  return (
+    <div className="app">
+      {!isReader && (downloadedOnly || incognito) && (
+        <div style={{ position: 'sticky', top: 0, zIndex: 40 }}>
+          {downloadedOnly && <div className="mode-banner">Downloaded only</div>}
+          {incognito && <div className="mode-banner incognito">Incognito mode</div>}
+        </div>
+      )}
+      {showNav && (
+        <nav className="bottom-nav" aria-label="Main">
+          <img src="/icon.svg" alt="Tachiyomi Web" className="rail-logo" />
+          {TABS.map((t) => (
+            <NavLink key={t.to} to={t.to} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+              <span className="pill">
+                <Icon name={t.icon} />
+                {t.to === '/more' && queued > 0 && <span className="nav-badge">{queued}</span>}
+              </span>
+              {t.label}
+            </NavLink>
+          ))}
+        </nav>
+      )}
+      <main className={`main${showNav ? '' : ' no-nav'}`}>
+        <Routes>
+          <Route path="/" element={<Navigate to="/library" replace />} />
+          <Route path="/library" element={<Library />} />
+          <Route path="/updates" element={<Updates />} />
+          <Route path="/history" element={<HistoryScreen />} />
+          <Route path="/browse" element={<Browse />} />
+          <Route path="/browse/tab/:tab" element={<Browse />} />
+          <Route path="/browse/source/:sourceId" element={<SourceBrowse />} />
+          <Route path="/browse/global" element={<GlobalSearch />} />
+          <Route path="/browse/repos" element={<ExtensionRepos />} />
+          <Route path="/browse/migrate/:sourceId" element={<MigrateSource />} />
+          <Route path="/migrate/:mangaId" element={<MigrateSearch />} />
+          <Route path="/manga/:mangaId" element={<MangaDetails />} />
+          <Route path="/reader/:chapterId" element={<Reader />} />
+          <Route path="/more" element={<More />} />
+          <Route path="/more/downloads" element={<Downloads />} />
+          <Route path="/more/categories" element={<Categories />} />
+          <Route path="/more/stats" element={<Stats />} />
+          <Route path="/more/settings" element={<Settings />} />
+          <Route path="/more/settings/:section" element={<Settings />} />
+          <Route path="/more/about" element={<About />} />
+          <Route path="*" element={<Navigate to="/library" replace />} />
+        </Routes>
+      </main>
+      <SnackbarHost />
+    </div>
+  );
+}

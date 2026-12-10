@@ -1,0 +1,330 @@
+// User accounts, kept in USERS_FILE (default ./data/users.json):
+//   { secret, legacySyncOwner, users: { name: { id, salt, hash, admin, v, created } } }
+// Passwords are stored as scrypt hashes. `secret` signs sign-in cookies; `v` is bumped when a
+// password or name changes, which signs that user's other devices out. `id` never changes, so a
+// device can tell a renamed account from a different one.
+//
+// Accounts can be managed in the app (Settings → Account) or from a terminal on the server:
+//   node server/users.mjs list
+//   node server/users.mjs add <name> [--admin]
+//   node server/users.mjs passwd <name>
+//   node server/users.mjs rename <old> <new>
+//   node server/users.mjs admin <name> on|off
+//   node server/users.mjs remove <name>
+// In Docker: docker exec -it tachiyomi-web node server/users.mjs add <name>
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes, scrypt as scryptCb, scryptSync, timingSafeEqual } from 'node:crypto';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const USERS_FILE = resolve(process.env.USERS_FILE ?? 'data/users.json');
+export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const SYNC_USERS = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'users');
+const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+
+/** A mistake by whoever asked (bad name, taken name, short password…): safe to show them. */
+export class UserError extends Error {}
+
+let cache = null;
+let cacheMtime = -1;
+let checkedAt = 0;
+
+const newId = () => 'u_' + randomBytes(9).toString('base64url');
+
+/** The accounts file, re-read when it changes (at most once a second). Null when there are no accounts. */
+export function readUsers() {
+  const t = Date.now();
+  if (cache && t - checkedAt < 1000) return cache;
+  checkedAt = t;
+  let mtime;
+  try {
+    mtime = statSync(USERS_FILE).mtimeMs;
+  } catch {
+    cache = null;
+    cacheMtime = -1;
+    return null;
+  }
+  if (mtime !== cacheMtime) {
+    try {
+      const data = JSON.parse(readFileSync(USERS_FILE, 'utf8'));
+      cache = data;
+      cacheMtime = mtime;
+      // accounts from before ids existed get one
+      if (Object.values(data.users ?? {}).some((u) => !u.id)) {
+        for (const u of Object.values(data.users)) u.id ??= newId();
+        writeUsers(data);
+      }
+    } catch (e) {
+      console.error(`Could not read ${USERS_FILE}: ${e.message}`);
+    }
+  }
+  return cache;
+}
+
+function writeUsers(data) {
+  mkdirSync(dirname(USERS_FILE), { recursive: true });
+  const tmp = `${USERS_FILE}.tmp`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  renameSync(tmp, USERS_FILE);
+  cache = data;
+  cacheMtime = statSync(USERS_FILE).mtimeMs;
+  checkedAt = Date.now();
+}
+
+function emptyFile() {
+  return { secret: randomBytes(32).toString('hex'), legacySyncOwner: null, users: {} };
+}
+
+/** Changes the accounts file: `fn` gets a copy, which is written only if `fn` doesn't throw. */
+function update(fn) {
+  const current = readUsers();
+  const data = current ? structuredClone(current) : emptyFile();
+  const out = fn(data);
+  writeUsers(data);
+  return out;
+}
+
+export function hashPassword(password) {
+  const salt = randomBytes(16).toString('hex');
+  const hash = scryptSync(password, salt, 64, SCRYPT).toString('hex');
+  return { salt, hash };
+}
+
+const scrypt = (password, salt) =>
+  new Promise((ok, fail) => scryptCb(password, salt, 64, SCRYPT, (err, key) => (err ? fail(err) : ok(key))));
+
+const DUMMY = { salt: '00'.repeat(16), hash: '00'.repeat(64) };
+
+const publicUser = (name, u) => ({ name, id: u.id, admin: !!u.admin, v: u.v ?? 1, displayName: u.displayName ?? '', avatar: u.avatar ?? 0 });
+
+/** Checks a name and password; returns { name, id, admin, v } or null. Takes the same time for unknown names. */
+export async function verifyPassword(name, password) {
+  const data = readUsers();
+  const n = String(name ?? '').trim().toLowerCase();
+  const u = data?.users?.[n];
+  const rec = u ?? DUMMY;
+  const key = await scrypt(String(password ?? ''), rec.salt);
+  const ok = timingSafeEqual(key, Buffer.from(rec.hash, 'hex'));
+  return u && ok ? publicUser(n, u) : null;
+}
+
+/** { name, id, admin, v } for an account, or null */
+export function getUser(name) {
+  const u = readUsers()?.users?.[name];
+  return u ? publicUser(name, u) : null;
+}
+
+export function listUsers() {
+  return Object.entries(readUsers()?.users ?? {})
+    .map(([name, u]) => ({ name, id: u.id, admin: !!u.admin, created: u.created ?? 0, displayName: u.displayName ?? '', avatar: u.avatar ?? 0 }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function checkName(name) {
+  const n = String(name ?? '').trim().toLowerCase();
+  if (!NAME_RE.test(n)) throw new UserError('Names are 1–32 characters: a–z, 0–9, - and _, starting with a letter or digit');
+  return n;
+}
+
+export function checkPassword(password) {
+  const p = String(password ?? '');
+  if (p.length < 8) throw new UserError('Use at least 8 characters');
+  if (p.length > 200) throw new UserError('Use at most 200 characters');
+  return p;
+}
+
+const existing = (data, name) => {
+  const n = String(name ?? '').toLowerCase();
+  if (!data.users[n]) throw new UserError(`There's no account "${n}"`);
+  return n;
+};
+const admins = (data) => Object.values(data.users).filter((u) => u.admin).length;
+
+export function addUser(name, password, admin = false) {
+  const n = checkName(name);
+  const p = checkPassword(password);
+  return update((data) => {
+    if (data.users[n]) throw new UserError(`"${n}" is already taken`);
+    const first = Object.keys(data.users).length === 0;
+    data.users[n] = { id: newId(), ...hashPassword(p), admin: admin || first, v: 1, created: Date.now() };
+    if (first && !data.legacySyncOwner) data.legacySyncOwner = n;
+    return publicUser(n, data.users[n]);
+  });
+}
+
+/** Sets a new password and signs the account's devices out. Returns the updated user. */
+export function setPassword(name, password) {
+  const p = checkPassword(password);
+  return update((data) => {
+    const n = existing(data, name);
+    data.users[n] = { ...data.users[n], ...hashPassword(p), v: (data.users[n].v ?? 1) + 1 };
+    return publicUser(n, data.users[n]);
+  });
+}
+
+/** Renames an account and moves its synced library along. Returns the updated user. */
+export function renameUser(name, newName) {
+  const to = checkName(newName);
+  return update((data) => {
+    const n = existing(data, name);
+    if (to === n) return publicUser(n, data.users[n]);
+    if (data.users[to]) throw new UserError(`"${to}" is already taken`);
+    const from = resolve(SYNC_USERS(), n);
+    const dest = resolve(SYNC_USERS(), to);
+    if (existsSync(from)) {
+      if (existsSync(dest)) throw new UserError(`Old sync data for "${to}" is still on the server; remove ${dest} first`);
+      renameSync(from, dest);
+    }
+    data.users[to] = { ...data.users[n], v: (data.users[n].v ?? 1) + 1 };
+    delete data.users[n];
+    if (data.legacySyncOwner === n) data.legacySyncOwner = to;
+    return publicUser(to, data.users[to]);
+  });
+}
+
+export function setAdmin(name, on) {
+  return update((data) => {
+    const n = existing(data, name);
+    if (!on && data.users[n].admin && admins(data) === 1) throw new UserError("There has to be at least one admin");
+    data.users[n].admin = !!on;
+    return publicUser(n, data.users[n]);
+  });
+}
+
+/** Display name shown in the app (the sign-in name stays as it is). */
+export function setDisplayName(name, displayName) {
+  const d = String(displayName ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (d.length > 40) throw new UserError('Use at most 40 characters');
+  return update((data) => {
+    const n = existing(data, name);
+    data.users[n].displayName = d;
+    return publicUser(n, data.users[n]);
+  });
+}
+
+/** Marks the account's profile picture as changed (version = time), or removed (0). */
+export function setAvatarVersion(name, version) {
+  return update((data) => {
+    const n = existing(data, name);
+    data.users[n].avatar = version;
+    return publicUser(n, data.users[n]);
+  });
+}
+
+export const AVATAR_DIR = () => resolve(dirname(USERS_FILE), 'avatars');
+
+/** Removes an account. Its synced library stays on disk (returned path) until someone deletes it. */
+export function removeUser(name) {
+  return update((data) => {
+    const n = existing(data, name);
+    if (data.users[n].admin && admins(data) === 1) throw new UserError("You can't remove the last admin");
+    delete data.users[n];
+    return resolve(SYNC_USERS(), n);
+  });
+}
+
+/**
+ * First start with accounts: an existing WEB_PASSWORD becomes an admin account (WEB_ADMIN, default "admin"),
+ * which also takes over the library that was synced before accounts existed.
+ */
+export function migrateFromPassword() {
+  const pass = process.env.WEB_PASSWORD ?? '';
+  if (!pass || existsSync(USERS_FILE)) return null;
+  const name = (process.env.WEB_ADMIN ?? 'admin').toLowerCase();
+  if (!NAME_RE.test(name)) throw new Error(`WEB_ADMIN "${name}" is not a valid user name`);
+  const data = emptyFile();
+  data.users[name] = { id: newId(), ...hashPassword(pass), admin: true, v: 1, created: Date.now() };
+  data.legacySyncOwner = name;
+  writeUsers(data);
+  return name;
+}
+
+// ---------- command line ----------
+
+function readPassword(prompt) {
+  return new Promise((ok) => {
+    const stdin = process.stdin;
+    if (!stdin.isTTY) {
+      // piped in: first line
+      let buf = '';
+      stdin.setEncoding('utf8');
+      stdin.on('data', (c) => (buf += c));
+      // Windows PowerShell puts a byte-order mark in front of piped text
+      stdin.on('end', () => ok(buf.replace(/^﻿/, '').split(/\r?\n/)[0]));
+      return;
+    }
+    process.stdout.write(prompt);
+    let pw = '';
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+    const onData = (ch) => {
+      for (const c of ch) {
+        if (c === '\r' || c === '\n') {
+          stdin.setRawMode(false);
+          stdin.pause();
+          stdin.off('data', onData);
+          process.stdout.write('\n');
+          return ok(pw);
+        }
+        if (c === '\u0003') process.exit(130);
+        if (c === '\u007f' || c === '\b') pw = pw.slice(0, -1);
+        else pw += c;
+      }
+    };
+    stdin.on('data', onData);
+  });
+}
+
+async function askNewPassword() {
+  const a = await readPassword('New password: ');
+  if (process.stdin.isTTY) {
+    const b = await readPassword('Again: ');
+    if (a !== b) throw new UserError("The passwords don't match");
+  }
+  return checkPassword(a);
+}
+
+async function cli(args) {
+  const [cmd, name, extra] = args;
+  switch (cmd) {
+    case 'list': {
+      const users = listUsers();
+      if (!users.length) console.log('No accounts yet. Add one: node server/users.mjs add <name> --admin');
+      for (const u of users) console.log(`${u.name}${u.admin ? '  (admin)' : ''}`);
+      return;
+    }
+    case 'add': {
+      checkName(name);
+      const u = addUser(name, await askNewPassword(), args.includes('--admin'));
+      return console.log(`Added ${u.name}${u.admin ? ' (admin)' : ''}`);
+    }
+    case 'passwd': {
+      if (!getUser(String(name ?? '').toLowerCase())) throw new UserError(`There's no account "${name}"`);
+      const u = setPassword(name, await askNewPassword());
+      return console.log(`Changed the password of ${u.name}; their devices are signed out`);
+    }
+    case 'rename': {
+      const u = renameUser(name, extra);
+      return console.log(`Renamed ${String(name).toLowerCase()} to ${u.name} (sign in again with the new name)`);
+    }
+    case 'admin': {
+      if (extra !== 'on' && extra !== 'off') throw new UserError('Use: admin <name> on|off');
+      const u = setAdmin(name, extra === 'on');
+      return console.log(`${u.name} is ${u.admin ? 'now' : 'no longer'} an admin`);
+    }
+    case 'remove': {
+      const dir = removeUser(name);
+      return console.log(`Removed ${String(name).toLowerCase()}. Their synced library stays in ${dir} until you delete it.`);
+    }
+    default:
+      console.log('Usage: node server/users.mjs list | add <name> [--admin] | passwd <name> | rename <old> <new> | admin <name> on|off | remove <name>');
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  cli(process.argv.slice(2)).catch((e) => {
+    console.error(e.message);
+    process.exit(1);
+  });
+}

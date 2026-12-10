@@ -1,0 +1,26 @@
+# Tachiyomi Web on k1mochi-server-1.
+#   manga.k1mochi.cloud -> Cloudflare Tunnel -> http://tachiyomi-web:8080 (on the "edge" network)
+# The password is read from .env (WEB_PASSWORD=...), which stays on the server.
+services:
+  tachiyomi-web:
+    build: .
+    image: tachiyomi-web:latest
+    container_name: tachiyomi-web
+    restart: unless-stopped
+    # owner of ./data on the host, so the data folder stays writable without root
+    user: "1000:1000"
+    env_file: .env
+    environment:
+      - RUNNER_MEMORY=768m
+    ports:
+      # also reachable on the tailnet: http://k1mochi-server-1:8097
+      - "8097:8080"
+    volumes:
+      - ./data:/data
+    networks:
+      - default
+      - edge
+
+networks:
+  edge:
+    external: true

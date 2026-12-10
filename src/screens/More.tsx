@@ -1,0 +1,81 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useNavigate } from 'react-router-dom';
+import { Icon, Switch } from '../components/ui';
+import { db } from '../db';
+import { setSettings, useSettings } from '../settings';
+import { accountStore } from '../lib/account';
+import { Avatar } from './AccountSettings';
+
+export function LogoHeader() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '32px 0 16px', gap: 12 }}>
+      <img src="/icon.svg" alt="" width={72} height={72} />
+      <div style={{ fontSize: 20, fontWeight: 500 }}>Tachiyomi Web</div>
+    </div>
+  );
+}
+
+export default function More() {
+  const nav = useNavigate();
+  const st = useSettings();
+  const { me } = accountStore.use();
+  const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading', 'error').count(), []) ?? 0;
+  const item = (icon: string, label: string, to: string, sub?: string) => (
+    <div className="row" onClick={() => nav(to)}>
+      <Icon name={icon} className="lead" style={{ color: 'var(--primary)' }} />
+      <div className="body">
+        <div className="primary-text">{label}</div>
+        {sub && <div className="secondary-text">{sub}</div>}
+      </div>
+    </div>
+  );
+  return (
+    <div className="narrow">
+      <LogoHeader />
+      {me && (
+        <div className="row" onClick={() => nav('/more/settings/account')}>
+          <Avatar user={me} size={40} />
+          <div className="body">
+            <div className="primary-text">{me.displayName || me.name}</div>
+            <div className="secondary-text">
+              @{me.name}
+              {me.admin && ' · admin'} · Account
+            </div>
+          </div>
+          <Icon name="chevron_right" className="muted" />
+        </div>
+      )}
+      <div className="divider" />
+      <div className="row" onClick={() => setSettings({ downloadedOnly: !st.downloadedOnly })}>
+        <Icon name="cloud_off" className="lead" style={{ color: 'var(--primary)' }} />
+        <div className="body">
+          <div className="primary-text">Downloaded only</div>
+          <div className="secondary-text wrap">Filters all entries in your library</div>
+        </div>
+        <Switch checked={st.downloadedOnly} onChange={(v) => setSettings({ downloadedOnly: v })} />
+      </div>
+      <div className="row" onClick={() => setSettings({ incognito: !st.incognito })}>
+        <Icon name="visibility_off" className="lead" style={{ color: 'var(--primary)' }} />
+        <div className="body">
+          <div className="primary-text">Incognito mode</div>
+          <div className="secondary-text wrap">Pauses reading history</div>
+        </div>
+        <Switch checked={st.incognito} onChange={(v) => setSettings({ incognito: v })} />
+      </div>
+      <div className="divider" />
+      {item('download', 'Download queue', '/more/downloads', queued ? `${queued} remaining` : undefined)}
+      {item('label', 'Categories', '/more/categories')}
+      {item('query_stats', 'Statistics', '/more/stats')}
+      {item('settings_backup_restore', 'Data and storage', '/more/settings/data')}
+      <div className="divider" />
+      {item('settings', 'Settings', '/more/settings')}
+      {item('info', 'About', '/more/about')}
+      <div className="row" onClick={() => window.open('https://mihon.app/docs/guides/getting-started', '_blank', 'noopener')}>
+        <Icon name="help" className="lead" style={{ color: 'var(--primary)' }} />
+        <div className="body">
+          <div className="primary-text">Help</div>
+        </div>
+      </div>
+    </div>
+  );
+}

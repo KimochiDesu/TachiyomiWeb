@@ -1,0 +1,723 @@
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Icon, IconButton, RadioRow, Sheet, Spinner, Switch, Tabs } from '../components/ui';
+import { db, displayTitle, type Chapter, type Manga, type ReadingMode } from '../db';
+import { getChapterPages } from '../lib/downloads';
+import { useImageSrc } from '../lib/images';
+import { getMangaChapters, markChapters, readingOrder } from '../lib/library';
+import { mangaPath, readerPath } from '../lib/routes';
+import { errorMessage, toast } from '../lib/store';
+import { setSettings, useSettings, type ReaderBg, type ScaleType, type Settings, type TapLayout } from '../settings';
+import { getSource } from '../sources';
+import './reader.css';
+
+type Mode = Exclude<ReadingMode, 'default'>;
+type Zone = 'prev' | 'next' | 'menu';
+
+const MODE_LABEL: Record<ReadingMode, string> = {
+  default: 'Default',
+  ltr: 'Paged (left to right)',
+  rtl: 'Paged (right to left)',
+  vertical: 'Paged (vertical)',
+  webtoon: 'Webtoon',
+  continuous: 'Continuous vertical',
+};
+const MODE_ICON: Record<Mode, string> = {
+  ltr: 'arrow_forward',
+  rtl: 'arrow_back',
+  vertical: 'arrow_downward',
+  webtoon: 'view_day',
+  continuous: 'view_agenda',
+};
+
+function zoneFor(layout: TapLayout, x: number, y: number): Zone {
+  // x, y are 0..1 within the viewport
+  const col = x < 1 / 3 ? 0 : x < 2 / 3 ? 1 : 2;
+  const row = y < 1 / 3 ? 0 : y < 2 / 3 ? 1 : 2;
+  switch (layout) {
+    case 'disabled':
+      return 'menu';
+    case 'kindle':
+      if (row === 0) return 'menu';
+      return col === 0 ? 'prev' : 'next';
+    case 'edge':
+      if (col !== 1) return 'next';
+      return row === 2 ? 'prev' : 'menu';
+    case 'rightleft':
+      if (col === 1 && row === 1) return 'menu';
+      return x < 0.5 ? 'prev' : 'next';
+    default:
+      // L shaped
+      if (col === 0) return 'prev';
+      if (col === 2) return 'next';
+      if (row === 0) return 'prev';
+      if (row === 2) return 'next';
+      return 'menu';
+  }
+}
+
+export default function Reader() {
+  const { chapterId = '' } = useParams();
+  const nav = useNavigate();
+  const st = useSettings();
+  const [manga, setManga] = useState<Manga>();
+  const [chapter, setChapter] = useState<Chapter>();
+  const [order, setOrder] = useState<Chapter[]>([]);
+  const [pages, setPages] = useState<string[] | null>(null);
+  const [error, setError] = useState<string>();
+  const [page, setPage] = useState(0); // index into pages; pages.length = "next chapter" transition
+  const [menu, setMenu] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [zoom, setZoom] = useState(false);
+  const [startAtEnd, setStartAtEnd] = useState(false);
+  const openedAt = useRef(Date.now());
+
+  // ---- load chapter ----
+  useEffect(() => {
+    let alive = true;
+    setPages(null);
+    setError(undefined);
+    setZoom(false);
+    (async () => {
+      const ch = await db.chapters.get(chapterId);
+      if (!ch) throw new Error('Chapter not found');
+      // a merged chapter belongs to its own entry, but navigation follows the library entry it's merged into
+      let m = await db.manga.get(ch.mangaId);
+      const parent = await db.manga.filter((x) => !!x.merged?.includes(ch.mangaId)).first();
+      if (parent) m = parent;
+      if (!m) throw new Error('Entry not found');
+      const list = readingOrder(m, await getMangaChapters(m));
+      if (!alive) return;
+      setManga(m);
+      setChapter(ch);
+      setOrder(list);
+      const p = await getChapterPages(m, ch);
+      if (!alive) return;
+      if (!p.length) throw new Error('This chapter has no pages');
+      setPages(p);
+      const start = startAtEnd ? p.length - 1 : ch.read ? 0 : Math.min(ch.lastPageRead, p.length - 1);
+      setStartAtEnd(false);
+      setPage(start);
+      openedAt.current = Date.now();
+      if (!st.incognito) {
+        const prev = await db.history.get(ch.id);
+        await db.history.put({ chapterId: ch.id, mangaId: ch.mangaId, lastRead: Date.now(), timeRead: prev?.timeRead ?? 0 });
+      }
+    })().catch((e) => alive && setError(errorMessage(e)));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapterId]);
+
+  // ---- reading time ----
+  useEffect(() => {
+    const flush = () => {
+      if (st.incognito || !chapterId) return;
+      const elapsed = Date.now() - openedAt.current;
+      openedAt.current = Date.now();
+      if (elapsed > 1000 && elapsed < 6 * 3600e3)
+        db.history.get(chapterId).then((h) => h && db.history.update(chapterId, { timeRead: h.timeRead + elapsed, lastRead: Date.now() }));
+    };
+    const vis = () => (document.hidden ? flush() : (openedAt.current = Date.now()));
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      document.removeEventListener('visibilitychange', vis);
+      flush();
+    };
+  }, [chapterId, st.incognito]);
+
+  // ---- keep screen on ----
+  useEffect(() => {
+    if (!st.keepScreenOn || !('wakeLock' in navigator)) return;
+    let lock: WakeLockSentinel | undefined;
+    const req = () => navigator.wakeLock.request('screen').then((l) => (lock = l)).catch(() => {});
+    req();
+    const vis = () => !document.hidden && req();
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      document.removeEventListener('visibilitychange', vis);
+      lock?.release().catch(() => {});
+    };
+  }, [st.keepScreenOn]);
+
+  const mode: Mode = manga?.readingMode && manga.readingMode !== 'default' ? manga.readingMode : st.readingMode;
+  const paged = mode === 'ltr' || mode === 'rtl' || mode === 'vertical';
+  const idx = chapter ? order.findIndex((c) => c.id === chapter.id) : -1;
+  const pickNext = (dir: 1 | -1) => {
+    for (let i = idx + dir; i >= 0 && i < order.length; i += dir) {
+      if (!st.skipRead || !order[i].read || dir === -1) return order[i];
+    }
+    return undefined;
+  };
+  const nextCh = idx >= 0 ? pickNext(1) : undefined;
+  const prevCh = idx >= 0 ? pickNext(-1) : undefined;
+
+  // ---- progress saving ----
+  const saveTimer = useRef<number>();
+  useEffect(() => {
+    if (!chapter || !pages || st.incognito) return;
+    const p = Math.min(page, pages.length - 1);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(async () => {
+      await db.chapters.update(chapter.id, { lastPageRead: p });
+      if (p >= pages.length - 1 && !chapter.read) {
+        await markChapters([chapter.id], { read: true });
+        setChapter((c) => (c ? { ...c, read: true } : c));
+      }
+    }, 300);
+    return () => clearTimeout(saveTimer.current);
+  }, [page, chapter, pages, st.incognito]);
+
+  const goChapter = useCallback(
+    (c: Chapter | undefined, atEnd = false) => {
+      if (!c) return toast(atEnd ? 'There is no previous chapter' : 'There is no next chapter');
+      setStartAtEnd(atEnd);
+      nav(readerPath(c.id), { replace: true });
+    },
+    [nav],
+  );
+
+  // ---- spreads for double page mode ----
+  const [wide, setWide] = useState(() => window.innerWidth > window.innerHeight && window.innerWidth >= 900);
+  useEffect(() => {
+    const r = () => setWide(window.innerWidth > window.innerHeight && window.innerWidth >= 900);
+    window.addEventListener('resize', r);
+    return () => window.removeEventListener('resize', r);
+  }, []);
+  const spreads = useMemo(() => {
+    if (!pages) return [];
+    if (!(st.doublePages && wide && mode !== 'vertical')) return pages.map((_, i) => [i]);
+    const out: number[][] = [[0]];
+    for (let i = 1; i < pages.length; i += 2) out.push(i + 1 < pages.length ? [i, i + 1] : [i]);
+    return out;
+  }, [pages, st.doublePages, wide, mode]);
+  const spreadOf = (p: number) => {
+    const s = spreads.findIndex((sp) => sp.includes(p));
+    return s === -1 ? spreads.length : s;
+  };
+
+  const step = useCallback(
+    (dir: 1 | -1) => {
+      if (!pages) return;
+      if (page >= pages.length) {
+        // on the "next chapter" transition
+        if (dir === 1) goChapter(nextCh);
+        else setPage(pages.length - 1);
+        return;
+      }
+      const s = spreadOf(page);
+      if (dir === 1) {
+        if (s + 1 >= spreads.length) setPage(pages.length);
+        else setPage(spreads[s + 1][0]);
+      } else {
+        if (s === 0) goChapter(prevCh, true);
+        else setPage(spreads[s - 1][0]);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pages, page, spreads, nextCh, prevCh, goChapter],
+  );
+
+  // ---- keyboard ----
+  const webtoonRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (sheet || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const k = e.key;
+      if (k === 'Escape') return menu ? setMenu(false) : nav(manga ? mangaPath(manga.id) : '/library');
+      if (k === 'm' || k === 'Enter') return setMenu((v) => !v);
+      if (k === 'n') return goChapter(nextCh);
+      if (k === 'p') return goChapter(prevCh, true);
+      if (!paged) {
+        const el = document.scrollingElement!;
+        if (k === 'ArrowRight' || k === 'PageDown') (e.preventDefault(), el.scrollBy({ top: window.innerHeight * 0.85, behavior: 'smooth' }));
+        if (k === 'ArrowLeft' || k === 'PageUp') (e.preventDefault(), el.scrollBy({ top: -window.innerHeight * 0.85, behavior: 'smooth' }));
+        return;
+      }
+      const rtl = mode === 'rtl';
+      if (k === 'ArrowRight') step(rtl ? -1 : 1);
+      else if (k === 'ArrowLeft') step(rtl ? 1 : -1);
+      else if (k === 'ArrowDown' || k === ' ' || k === 'PageDown') (e.preventDefault(), step(1));
+      else if (k === 'ArrowUp' || k === 'PageUp') (e.preventDefault(), step(-1));
+      else if (k === 'Home') setPage(0);
+      else if (k === 'End' && pages) setPage(pages.length - 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [paged, mode, step, menu, sheet, manga, nav, nextCh, prevCh, goChapter, pages]);
+
+  // ---- taps ----
+  const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
+  const onTap = (e: React.MouseEvent) => {
+    if (zoom) return;
+    if (menu) return setMenu(false);
+    const x = e.clientX / window.innerWidth;
+    const y = e.clientY / window.innerHeight;
+    let z = zoneFor(st.tapLayout, x, y);
+    if (!paged) {
+      if (st.tapLayout === 'disabled') return setMenu(true);
+      const zz = y < 1 / 3 ? 'prev' : y > 2 / 3 ? 'next' : 'menu';
+      if (zz === 'menu') return setMenu(true);
+      document.scrollingElement!.scrollBy({ top: (zz === 'next' ? 1 : -1) * window.innerHeight * 0.75, behavior: 'smooth' });
+      return;
+    }
+    if (z !== 'menu' && (mode === 'rtl') !== st.invertTap && st.tapLayout !== 'kindle' && st.tapLayout !== 'edge') z = z === 'prev' ? 'next' : 'prev';
+    if (z === 'menu') setMenu(true);
+    else step(z === 'next' ? 1 : -1);
+  };
+
+  const bg = bgColor(st.readerBg);
+  const filter = `brightness(${st.brightness}%)${st.grayscale ? ' grayscale(1)' : ''}${st.invertColors ? ' invert(1)' : ''}`;
+  const title = manga ? displayTitle(manga) : '';
+  const total = pages?.length ?? 0;
+  const shownPage = Math.min(page, Math.max(0, total - 1));
+  const sourceUrl = chapter && manga ? getSource(chapter.mangaId.split('::')[0])?.getChapterWebUrl?.(chapter.url) : undefined;
+
+  const setMode = (m: ReadingMode) => manga && db.manga.update(manga.id, { readingMode: m }).then(() => setManga({ ...manga, readingMode: m }));
+
+  return (
+    <div className="reader" style={{ background: bg, color: st.readerBg === 'white' ? '#000' : '#fff' }}>
+      {error && (
+        <div className="reader-center">
+          <Icon name="error" style={{ fontSize: 48 }} />
+          <p style={{ maxWidth: 420, textAlign: 'center' }}>{error}</p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn tonal" onClick={() => nav(0)}>
+              Retry
+            </button>
+            {sourceUrl && (
+              <a className="btn outlined" href={sourceUrl} target="_blank" rel="noopener">
+                Open in browser
+              </a>
+            )}
+            <button className="btn text" onClick={() => setMenu(true)}>
+              Menu
+            </button>
+          </div>
+        </div>
+      )}
+      {!error && !pages && (
+        <div className="reader-center">
+          <Spinner />
+        </div>
+      )}
+
+      {pages && paged && (
+        <div
+          className={`pager scale-${st.scaleType}${zoom ? ' zoomed' : ''}`}
+          style={{ filter }}
+          onClick={onTap}
+          onDoubleClick={() => setZoom((z) => !z)}
+          onPointerDown={(e) => (swipe.current = { x: e.clientX, y: e.clientY, t: Date.now() })}
+          onPointerUp={(e) => {
+            const s = swipe.current;
+            swipe.current = null;
+            if (!s || zoom || e.pointerType === 'mouse') return;
+            const dx = e.clientX - s.x;
+            const dy = e.clientY - s.y;
+            if (Date.now() - s.t > 600) return;
+            if (mode !== 'vertical' && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+              const forward = mode === 'rtl' ? dx > 0 : dx < 0;
+              step(forward ? 1 : -1);
+            } else if (mode === 'vertical' && Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx) * 1.5) step(dy < 0 ? 1 : -1);
+          }}
+        >
+          {page >= total ? (
+            <Transition current={chapter} next={nextCh} prev={undefined} onGo={() => goChapter(nextCh)} />
+          ) : (
+            <div className={`spread${mode === 'rtl' ? ' rtl' : ''}`} key={`${chapterId}:${page}`}>
+              {(spreads[spreadOf(page)] ?? [page]).map((i) => (
+                <ReaderImage key={i} src={pages[i]} index={i} double={(spreads[spreadOf(page)] ?? []).length > 1} />
+              ))}
+            </div>
+          )}
+          {/* preload upcoming pages */}
+          <div style={{ display: 'none' }}>
+            {pages.slice(page + 1, page + 1 + st.preloadPages).map((p) => (
+              <Preload key={p} src={p} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {pages && !paged && (
+        <Webtoon
+          ref={webtoonRef}
+          pages={pages}
+          gap={mode === 'continuous' || st.webtoonGap}
+          padding={st.webtoonPadding}
+          filter={filter}
+          startPage={page}
+          chapterId={chapterId}
+          onPage={setPage}
+          onTap={onTap}
+          next={nextCh}
+          current={chapter}
+          autoNext={st.autoNextChapter}
+          onNext={() => goChapter(nextCh)}
+          onPrev={prevCh ? () => goChapter(prevCh, true) : undefined}
+        />
+      )}
+
+      {pages && st.showPageNumber && !menu && page < total && (
+        <div className="page-number">
+          {shownPage + 1} / {total}
+        </div>
+      )}
+
+      {menu && (
+        <>
+          <div className="reader-top">
+            <IconButton icon="arrow_back" label="Back" onClick={() => nav(manga ? mangaPath(manga.id) : '/library', { replace: true })} />
+            <div className="title" style={{ flex: 1, minWidth: 0 }}>
+              <div className="ellipsis" style={{ fontSize: 16 }}>
+                {title}
+              </div>
+              <div className="ellipsis" style={{ fontSize: 13, opacity: 0.75 }}>
+                {chapter?.name}
+              </div>
+            </div>
+            {chapter && (
+              <IconButton
+                icon={chapter.bookmark ? 'bookmark' : 'bookmark_border'}
+                filled={chapter.bookmark}
+                label={chapter.bookmark ? 'Remove bookmark' : 'Bookmark chapter'}
+                onClick={async () => {
+                  await markChapters([chapter.id], { bookmark: !chapter.bookmark });
+                  setChapter({ ...chapter, bookmark: !chapter.bookmark });
+                }}
+              />
+            )}
+            {sourceUrl && <IconButton icon="public" label="Open in browser" onClick={() => window.open(sourceUrl, '_blank', 'noopener')} />}
+          </div>
+          <div className="reader-bottom">
+            <div className="reader-slider">
+              <IconButton icon={mode === 'rtl' ? 'skip_next' : 'skip_previous'} label="Previous chapter" disabled={!prevCh} onClick={() => goChapter(prevCh, true)} />
+              <div className="slider-pill" style={{ direction: mode === 'rtl' ? 'rtl' : 'ltr' }}>
+                <span>{shownPage + 1}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, total - 1)}
+                  value={shownPage}
+                  onChange={(e) => {
+                    const p = Number(e.target.value);
+                    setPage(p);
+                    if (!paged) document.getElementById(`wt-page-${p}`)?.scrollIntoView();
+                  }}
+                />
+                <span>{total}</span>
+              </div>
+              <IconButton icon={mode === 'rtl' ? 'skip_previous' : 'skip_next'} label="Next chapter" disabled={!nextCh} onClick={() => goChapter(nextCh)} />
+            </div>
+            <div className="reader-actions">
+              <IconButton icon={MODE_ICON[mode]} label={`Reading mode: ${MODE_LABEL[mode]}`} onClick={() => setSheet(true)} />
+              <IconButton
+                icon="fullscreen"
+                label="Fullscreen"
+                onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}
+              />
+              <IconButton icon={st.doublePages ? 'auto_stories' : 'menu_book'} label="Double pages" active={st.doublePages} onClick={() => setSettings({ doublePages: !st.doublePages })} />
+              <IconButton icon="settings" label="Reader settings" onClick={() => setSheet(true)} />
+            </div>
+          </div>
+        </>
+      )}
+      {sheet && <ReaderSheet st={st} mangaMode={manga?.readingMode ?? 'default'} onMode={setMode} onClose={() => setSheet(false)} />}
+    </div>
+  );
+}
+
+function bgColor(bg: ReaderBg) {
+  if (bg === 'white') return '#ffffff';
+  if (bg === 'gray') return '#202125';
+  if (bg === 'auto') return document.documentElement.dataset.theme === 'light' ? '#ffffff' : '#000000';
+  return '#000000';
+}
+
+function Preload({ src }: { src: string }) {
+  const s = useImageSrc(src);
+  return s ? <img src={s} alt="" /> : null;
+}
+
+function ReaderImage({ src, index, double, onLoad }: { src: string; index: number; double?: boolean; onLoad?: () => void }) {
+  const resolved = useImageSrc(src);
+  const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const url = resolved && attempt ? `${resolved}${resolved.includes('?') ? '&' : '?'}r=${attempt}` : resolved;
+  return (
+    <div className={`page${double ? ' half' : ''}${state === 'ok' ? ' loaded' : ''}`}>
+      {state !== 'ok' && (
+        <div className="page-status">
+          {state === 'loading' ? (
+            <>
+              <Spinner />
+              <span>{index + 1}</span>
+            </>
+          ) : (
+            <>
+              <Icon name="broken_image" style={{ fontSize: 40 }} />
+              <button
+                className="btn tonal small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setState('loading');
+                  setAttempt((a) => a + 1);
+                }}
+              >
+                Retry
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {url && (
+        <img
+          src={url}
+          alt={`Page ${index + 1}`}
+          draggable={false}
+          onLoad={() => (setState('ok'), onLoad?.())}
+          onError={() => setState('error')}
+          style={state === 'ok' ? undefined : { position: 'absolute', opacity: 0 }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Transition({ current, next, onGo }: { current?: Chapter; next?: Chapter; prev?: Chapter; onGo: () => void }) {
+  return (
+    <div className="transition" onClick={(e) => next && e.stopPropagation()}>
+      <div>
+        <div className="small-text" style={{ opacity: 0.7 }}>
+          Finished:
+        </div>
+        <div style={{ fontWeight: 500 }}>{current?.name}</div>
+      </div>
+      {next ? (
+        <>
+          <div>
+            <div className="small-text" style={{ opacity: 0.7 }}>
+              Next:
+            </div>
+            <div style={{ fontWeight: 500 }}>{next.name}</div>
+          </div>
+          <button className="btn filled" onClick={onGo}>
+            Next chapter
+          </button>
+        </>
+      ) : (
+        <div style={{ opacity: 0.8 }}>There's no next chapter</div>
+      )}
+    </div>
+  );
+}
+
+const Webtoon = forwardRef<
+  HTMLDivElement,
+  {
+    pages: string[];
+    gap: boolean;
+    padding: number;
+    filter: string;
+    startPage: number;
+    chapterId: string;
+    onPage: (p: number) => void;
+    onTap: (e: React.MouseEvent) => void;
+    current?: Chapter;
+    next?: Chapter;
+    autoNext: boolean;
+    onNext: () => void;
+    onPrev?: () => void;
+  }
+>(function Webtoon({ pages, gap, padding, filter, startPage, chapterId, onPage, onTap, current, next, autoNext, onNext, onPrev }, ref) {
+  const container = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  // restore position
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    if (startPage > 0) requestAnimationFrame(() => document.getElementById(`wt-page-${startPage}`)?.scrollIntoView());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapterId]);
+
+  // current page = the one crossing the middle of the screen
+  useEffect(() => {
+    const els = container.current?.querySelectorAll('[data-page]');
+    if (!els) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) if (e.isIntersecting) onPage(Number((e.target as HTMLElement).dataset.page));
+      },
+      { rootMargin: '-50% 0px -50% 0px' },
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [pages, onPage]);
+
+  // reaching the end
+  useEffect(() => {
+    const el = endRef.current;
+    if (!el) return;
+    let timer: number | undefined;
+    const io = new IntersectionObserver(
+      (e) => {
+        if (e[0].isIntersecting) {
+          onPage(pages.length - 1);
+          if (autoNext && next) timer = window.setTimeout(onNext, 1200);
+        } else clearTimeout(timer);
+      },
+      { threshold: 1 },
+    );
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      clearTimeout(timer);
+    };
+  }, [pages, autoNext, next, onNext, onPage]);
+
+  return (
+    <div ref={ref} onClick={onTap}>
+      <div ref={container} className={`webtoon${gap ? ' gap' : ''}`} style={{ filter, padding: `0 ${padding}%` }}>
+        {onPrev && (
+          <div className="transition" style={{ minHeight: 120 }} onClick={(e) => e.stopPropagation()}>
+            <button className="btn tonal" onClick={onPrev}>
+              <Icon name="arrow_upward" /> Previous chapter
+            </button>
+          </div>
+        )}
+        {pages.map((p, i) => (
+          <div key={p} id={`wt-page-${i}`} data-page={i}>
+            <ReaderImage src={p} index={i} />
+          </div>
+        ))}
+      </div>
+      <div ref={endRef}>
+        <Transition current={current} next={next} onGo={onNext} />
+      </div>
+    </div>
+  );
+});
+
+function ReaderSheet({ st, mangaMode, onMode, onClose }: { st: Settings; mangaMode: ReadingMode; onMode: (m: ReadingMode) => void; onClose: () => void }) {
+  const [tab, setTab] = useState<'mode' | 'general' | 'filter'>('mode');
+  const set = (p: Partial<Settings>) => setSettings(p);
+  const row = (label: string, value: boolean, key: keyof Settings) => (
+    <div className="row" onClick={() => set({ [key]: !value } as Partial<Settings>)}>
+      <div className="body">{label}</div>
+      <Switch checked={value} onChange={(v) => set({ [key]: v } as Partial<Settings>)} />
+    </div>
+  );
+  return (
+    <Sheet
+      onClose={onClose}
+      tabs={
+        <Tabs
+          fill
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: 'mode', label: 'Reading mode' },
+            { value: 'general', label: 'General' },
+            { value: 'filter', label: 'Custom filter' },
+          ]}
+        />
+      }
+    >
+      {tab === 'mode' && (
+        <>
+          <div className="list-header">For this series</div>
+          <div className="chip-row" style={{ flexWrap: 'wrap' }}>
+            {(Object.keys(MODE_LABEL) as ReadingMode[]).map((m) => (
+              <button key={m} className={`chip${mangaMode === m ? ' selected' : ''}`} onClick={() => onMode(m)}>
+                {m !== 'default' && <Icon name={MODE_ICON[m as Mode]} />}
+                {m === 'default' ? `Default (${MODE_LABEL[st.readingMode]})` : MODE_LABEL[m]}
+              </button>
+            ))}
+          </div>
+          <div className="list-header">Default reading mode</div>
+          <div className="chip-row" style={{ flexWrap: 'wrap' }}>
+            {(Object.keys(MODE_ICON) as Mode[]).map((m) => (
+              <button key={m} className={`chip${st.readingMode === m ? ' selected' : ''}`} onClick={() => set({ readingMode: m })}>
+                {MODE_LABEL[m]}
+              </button>
+            ))}
+          </div>
+          <div className="list-header">Tap zones</div>
+          <div className="chip-row" style={{ flexWrap: 'wrap' }}>
+            {(
+              [
+                ['default', 'L shaped'],
+                ['kindle', 'Kindle-ish'],
+                ['edge', 'Edge'],
+                ['rightleft', 'Right and left'],
+                ['disabled', 'Disabled'],
+              ] as const
+            ).map(([v, l]) => (
+              <button key={v} className={`chip${st.tapLayout === v ? ' selected' : ''}`} onClick={() => set({ tapLayout: v })}>
+                {l}
+              </button>
+            ))}
+          </div>
+          {row('Invert tapping', st.invertTap, 'invertTap')}
+          <div className="list-header">Scale type (paged)</div>
+          {(
+            [
+              ['fitScreen', 'Fit screen'],
+              ['fitWidth', 'Fit width'],
+              ['fitHeight', 'Fit height'],
+              ['original', 'Original size'],
+            ] as [ScaleType, string][]
+          ).map(([v, l]) => (
+            <RadioRow key={v} label={l} checked={st.scaleType === v} onClick={() => set({ scaleType: v })} />
+          ))}
+          {row('Double pages on wide screens', st.doublePages, 'doublePages')}
+          <div className="list-header">Webtoon</div>
+          <div className="section">
+            <div className="field-label">Side padding: {st.webtoonPadding}%</div>
+            <input type="range" min={0} max={25} step={5} value={st.webtoonPadding} onChange={(e) => set({ webtoonPadding: Number(e.target.value) })} />
+          </div>
+          {row('Gap between pages', st.webtoonGap, 'webtoonGap')}
+        </>
+      )}
+      {tab === 'general' && (
+        <>
+          <div className="list-header">Background color</div>
+          <div className="chip-row">
+            {(
+              [
+                ['black', 'Black'],
+                ['gray', 'Gray'],
+                ['white', 'White'],
+                ['auto', 'Automatic'],
+              ] as [ReaderBg, string][]
+            ).map(([v, l]) => (
+              <button key={v} className={`chip${st.readerBg === v ? ' selected' : ''}`} onClick={() => set({ readerBg: v })}>
+                {l}
+              </button>
+            ))}
+          </div>
+          {row('Show page number', st.showPageNumber, 'showPageNumber')}
+          {row('Keep screen on', st.keepScreenOn, 'keepScreenOn')}
+          {row('Automatically go to next chapter (webtoon)', st.autoNextChapter, 'autoNextChapter')}
+          {row('Skip chapters marked read', st.skipRead, 'skipRead')}
+          <div className="section">
+            <div className="field-label">Preload pages: {st.preloadPages}</div>
+            <input type="range" min={0} max={10} value={st.preloadPages} onChange={(e) => set({ preloadPages: Number(e.target.value) })} />
+          </div>
+        </>
+      )}
+      {tab === 'filter' && (
+        <>
+          <div className="section">
+            <div className="field-label">Brightness: {st.brightness}%</div>
+            <input type="range" min={20} max={130} value={st.brightness} onChange={(e) => set({ brightness: Number(e.target.value) })} />
+          </div>
+          {row('Grayscale', st.grayscale, 'grayscale')}
+          {row('Inverted colors', st.invertColors, 'invertColors')}
+        </>
+      )}
+    </Sheet>
+  );
+}

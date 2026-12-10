@@ -1,0 +1,217 @@
+import Dexie, { type Table } from 'dexie';
+
+export type TriState = 0 | 1 | 2; // 0 = ignore, 1 = include, 2 = exclude
+
+export enum MangaStatus {
+  Unknown = 0,
+  Ongoing = 1,
+  Completed = 2,
+  Licensed = 3,
+  PublishingFinished = 4,
+  Cancelled = 5,
+  OnHiatus = 6,
+}
+
+export const STATUS_LABEL: Record<number, string> = {
+  0: 'Unknown',
+  1: 'Ongoing',
+  2: 'Completed',
+  3: 'Licensed',
+  4: 'Publishing finished',
+  5: 'Cancelled',
+  6: 'On hiatus',
+};
+
+export type ReadingMode = 'default' | 'ltr' | 'rtl' | 'vertical' | 'webtoon' | 'continuous';
+
+export interface ChapterSettings {
+  unread: TriState;
+  downloaded: TriState;
+  bookmarked: TriState;
+  sortBy: 'source' | 'number' | 'upload' | 'alpha';
+  desc: boolean;
+  display: 'name' | 'number';
+}
+
+export const DEFAULT_CHAPTER_SETTINGS: ChapterSettings = {
+  unread: 0,
+  downloaded: 0,
+  bookmarked: 0,
+  sortBy: 'source',
+  desc: true,
+  display: 'name',
+};
+
+/** SY "edit info" overrides. */
+export interface CustomInfo {
+  title?: string;
+  author?: string;
+  artist?: string;
+  description?: string;
+  genres?: string[];
+  status?: MangaStatus;
+  cover?: boolean; // a custom cover blob is stored in `covers`
+}
+
+export interface Manga {
+  id: string; // `${sourceId}::${url}`
+  sourceId: string;
+  url: string;
+  title: string;
+  author?: string;
+  artist?: string;
+  description?: string;
+  genres: string[];
+  status: MangaStatus;
+  thumbnailUrl?: string;
+  favorite: 0 | 1;
+  dateAdded: number;
+  lastUpdate: number; // last time new chapters were found
+  lastFetched: number; // last time details/chapters were fetched
+  initialized: boolean;
+  categories: number[];
+  readingMode?: ReadingMode;
+  chapterSettings?: ChapterSettings;
+  custom?: CustomInfo;
+  merged?: string[]; // SY merged entries: ids of other manga whose chapters are shown here
+  notes?: string;
+}
+
+export interface Chapter {
+  id: string; // `${mangaId}||${url}`
+  mangaId: string;
+  url: string;
+  name: string;
+  scanlator?: string;
+  chapterNumber: number;
+  dateUpload: number;
+  dateFetch: number;
+  sourceOrder: number; // 0 = newest
+  read: boolean;
+  bookmark: boolean;
+  lastPageRead: number;
+  externalUrl?: string;
+}
+
+export interface Category {
+  id?: number;
+  name: string;
+  order: number;
+  hidden?: boolean;
+}
+
+export interface History {
+  chapterId: string;
+  mangaId: string;
+  lastRead: number;
+  timeRead: number; // ms
+}
+
+export type DownloadStatus = 'queued' | 'downloading' | 'done' | 'error' | 'paused';
+
+export interface Download {
+  chapterId: string;
+  mangaId: string;
+  status: DownloadStatus;
+  progress: number;
+  total: number;
+  queuedAt: number;
+  error?: string;
+}
+
+export interface StoredPage {
+  id: string; // `${chapterId}##${index}`
+  chapterId: string;
+  index: number;
+  blob: Blob;
+}
+
+export interface StoredCover {
+  id: string; // manga id, or `local::<slug>`
+  blob: Blob;
+}
+
+export interface LocalSeries {
+  url: string; // slug
+  title: string;
+  author?: string;
+  artist?: string;
+  description?: string;
+  genres: string[];
+  status: MangaStatus;
+  dateAdded: number;
+  chapters: { url: string; name: string; number: number; pages: number; date: number }[];
+}
+
+export interface SavedSearch {
+  id?: number;
+  sourceId: string;
+  name: string;
+  query: string;
+  filters: Record<string, unknown>;
+  inFeed?: boolean;
+}
+
+export interface FeedItem {
+  id?: number;
+  sourceId: string;
+  savedSearchId?: number; // undefined = latest
+  order: number;
+}
+
+export interface RepoCache {
+  url: string;
+  fetchedAt: number;
+  data: import('./lib/repos').RepoIndex;
+}
+
+class TachiyomiDB extends Dexie {
+  repoCache!: Table<RepoCache, string>;
+  manga!: Table<Manga, string>;
+  chapters!: Table<Chapter, string>;
+  categories!: Table<Category, number>;
+  history!: Table<History, string>;
+  downloads!: Table<Download, string>;
+  pages!: Table<StoredPage, string>;
+  covers!: Table<StoredCover, string>;
+  localSeries!: Table<LocalSeries, string>;
+  savedSearches!: Table<SavedSearch, number>;
+  feed!: Table<FeedItem, number>;
+
+  constructor() {
+    super('tachiyomi-web');
+    this.version(1).stores({
+      manga: 'id, favorite, sourceId, dateAdded',
+      chapters: 'id, mangaId, dateFetch, dateUpload',
+      categories: '++id, order',
+      history: 'chapterId, mangaId, lastRead',
+      downloads: 'chapterId, mangaId, status, queuedAt',
+      pages: 'id, chapterId',
+      covers: 'id',
+      localSeries: 'url',
+      savedSearches: '++id, sourceId',
+      feed: '++id, order',
+    });
+    this.version(2).stores({ repoCache: 'url' });
+  }
+}
+
+export const db = new TachiyomiDB();
+
+export const mangaId = (sourceId: string, url: string) => `${sourceId}::${url}`;
+export const chapterId = (mId: string, url: string) => `${mId}||${url}`;
+export const pageId = (chId: string, index: number) => `${chId}##${index}`;
+
+export function displayTitle(m: Pick<Manga, 'title' | 'custom'>) {
+  return m.custom?.title || m.title;
+}
+export function displayInfo(m: Manga) {
+  return {
+    title: m.custom?.title || m.title,
+    author: m.custom?.author ?? m.author,
+    artist: m.custom?.artist ?? m.artist,
+    description: m.custom?.description ?? m.description,
+    genres: m.custom?.genres ?? m.genres,
+    status: m.custom?.status ?? m.status,
+  };
+}

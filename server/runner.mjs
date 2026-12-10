@@ -1,0 +1,192 @@
+// Starts Tachiyomi Web's extension runner (a Java program that runs Tachiyomi/Mihon extensions)
+// and relays /ext/* requests to it. The runner only listens on 127.0.0.1 and needs a token
+// that only this process knows.
+//
+// Environment:
+//   RUNNER_ENABLED   set to 0 to turn the runner off
+//   RUNNER_HOME      folder of the built runner (default ./runner/build/install/runner)
+//   RUNNER_JAVA      java executable (default: JAVA_HOME, ./.tools/jdk-*, then "java" on PATH)
+//   RUNNER_PORT      local port for the runner (default 4590)
+//   RUNNER_DATA      where extensions, their settings and cookies are kept (default ./data/runner)
+//   RUNNER_MEMORY    Java heap limit (default 512m)
+//   FLARESOLVERR_URL optional FlareSolverr endpoint for sites behind Cloudflare's browser check
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, mkdirSync } from 'node:fs';
+import { delimiter, join, resolve } from 'node:path';
+import { isLoopback } from './access.mjs';
+
+const ENABLED = process.env.RUNNER_ENABLED !== '0';
+const HOME = resolve(process.env.RUNNER_HOME ?? 'runner/build/install/runner');
+const PORT = Number(process.env.RUNNER_PORT ?? 4590);
+const DATA = resolve(process.env.RUNNER_DATA ?? 'data/runner');
+const TOKEN = randomBytes(24).toString('hex');
+const MAX_BODY = 4 * 1024 * 1024;
+
+const state = { status: 'stopped', error: '', startedAt: 0, restarts: 0 };
+let child = null;
+let readyWaiters = [];
+
+function findJava() {
+  const exe = process.platform === 'win32' ? 'java.exe' : 'java';
+  if (process.env.RUNNER_JAVA) return process.env.RUNNER_JAVA;
+  if (process.env.JAVA_HOME && existsSync(join(process.env.JAVA_HOME, 'bin', exe))) return join(process.env.JAVA_HOME, 'bin', exe);
+  const tools = resolve('.tools');
+  if (existsSync(tools)) {
+    const jdk = readdirSync(tools).find((d) => d.startsWith('jdk-'));
+    if (jdk && existsSync(join(tools, jdk, 'bin', exe))) return join(tools, jdk, 'bin', exe);
+  }
+  return exe;
+}
+
+function settle(ok) {
+  const waiters = readyWaiters;
+  readyWaiters = [];
+  waiters.forEach((w) => w(ok));
+}
+
+export function startRunner() {
+  if (!ENABLED) {
+    state.status = 'disabled';
+    state.error = 'The extension runner is turned off (RUNNER_ENABLED=0)';
+    return;
+  }
+  if (child) return;
+  const cpFile = join(HOME, 'classpath.txt');
+  if (!existsSync(cpFile)) {
+    state.status = 'missing';
+    state.error = 'The extension runner is not built yet. Run "npm run build:runner" (needs a Java 21 JDK).';
+    return;
+  }
+  const classpath = readFileSync(cpFile, 'utf8')
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((p) => join(HOME, p))
+    .join(delimiter);
+  mkdirSync(DATA, { recursive: true });
+  state.status = 'starting';
+  state.error = '';
+  const java = findJava();
+  child = spawn(java, [`-Xmx${process.env.RUNNER_MEMORY ?? '512m'}`, '-Djava.awt.headless=true', `-Drunner.data=${DATA}`, '-cp', classpath, 'tachiyomiweb.runner.MainKt'], {
+    env: { ...process.env, RUNNER_TOKEN: TOKEN, RUNNER_PORT: String(PORT), RUNNER_HOST: '127.0.0.1', RUNNER_DATA: DATA, RUNNER_WATCH_STDIN: '1' },
+    // stdin stays open while this process lives; the runner exits when it closes
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    for (const line of chunk.split(/\r?\n/)) {
+      if (!line) continue;
+      if (line.startsWith('RUNNER_READY')) {
+        state.status = 'running';
+        state.startedAt = Date.now();
+        settle(true);
+      }
+      console.log(`[runner] ${line}`);
+    }
+  });
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk) => process.stderr.write(`[runner] ${chunk}`));
+  child.on('error', (e) => {
+    state.status = 'failed';
+    state.error = e.code === 'ENOENT' ? 'Java was not found. Install Java 21 or set RUNNER_JAVA.' : e.message;
+  });
+  child.on('exit', (code) => {
+    child = null;
+    settle(false);
+    if (state.status === 'stopping') return;
+    state.status = 'failed';
+    state.error ||= `The extension runner stopped (exit code ${code})`;
+    state.restarts++;
+    const wait = Math.min(60_000, 2_000 * 2 ** Math.min(state.restarts, 5));
+    setTimeout(() => {
+      if (!child) startRunner();
+    }, wait);
+  });
+}
+
+export function stopRunner() {
+  if (!child) return;
+  state.status = 'stopping';
+  child.kill();
+}
+process.once('exit', stopRunner);
+for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => (stopRunner(), process.exit(0)));
+
+function whenReady(ms = 30_000) {
+  if (state.status === 'running') return Promise.resolve(true);
+  if (state.status !== 'starting') return Promise.resolve(false);
+  return new Promise((r) => {
+    readyWaiters.push(r);
+    setTimeout(() => r(state.status === 'running'), ms);
+  });
+}
+
+function readBody(req) {
+  return new Promise((resolveBody, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        reject(new Error('Request too large'));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on('end', () => resolveBody(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+
+const ALLOWED =/^\/(health|extensions(\/(install|uninstall))?|sources(\/-?\d+\/(popular|latest|search|filters|manga|pages|image|cover|preferences))?)$/;
+
+/** Handles /ext/status and relays /ext/<runner path> to the runner. */
+export async function handleRunner(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const path = url.pathname.replace(/^\/ext/, '') || '/';
+  try {
+    if (path === '/status') {
+      if (state.status === 'starting') await whenReady(15_000);
+      return sendJson(res, 200, { available: state.status === 'running', status: state.status, error: state.error || undefined });
+    }
+    if (!ALLOWED.test(path)) return sendJson(res, 404, { error: 'Not found' });
+    if (req.method !== 'GET' && req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+    // Installing an extension runs its code on this machine: only admins may (without accounts: only from this machine).
+    const admin = req.user ? req.user.admin : isLoopback(req.socket.remoteAddress);
+    if (path.startsWith('/extensions/') && !admin) {
+      return sendJson(res, 403, { error: 'Only an admin can install or remove extensions.' });
+    }
+    if (!(await whenReady())) return sendJson(res, 503, { error: state.error || 'The extension runner is not running' });
+
+    const body = req.method === 'POST' ? await readBody(req) : undefined;
+    const upstream = await fetch(`http://127.0.0.1:${PORT}${path}${url.search}`, {
+      method: req.method,
+      headers: { 'x-runner-token': TOKEN, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body,
+    });
+    const isImage = /\/(image|cover)$/.test(path);
+    const headers = { 'Cache-Control': isImage && upstream.ok ? 'private, max-age=604800' : 'no-store' };
+    for (const h of ['content-type', 'content-length']) {
+      const v = upstream.headers.get(h);
+      if (v) headers[h] = v;
+    }
+    res.writeHead(upstream.status, headers);
+    if (!upstream.body) return res.end();
+    const reader = upstream.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!res.write(value)) await new Promise((r) => res.once('drain', r));
+    }
+    res.end();
+  } catch (e) {
+    if (!res.headersSent) sendJson(res, 502, { error: `Extension runner error: ${e.cause?.code ?? e.message}` });
+    else res.end();
+  }
+}
