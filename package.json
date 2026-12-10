@@ -1,7 +1,7 @@
 {
   "name": "tachiyomi-web",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Tachiyomi Web - a free and open source manga reader for the browser, based on TachiyomiSY",
   "type": "module",
   "scripts": {

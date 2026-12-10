@@ -10,6 +10,11 @@ val signingProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// the app's version is the project's (package.json), which is also the GitHub release tag
+val appVersion: String = Regex("\"version\"\\s*:\\s*\"([0-9.]+)\"")
+    .find(rootProject.file("../../package.json").readText())!!.groupValues[1]
+val appVersionCode = appVersion.split(".").map { it.toInt() }.let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }
+
 android {
     namespace = "cloud.k1mochi.tachiyomiweb"
     compileSdk = 36
@@ -18,8 +23,8 @@ android {
         applicationId = "cloud.k1mochi.tachiyomiweb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
     }
 
     signingConfigs {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- long-press the app icon → "Change server" -->
+<!-- long-press the app icon → "Change server", "Check for updates" -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
@@ -8,6 +8,16 @@
         android:shortcutShortLabel="@string/change_server">
         <intent
             android:action="cloud.k1mochi.tachiyomiweb.CHANGE_SERVER"
+            android:targetClass="cloud.k1mochi.tachiyomiweb.MainActivity"
+            android:targetPackage="cloud.k1mochi.tachiyomiweb" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="check_updates"
+        android:shortcutShortLabel="@string/check_updates">
+        <intent
+            android:action="cloud.k1mochi.tachiyomiweb.CHECK_UPDATES"
             android:targetClass="cloud.k1mochi.tachiyomiweb.MainActivity"
             android:targetPackage="cloud.k1mochi.tachiyomiweb" />
     </shortcut>

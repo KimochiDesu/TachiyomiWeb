@@ -44,6 +44,7 @@ import java.io.OutputStream;
 public class MainActivity extends Activity {
     static final String DEFAULT_SERVER = "https://manga.k1mochi.cloud";
     static final String ACTION_CHANGE_SERVER = "cloud.k1mochi.tachiyomiweb.CHANGE_SERVER";
+    static final String ACTION_CHECK_UPDATES = "cloud.k1mochi.tachiyomiweb.CHECK_UPDATES";
     static final int REQ_FILE = 1;
     static final int BG = 0xFF1B1B1F;
 
@@ -62,11 +63,13 @@ public class MainActivity extends Activity {
     ValueCallback<Uri[]> fileCallback;
     View customView;
     WebChromeClient.CustomViewCallback customViewCallback;
+    Updater updater;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("app", MODE_PRIVATE);
+        updater = new Updater(this, prefs);
         getWindow().getDecorView().setBackgroundColor(BG);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
@@ -103,6 +106,13 @@ public class MainActivity extends Activity {
             server = Uri.parse(saved);
             if (state == null) web.loadUrl(saved);
         }
+        if (state == null) updater.check(ACTION_CHECK_UPDATES.equals(getIntent().getAction()));
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updater.onResume();
     }
 
     void setupWebView() {
@@ -290,6 +300,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (ACTION_CHANGE_SERVER.equals(intent.getAction())) askServer();
+        if (ACTION_CHECK_UPDATES.equals(intent.getAction())) updater.check(true);
     }
 
     @Override
