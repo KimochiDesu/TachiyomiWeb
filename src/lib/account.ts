@@ -111,8 +111,20 @@ export const accountApi = {
   removeUser: (name: string) => call<{ users: AccountUser[] }>('DELETE', `/users/${encodeURIComponent(name)}`),
 };
 
-/** Square-crops and shrinks a picture to 256 px for a profile picture. */
+export const MAX_GIF_AVATAR = 4 * 1024 * 1024;
+
+/**
+ * Makes a profile picture: square-cropped and shrunk to 256 px. GIFs are kept as they are so they stay
+ * animated (redrawing one on a canvas keeps only the first frame); the app crops them when showing them.
+ */
 export async function prepareAvatar(file: File): Promise<Blob> {
+  const head = new Uint8Array(await file.slice(0, 6).arrayBuffer());
+  if (String.fromCharCode(...head).startsWith('GIF8')) {
+    if (file.size > MAX_GIF_AVATAR) throw new Error(`That GIF is ${(file.size / 1024 / 1024).toFixed(1)} MB; GIFs can be at most 4 MB`);
+    // must be a GIF the browser can actually show
+    (await createImageBitmap(file)).close();
+    return file.slice(0, file.size, 'image/gif');
+  }
   const bitmap = await createImageBitmap(file);
   const side = Math.min(bitmap.width, bitmap.height);
   const canvas = document.createElement('canvas');

@@ -4,7 +4,7 @@
 //   POST   /__account/password            { current, password }        change your password
 //   POST   /__account/name                { current, name }            change your sign-in name
 //   POST   /__account/profile             { displayName }
-//   PUT    /__account/avatar              image body (PNG, JPEG or WebP, ≤ 512 KB)
+//   PUT    /__account/avatar              image body (PNG, JPEG or WebP ≤ 512 KB; GIF ≤ 4 MB, kept animated)
 //   DELETE /__account/avatar
 //   GET    /__account/avatar/<id>         anyone signed in
 // Admins:
@@ -33,6 +33,8 @@ import {
 } from './users.mjs';
 
 const MAX_AVATAR = 512 * 1024;
+/** GIFs are stored as they are, so they stay animated: they get more room */
+const MAX_GIF = 4 * 1024 * 1024;
 
 function send(res, status, obj) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -49,7 +51,7 @@ function readBody(req, max) {
         // answer, and let the rest of the upload drain instead of cutting the connection
         req.off('data', onData);
         req.resume();
-        fail(new UserError(max >= 1024 * 1024 ? 'Too large' : `Too large (at most ${Math.round(max / 1024)} KB)`));
+        fail(new UserError(`Too large (at most ${max >= 1024 * 1024 ? `${Math.round(max / 1024 / 1024)} MB` : `${Math.round(max / 1024)} KB`})`));
       } else chunks.push(c);
     };
     req.on('data', onData);
@@ -72,6 +74,7 @@ function imageType(buf) {
   if (buf.length > 8 && buf[0] === 0x89 && buf.toString('latin1', 1, 4) === 'PNG') return 'image/png';
   if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
   if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  if (buf.length > 13 && /^GIF8[79]a$/.test(buf.toString('latin1', 0, 6))) return 'image/gif';
   return null;
 }
 
@@ -128,8 +131,10 @@ export async function handleAccount(req, res) {
     if (parts[0] === 'avatar' && parts.length === 1) {
       const file = join(AVATAR_DIR(), req.user.id);
       if (m === 'PUT') {
-        const buf = await readBody(req, MAX_AVATAR);
-        if (!imageType(buf)) throw new UserError('Use a PNG, JPEG or WebP image');
+        const buf = await readBody(req, MAX_GIF);
+        const type = imageType(buf);
+        if (!type) throw new UserError('Use a PNG, JPEG, WebP or GIF image');
+        if (type !== 'image/gif' && buf.length > MAX_AVATAR) throw new UserError('Too large (at most 512 KB)');
         mkdirSync(AVATAR_DIR(), { recursive: true });
         writeFileSync(`${file}.tmp`, buf);
         renameSync(`${file}.tmp`, file);

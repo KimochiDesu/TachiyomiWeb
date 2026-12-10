@@ -47,7 +47,7 @@ Each person signs in with a name and password and gets their own library, histor
 Extensions are shared; only admins can install or remove them. **Add an account before opening the server to the internet**:
 without accounts the site is open to anyone who can reach it.
 
-In the app, **More → Settings → Account** lets everyone change their profile picture, display name, sign-in name and
+In the app, **More → Settings → Account** lets everyone change their profile picture (animated GIFs up to 4 MB stay animated), display name, sign-in name and
 password. Admins also see every account there and can add accounts, set a new password, rename, make or remove admins,
 and remove accounts. Only admins can add accounts; there is no sign-up page. The same can be done from a terminal:
 
