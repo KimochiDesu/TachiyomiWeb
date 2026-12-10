@@ -83,7 +83,7 @@ password in `~/tachiyomi-web/.env` (`WEB_PASSWORD=…`), which becomes the `admi
 
 ## Apps
 
-Both apps are a window onto your server (default `https://manga.k1mochi.cloud`, asked on first start), with their own sign-in and storage.
+Both apps are a window onto your server (its address is asked on first start; there is no built-in server), with their own sign-in and storage.
 
 - **Windows**: `apps/windows/build.ps1` → `apps/windows/out/TachiyomiWeb-Windows.zip`. Unzip anywhere and run `TachiyomiWeb.exe`.
   Uses the WebView2 runtime built into Windows 10/11. Change the server from the window menu (Alt+Space or right-click the title bar). F11 is full screen.

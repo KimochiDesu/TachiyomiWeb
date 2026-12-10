@@ -42,7 +42,8 @@ import java.io.OutputStream;
 
 /** Tachiyomi Web for Android: your Tachiyomi Web server in its own app. */
 public class MainActivity extends Activity {
-    static final String DEFAULT_SERVER = "https://manga.k1mochi.cloud";
+    /** Shown greyed out in the empty server box; the app has no built-in server. */
+    static final String EXAMPLE_SERVER = "https://manga.example.com";
     static final String ACTION_CHANGE_SERVER = "cloud.k1mochi.tachiyomiweb.CHANGE_SERVER";
     static final String ACTION_CHECK_UPDATES = "cloud.k1mochi.tachiyomiweb.CHECK_UPDATES";
     static final int REQ_FILE = 1;
@@ -88,7 +89,9 @@ public class MainActivity extends Activity {
                 if (customView != null) { v.setPadding(0, 0, 0, 0); return insets; }
                 android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 v.setPadding(i.left, i.top, i.right, i.bottom);
-                return insets;
+                // The padding already clears the bars. Don't pass them on: newer WebViews would report
+                // them to the page as env(safe-area-inset-*) and the page would leave the gap a second time.
+                return WindowInsets.CONSUMED;
             });
         }
 
@@ -234,7 +237,8 @@ public class MainActivity extends Activity {
         EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         input.setSingleLine(true);
-        input.setText(server != null ? server.toString().replaceAll("/$", "") : DEFAULT_SERVER);
+        if (server != null) input.setText(server.toString().replaceAll("/$", ""));
+        input.setHint(EXAMPLE_SERVER);
         FrameLayout box = new FrameLayout(this);
         int pad = (int) (20 * getResources().getDisplayMetrics().density);
         box.setPadding(pad, pad / 2, pad, 0);
@@ -247,6 +251,11 @@ public class MainActivity extends Activity {
                 .setCancelable(!first)
                 .setPositiveButton("OK", (dialog, which) -> {
                     String value = input.getText().toString().trim();
+                    if (value.isEmpty()) {
+                        Toast.makeText(this, "Enter your server's address", Toast.LENGTH_SHORT).show();
+                        askServer();
+                        return;
+                    }
                     if (!value.startsWith("http://") && !value.startsWith("https://")) value = "https://" + value;
                     Uri u = Uri.parse(value);
                     if (u.getHost() == null || u.getHost().isEmpty()) {

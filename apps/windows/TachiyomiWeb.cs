@@ -27,7 +27,8 @@ namespace TachiyomiWeb
     /// <summary>Settings kept in %LOCALAPPDATA%\TachiyomiWeb\settings.txt (key=value lines).</summary>
     static class Settings
     {
-        public const string DefaultServer = "https://manga.k1mochi.cloud";
+        /// <summary>Shown greyed out in the empty server box; the app has no built-in server.</summary>
+        public const string ExampleServer = "https://manga.example.com";
         public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TachiyomiWeb");
         static readonly string File_ = Path.Combine(Dir, "settings.txt");
 
@@ -68,6 +69,8 @@ namespace TachiyomiWeb
         const int MF_SEPARATOR = 0x800;
         const int CMD_RELOAD = 0x1001, CMD_SERVER = 0x1002, CMD_FULLSCREEN = 0x1003, CMD_BROWSER = 0x1004;
         [DllImport("user32.dll")] static extern IntPtr GetSystemMenu(IntPtr hWnd, bool revert);
+        const int EM_SETCUEBANNER = 0x1501;
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool AppendMenu(IntPtr menu, int flags, int id, string text);
 
         public MainForm()
@@ -192,12 +195,17 @@ namespace TachiyomiWeb
         /// <summary>Asks for the server address. Returns false if cancelled on first run.</summary>
         bool AskServer(bool navigate)
         {
-            var current = server != null ? server.ToString().TrimEnd('/') : Settings.DefaultServer;
+            var current = server != null ? server.ToString().TrimEnd('/') : "";
             while (true)
             {
                 var value = Prompt("Tachiyomi Web server", "Address of your Tachiyomi Web server:", current);
                 if (value == null) return server != null;
                 value = value.Trim();
+                if (value.Length == 0)
+                {
+                    MessageBox.Show(this, "Enter your server's address.", "Tachiyomi Web", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    continue;
+                }
                 if (!value.StartsWith("http://") && !value.StartsWith("https://")) value = "https://" + value;
                 Uri u;
                 if (Uri.TryCreate(value, UriKind.Absolute, out u) && !string.IsNullOrEmpty(u.Host))
@@ -227,6 +235,7 @@ namespace TachiyomiWeb
                 var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Left = 238, Top = 84, Width = 80 };
                 var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 324, Top = 84, Width = 80 };
                 f.Controls.AddRange(new Control[] { l, t, ok, cancel });
+                t.HandleCreated += (s, e) => SendMessage(t.Handle, EM_SETCUEBANNER, (IntPtr)1, Settings.ExampleServer);
                 f.AcceptButton = ok;
                 f.CancelButton = cancel;
                 return f.ShowDialog(this) == DialogResult.OK ? t.Text : null;
