@@ -4,7 +4,7 @@
 //   POST   /__account/password            { current, password }        change your password
 //   POST   /__account/name                { current, name }            change your sign-in name
 //   POST   /__account/profile             { displayName }
-//   PUT    /__account/avatar              image body (PNG, JPEG or WebP ≤ 512 KB; GIF ≤ 4 MB, kept animated)
+//   PUT    /__account/avatar              image body (PNG, JPEG or WebP ≤ 512 KB; animated GIF, WebP or PNG ≤ 10 MB)
 //   DELETE /__account/avatar
 //   GET    /__account/avatar/<id>         anyone signed in
 // Admins:
@@ -33,8 +33,8 @@ import {
 } from './users.mjs';
 
 const MAX_AVATAR = 512 * 1024;
-/** GIFs are stored as they are, so they stay animated: they get more room */
-const MAX_GIF = 4 * 1024 * 1024;
+/** animated pictures are stored as they are, so they stay animated: they get more room */
+const MAX_GIF = 10 * 1024 * 1024;
 
 function send(res, status, obj) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -76,6 +76,24 @@ function imageType(buf) {
   if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
   if (buf.length > 13 && /^GIF8[79]a$/.test(buf.toString('latin1', 0, 6))) return 'image/gif';
   return null;
+}
+
+/** GIFs, animated WebPs (from Giphy, Tenor, Discord…) and animated PNGs: kept as they are, so more room */
+function isAnimated(buf, type) {
+  if (type === 'image/gif') return true;
+  // VP8X header with the animation flag
+  if (type === 'image/webp') return buf.toString('latin1', 12, 16) === 'VP8X' && (buf[20] & 0x02) !== 0;
+  // APNG: an acTL chunk before the image data
+  if (type === 'image/png') {
+    for (let i = 8; i + 8 <= buf.length; ) {
+      const len = buf.readUInt32BE(i);
+      const chunk = buf.toString('latin1', i + 4, i + 8);
+      if (chunk === 'acTL') return true;
+      if (chunk === 'IDAT') return false;
+      i += 12 + len;
+    }
+  }
+  return false;
 }
 
 /** Checks the signed-in user's current password, with the same guessing limit as the sign-in page. */
@@ -134,7 +152,7 @@ export async function handleAccount(req, res) {
         const buf = await readBody(req, MAX_GIF);
         const type = imageType(buf);
         if (!type) throw new UserError('Use a PNG, JPEG, WebP or GIF image');
-        if (type !== 'image/gif' && buf.length > MAX_AVATAR) throw new UserError('Too large (at most 512 KB)');
+        if (!isAnimated(buf, type) && buf.length > MAX_AVATAR) throw new UserError('Too large (at most 512 KB)');
         mkdirSync(AVATAR_DIR(), { recursive: true });
         writeFileSync(`${file}.tmp`, buf);
         renameSync(`${file}.tmp`, file);

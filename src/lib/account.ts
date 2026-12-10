@@ -111,19 +111,38 @@ export const accountApi = {
   removeUser: (name: string) => call<{ users: AccountUser[] }>('DELETE', `/users/${encodeURIComponent(name)}`),
 };
 
-export const MAX_GIF_AVATAR = 4 * 1024 * 1024;
+export const MAX_GIF_AVATAR = 10 * 1024 * 1024;
+
+/** The image type of an animated picture (GIF, animated WebP or animated PNG), or null. */
+async function animatedType(file: File): Promise<string | null> {
+  const b = new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer());
+  const text = (from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
+  if (text(0, 4) === 'GIF8') return 'image/gif';
+  // VP8X header with the animation flag (most "GIFs" saved from Giphy, Tenor or Discord)
+  if (text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP' && text(12, 16) === 'VP8X' && b[20] & 0x02) return 'image/webp';
+  if (b[0] === 0x89 && text(1, 4) === 'PNG') {
+    const view = new DataView(b.buffer);
+    for (let i = 8; i + 8 <= b.length; ) {
+      const chunk = text(i + 4, i + 8);
+      if (chunk === 'acTL') return 'image/png';
+      if (chunk === 'IDAT') break;
+      i += 12 + view.getUint32(i);
+    }
+  }
+  return null;
+}
 
 /**
- * Makes a profile picture: square-cropped and shrunk to 256 px. GIFs are kept as they are so they stay
- * animated (redrawing one on a canvas keeps only the first frame); the app crops them when showing them.
+ * Makes a profile picture: square-cropped and shrunk to 256 px. Animated pictures are kept as they are,
+ * because redrawing one on a canvas keeps only the first frame; the app crops them when showing them.
  */
 export async function prepareAvatar(file: File): Promise<Blob> {
-  const head = new Uint8Array(await file.slice(0, 6).arrayBuffer());
-  if (String.fromCharCode(...head).startsWith('GIF8')) {
-    if (file.size > MAX_GIF_AVATAR) throw new Error(`That GIF is ${(file.size / 1024 / 1024).toFixed(1)} MB; GIFs can be at most 4 MB`);
-    // must be a GIF the browser can actually show
+  const animated = await animatedType(file);
+  if (animated) {
+    if (file.size > MAX_GIF_AVATAR) throw new Error(`That animation is ${(file.size / 1024 / 1024).toFixed(1)} MB; animated pictures can be at most 10 MB`);
+    // must be something the browser can actually show
     (await createImageBitmap(file)).close();
-    return file.slice(0, file.size, 'image/gif');
+    return file.slice(0, file.size, animated);
   }
   const bitmap = await createImageBitmap(file);
   const side = Math.min(bitmap.width, bitmap.height);
