@@ -14,3 +14,4 @@ apps/android/build/
 deploy/out/
 deploy/*.tar.gz
 .claude/
+release/out/

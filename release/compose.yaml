@@ -1,0 +1,14 @@
+# Tachiyomi Web: docker compose up -d --build
+# Then add your account: docker exec -it tachiyomi-web node server/users.mjs add <name>
+services:
+  tachiyomi-web:
+    build: .
+    image: tachiyomi-web:latest
+    container_name: tachiyomi-web
+    restart: unless-stopped
+    environment:
+      - RUNNER_MEMORY=768m
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
