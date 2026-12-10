@@ -71,11 +71,14 @@ async function publish(files) {
     return body;
   };
   const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const notes = existsSync('release/NOTES.md') ? readFileSync('release/NOTES.md', 'utf8') : '';
   let release = await api(`/releases/tags/${tag}`).catch(() => null);
   if (!release) {
-    const notes = existsSync('release/NOTES.md') ? readFileSync('release/NOTES.md', 'utf8') : '';
     release = await api('/releases', { method: 'POST', body: JSON.stringify({ tag_name: tag, target_commitish: commit, name: `Tachiyomi Web ${tag}`, body: notes }) });
     console.log(`Created release ${tag}`);
+  } else if (release.body !== notes) {
+    release = await api(`/releases/${release.id}`, { method: 'PATCH', body: JSON.stringify({ body: notes }) });
+    console.log(`Updated the notes of release ${tag}`);
   }
   for (const f of files) {
     const old = release.assets.find((a) => a.name === basename(f));
