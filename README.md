@@ -1,10 +1,65 @@
-# Tachiyomi Web
+<p align="center">
+  <img src="site/images/icon.svg" width="96" alt="">
+</p>
 
-A manga reader for the browser, based on TachiyomiSY. It has a library, updates, history, a reader, downloads, backups (compatible with Mihon / TachiyomiSY `.tachibk`) and Tachiyomi extensions.
+<h1 align="center">Tachiyomi Web</h1>
+
+<p align="center">
+  Your manga library on your own server: read in any browser, or in the Android app, with one library everywhere.
+  <br>
+  <a href="https://github.com/KimochiDesu/TachiyomiWeb/releases/latest"><b>Download</b></a> ·
+  <a href="https://kimochidesu.github.io/TachiyomiWeb/">Website</a> ·
+  <a href="#running-it-on-your-server">Set up a server</a>
+</p>
+
+<p align="center">
+  <img src="site/images/desktop-library.jpg" width="820" alt="The library in a desktop browser">
+</p>
+
+<p align="center">
+  <img src="site/images/app-library.jpg" width="200" alt="The Android app's library">
+  <img src="site/images/app-details.jpg" width="200" alt="An entry in the Android app">
+  <img src="site/images/mobile-library.jpg" width="200" alt="The website on a phone">
+  <img src="site/images/mobile-details.jpg" width="200" alt="An entry on the website on a phone">
+</p>
+
+## What it is
+
+- **A website** in the style of TachiyomiSY: library, updates, history, a paged and webtoon reader (with zoom and keyboard
+  shortcuts), downloads, categories, saved searches and a feed. It installs as an app from the browser too.
+- **Real Tachiyomi extensions**, run by the server (Keiyoushi and other repositories), shared by everyone on it.
+- **An Android app** ([TachiyomiSY](https://github.com/jobobby04/TachiyomiSY) with your server as its sync): offline
+  reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
+  website. It installs your server's extensions for you.
+- **Accounts**: everyone on the server has their own library; admins add people.
+- **Your data stays with you**: everything lives in one folder on your server, backed up every night.
+- Backups are compatible with Mihon and TachiyomiSY (`.tachibk`), so you can bring your library along.
+
+| | |
+| --- | --- |
+| ![Browsing a source on the website](site/images/desktop-browse.jpg) | ![An entry on the website](site/images/desktop-details.jpg) |
+| ![History on the website](site/images/desktop-history.jpg) | ![The app's sources](site/images/app-sources.jpg) ![The app's account page](site/images/app-account.jpg) |
+
+## Quick start
+
+1. Download `TachiyomiWeb-Server-v….zip` from the [latest release](https://github.com/KimochiDesu/TachiyomiWeb/releases/latest)
+   and unzip it on the computer or server that will keep your library.
+2. Start it with Docker and add yourself as the first (admin) account:
+
+   ```sh
+   docker compose up -d --build
+   docker exec -it tachiyomi-web node server/users.mjs add yourname
+   ```
+
+3. Open `http://<that computer>:8080`, sign in, and add extensions under **Browse → Extensions**.
+4. On Android, install `TachiyomiWeb-v….apk` from the same release and sign in during its setup with the same address,
+   name and password.
+
+The rest of this page is the full guide.
 
 ## Running it on your server
 
-You need **Node.js 20+** and, for extensions, a **Java 21 JDK** and **Gradle 9**. (On this machine both are unpacked in `.tools/`, and the scripts find them there.)
+Without Docker, you need **Node.js 20+** and, for extensions, a **Java 21 JDK** and **Gradle 9**. (On this machine both are unpacked in `.tools/`, and the scripts find them there.)
 
 ```sh
 npm install
@@ -27,6 +82,12 @@ Then open `http://<server>:8080` on any device.
 | `RUNNER_MEMORY` | `512m` | Memory limit of the runner |
 | `RUNNER_JAVA` | auto | Path to `java` if it isn't found automatically |
 | `RUNNER_ENABLED` | `1` | Set to `0` to turn extensions off |
+| `SYNC_DATA` | `./data/sync` | Everyone's synced library |
+| `BACKUPS` | `1` | Nightly backups of accounts, profile pictures, libraries and extensions; `0` turns them off |
+| `BACKUP_DIR` | `./data/backups` | Where they go: one gzipped folder per day |
+| `BACKUP_KEEP` | `7` | How many days of backups to keep |
+| `BACKUP_HOUR` | `4` | The hour (server time) they're made |
+| `SYNC_DEBUG` | `0` | `1` logs every sync of the Android app (whole or only the changes, and its size) |
 | `FLARESOLVERR_URL` | none | A [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) endpoint (e.g. `http://127.0.0.1:8191/v1`) for sites behind Cloudflare's browser check |
 
 ## Extensions
@@ -69,11 +130,15 @@ on a device removes the previous account's library, history and downloads from t
 ## Sync
 
 Every device signed in to the same account shares its library, categories, reading progress (read, bookmarks, last page),
-history, saved searches and feed. Changes are sent within a few seconds and picked up every minute and whenever the app
-comes back to the foreground. If two devices change the same thing, the newer change wins, field by field.
+history, saved searches (with their filters) and feed. Changes are sent within a few seconds, and open tabs hear about
+changes from other devices at once (`/sync/events`). If two devices change the same thing, the newer change wins, field by field.
 Settings and downloaded chapters stay on each device. Turn it off in Settings → Data → Sync with this server.
 The server keeps it in `SYNC_DATA` (default `./data/sync`).
 The Android app syncs the same library through `/api/sync/` (the SyncYomi protocol TachiyomiSY speaks), signed in with an app token.
+After its first sync it sends and receives only what changed, so a sync with nothing new is one small request.
+
+To restore a nightly backup, stop the server, unzip (gunzip) the files of one day's folder in `data/backups/` back into
+`data/`, and start it again.
 
 ## Deploying with Docker
 
@@ -101,6 +166,10 @@ updates must be signed with the same key. It installs over the earlier WebView a
 A window onto your server (its address is asked on first start), with its own sign-in and storage:
 `apps/windows/build.ps1` → `apps/windows/out/TachiyomiWeb-Windows.zip`. Unzip anywhere and run `TachiyomiWeb.exe`.
 Uses the WebView2 runtime built into Windows 10/11. Change the server from the window menu (Alt+Space or right-click the title bar). F11 is full screen.
+
+## Releases
+
+Pushing a version tag (`v1.2.3`) makes GitHub build and publish the release: see [RELEASING.md](RELEASING.md).
 
 ## Development
 
