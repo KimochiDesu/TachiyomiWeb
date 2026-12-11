@@ -88,7 +88,7 @@ password in `~/tachiyomi-web/.env` (`WEB_PASSWORD=…`), which becomes the `admi
 
 A real Android app: [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY) (in `apps/native`) with your server as its sync.
 It runs extensions on the phone, reads offline and downloads like SY does. Sign in under
-**More → Settings → Data and storage → Sign in to your Tachiyomi Web server** (address, name, password): your library,
+Sign in during the app's **welcome setup**, or later at the top of the **More** tab (address, name, password): your library,
 categories, read chapters and history then sync both ways with the website, on app start, on resume and after reading a chapter.
 The website's **Account** page lists the phones signed in, with **Sign out all phones**; changing your password signs them out too.
 

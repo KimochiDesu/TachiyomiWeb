@@ -4,6 +4,9 @@ import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -19,10 +22,13 @@ import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.core.preference.asState
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.presentation.more.MoreScreen
+import eu.kanade.presentation.more.TachiyomiWebAccountScreen
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebAccountApi
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
 import eu.kanade.tachiyomi.ui.history.HistoryTab
@@ -65,6 +71,15 @@ data object MoreTab : Tab {
         val navigator = LocalNavigator.currentOrThrow
         val screenModel = rememberScreenModel { MoreScreenModel() }
         val downloadQueueState by screenModel.downloadQueueState.collectAsState()
+        // Tachiyomi Web: your display name and picture from the server
+        var syncMe by remember { mutableStateOf<TachiyomiWebAccountApi.Me?>(null) }
+        LaunchedEffect(screenModel.syncAccount) {
+            syncMe = if (screenModel.syncAccount.isEmpty()) {
+                null
+            } else {
+                runCatching { TachiyomiWebAccountApi.load().me }.getOrNull()
+            }
+        }
         MoreScreen(
             downloadQueueStateProvider = { downloadQueueState },
             downloadedOnly = screenModel.downloadedOnly,
@@ -86,6 +101,10 @@ data object MoreTab : Tab {
             onClickUpdates = { navigator.push(UpdatesTab) },
             onClickHistory = { navigator.push(HistoryTab) },
             // SY <--
+            syncAccount = screenModel.syncAccount,
+            syncHost = screenModel.syncHost,
+            syncMe = syncMe,
+            onClickAccount = { navigator.push(TachiyomiWebAccountScreen()) },
         )
     }
 }
@@ -105,6 +124,13 @@ private class MoreScreenModel(
     val showNavUpdates by uiPreferences.showNavUpdates.asState(screenModelScope)
     val showNavHistory by uiPreferences.showNavHistory.asState(screenModelScope)
     // SY <--
+
+    // Tachiyomi Web: who this device is signed in as
+    private val syncPreferences: SyncPreferences = Injekt.get()
+    private val syncToken by syncPreferences.clientAPIKey.asState(screenModelScope)
+    private val syncName by syncPreferences.accountName.asState(screenModelScope)
+    val syncAccount: String get() = if (syncToken.isNotBlank()) syncName else ""
+    val syncHost by syncPreferences.clientHost.asState(screenModelScope)
 
     private var _downloadQueueState: MutableStateFlow<DownloadQueueState> = MutableStateFlow(DownloadQueueState.Stopped)
     val downloadQueueState: StateFlow<DownloadQueueState> = _downloadQueueState.asStateFlow()

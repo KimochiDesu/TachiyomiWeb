@@ -199,7 +199,7 @@ export default function AccountSettings() {
       <div className="list-header">Android app</div>
       {apps === null && <Spinner small />}
       {apps?.length === 0 && (
-        <Row icon="smartphone" title="No phones signed in" sub="In the app: More → Settings → Data and storage → Sign in to your Tachiyomi Web server" />
+        <Row icon="smartphone" title="No phones signed in" sub="In the app: sign in during its welcome setup, or at the top of its More tab" />
       )}
       {apps?.map((a, i) => (
         <Row key={i} icon="smartphone" title={a.device || 'Android phone'} sub={`Signed in ${new Date(a.created).toLocaleDateString()}`} />

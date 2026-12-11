@@ -1,21 +1,21 @@
-## A real Android app
+## Your account in the app
 
-The Android app is now a native app instead of a window onto the website: it is [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY) 1.13.2, renamed Tachiyomi Web, with your server as its sync.
-
-- Extensions run on the phone, with SY's reader, downloads and offline reading.
-- **More → Settings → Data and storage → Sign in to your Tachiyomi Web server**: enter the server's address, your name and password. Your library, categories, read chapters, bookmarks and history then sync both ways with the website, when the app starts, when you come back to it and after you read a chapter.
-- The website's **Account** page lists the phones signed in, with **Sign out all phones**. Changing your password signs them out too, and **Sign out** in the app removes that phone.
-- Install your extensions in the app (**Browse → Extensions**, add your extension repository) to read from your sources on the phone.
-- It installs over the earlier app (1.0.x) as an update. Its sign-in and server address aren't carried over: sign in once in the settings above.
-- It checks this page for new versions and asks before updating.
-- Firebase (crash reports and analytics) is removed.
+- **Sign in during the welcome setup**: the first time you open the app, enter your server's address, name and password, and your library syncs from the start. You can skip it and sign in later.
+- **Your account at the top of the More tab**, with your profile picture and display name. It opens an **Account** page like the website's: change your picture, display name, sign-in name or password, see the phones signed in, sync now, sign out. Changing your password or sign-in name in the app keeps that phone signed in.
+- **Admins manage accounts from the app**: add accounts, set a new password, rename, make or remove admins, remove accounts.
+- **Sync has its own section in Settings** instead of being inside Data and storage.
+- The crash screen and the About page link to the [Tachiyomi Web Discord](https://discord.gg/XqJZJusz5v).
 
 ## Server
 
-- New `/api/sync/` endpoints that the Android app syncs through (the SyncYomi protocol). Update the server before signing in on the app.
+- The app's sign-in now also works for the account settings (`/__account`), and for nothing else on the site. Update the server for the app's Account page to work.
+
+## Building from source
+
+- The v1.1.0 source on GitHub was missing part of the Android app (folders named `data` were left out by mistake), so it couldn't be built from the repository. They're included now. The v1.1.0 APK itself was complete.
 
 ## Downloads
 
-- **TachiyomiWeb-v1.1.0.apk**: the Android app (Android 8 or newer).
-- **TachiyomiWeb-Server-v1.1.0.zip**: the web app to host yourself; see the README inside.
+- **TachiyomiWeb-v1.1.1.apk**: the Android app (Android 8 or newer). Installs over 1.1.0 and the earlier 1.0.x app.
+- **TachiyomiWeb-Server-v1.1.1.zip**: the web app to host yourself; see the README inside.
 - **SHA256SUMS.txt**: checksums.

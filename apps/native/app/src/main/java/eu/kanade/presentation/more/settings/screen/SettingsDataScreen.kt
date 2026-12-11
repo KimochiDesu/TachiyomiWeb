@@ -1,13 +1,8 @@
 package eu.kanade.presentation.more.settings.screen
 
-import eu.kanade.tachiyomi.data.sync.models.SyncTriggerOptions
-import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebSignIn
+import eu.kanade.presentation.more.TachiyomiWebAccountScreen
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.layout.Arrangement
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -119,9 +114,6 @@ object SettingsDataScreen : SearchableSettings {
         val backupPreferences = Injekt.get<BackupPreferences>()
         val storagePreferences = Injekt.get<StoragePreferences>()
 
-        val syncPreferences = remember { Injekt.get<SyncPreferences>() }
-        val syncService by syncPreferences.syncService.collectAsState()
-
         return listOf(
             getStorageLocationPref(storagePreferences = storagePreferences),
             Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
@@ -129,7 +121,7 @@ object SettingsDataScreen : SearchableSettings {
             getBackupAndRestoreGroup(backupPreferences = backupPreferences),
             getDataGroup(),
             getExportGroup(),
-        ) + getSyncPreferences(syncPreferences = syncPreferences, syncService = syncService)
+        )
     }
 
     @Composable
@@ -512,7 +504,8 @@ object SettingsDataScreen : SearchableSettings {
 
     // SY -->
     @Composable
-    private fun getSyncPreferences(syncPreferences: SyncPreferences, syncService: Int): List<Preference> {
+    // Tachiyomi Web: shown in Settings → Sync (SettingsSyncScreen), not in Data and storage
+    internal fun getSyncPreferences(syncPreferences: SyncPreferences, syncService: Int): List<Preference> {
         return listOf(
             Preference.PreferenceGroup(
                 title = stringResource(SYMR.strings.pref_sync_service_category),
@@ -655,56 +648,15 @@ object SettingsDataScreen : SearchableSettings {
         )
     }
 
-    // Tachiyomi Web: sign in with the server's address, name and password instead of an API key
+    // Tachiyomi Web: the account row opens the account screen (sign in with server address, name and password)
     @Composable
     private fun getSelfHostPreferences(syncPreferences: SyncPreferences): List<Preference> {
-        val scope = rememberCoroutineScope()
-        val context = LocalContext.current
+        val navigator = LocalNavigator.currentOrThrow
         val host by syncPreferences.clientHost.collectAsState()
         val account by syncPreferences.accountName.collectAsState()
         val token by syncPreferences.clientAPIKey.collectAsState()
-        var showSignIn by remember { mutableStateOf(false) }
-
-        if (showSignIn) {
-            TachiyomiWebSignInDialog(
-                initialHost = host,
-                onDismissRequest = { showSignIn = false },
-                onSignIn = { newHost, name, password, onError ->
-                    scope.launch {
-                        try {
-                            val signedIn = TachiyomiWebSignIn.signIn(newHost, name, password)
-                            // the token this device had before is no longer needed
-                            val oldHost = syncPreferences.clientHost.get()
-                            val oldToken = syncPreferences.clientAPIKey.get()
-                            if (oldToken.isNotBlank()) launch { TachiyomiWebSignIn.signOut(oldHost, oldToken) }
-                            syncPreferences.clientHost.set(TachiyomiWebSignIn.normalizeHost(newHost))
-                            syncPreferences.clientAPIKey.set(signedIn.token)
-                            syncPreferences.accountName.set(signedIn.name)
-                            // a new account (or server): start over, keeping everything from both sides
-                            syncPreferences.lastSyncEtag.set("")
-                            syncPreferences.lastSyncTimestamp.set(0L)
-                            syncPreferences.pendingSyncTimestamp.set(0L)
-                            syncPreferences.setSyncTriggerOptions(
-                                SyncTriggerOptions(
-                                    syncOnChapterRead = true,
-                                    syncOnChapterOpen = false,
-                                    syncOnAppStart = true,
-                                    syncOnAppResume = true,
-                                ),
-                            )
-                            showSignIn = false
-                            context.toast("Signed in as ${signedIn.name}. Syncing your library…")
-                            if (!SyncDataJob.isRunning(context)) SyncDataJob.startNow(context, manual = true)
-                        } catch (e: Exception) {
-                            onError(e.message ?: "Sign-in failed")
-                        }
-                    }
-                },
-            )
-        }
-
         val signedIn = token.isNotBlank() && account.isNotBlank()
-        val items = mutableListOf<Preference>(
+        return listOf(
             Preference.PreferenceItem.TextPreference(
                 title = if (signedIn) "Signed in as $account" else "Sign in to your Tachiyomi Web server",
                 subtitle = if (signedIn) {
@@ -712,87 +664,8 @@ object SettingsDataScreen : SearchableSettings {
                 } else {
                     "Your library, reading progress, history and categories sync with the website"
                 },
-                onClick = { showSignIn = true },
+                onClick = { navigator.push(TachiyomiWebAccountScreen()) },
             ),
-        )
-        if (signedIn) {
-            items += Preference.PreferenceItem.TextPreference(
-                title = "Sign out",
-                subtitle = "Stop syncing this device. Its library stays on it.",
-                onClick = {
-                    val oldToken = syncPreferences.clientAPIKey.get()
-                    scope.launch { TachiyomiWebSignIn.signOut(host, oldToken) }
-                    syncPreferences.clientAPIKey.set("")
-                    syncPreferences.accountName.set("")
-                    syncPreferences.lastSyncEtag.set("")
-                    context.toast("Signed out")
-                },
-            )
-        }
-        return items
-    }
-
-    @Composable
-    private fun TachiyomiWebSignInDialog(
-        initialHost: String,
-        onDismissRequest: () -> Unit,
-        onSignIn: (host: String, name: String, password: String, onError: (String) -> Unit) -> Unit,
-    ) {
-        var host by remember { mutableStateOf(initialHost) }
-        var name by remember { mutableStateOf("") }
-        var password by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<String?>(null) }
-        var busy by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = onDismissRequest,
-            title = { Text(text = "Tachiyomi Web server") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = host,
-                        onValueChange = { host = it },
-                        label = { Text(text = "Server address") },
-                        placeholder = { Text(text = "https://manga.example.com") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    )
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(text = "Name") },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(text = "Password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    )
-                    error?.let { Text(text = it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissRequest) {
-                    Text(text = stringResource(MR.strings.action_cancel))
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !busy && host.isNotBlank() && name.isNotBlank() && password.isNotEmpty(),
-                    onClick = {
-                        busy = true
-                        error = null
-                        onSignIn(host, name, password) {
-                            busy = false
-                            error = it
-                        }
-                    },
-                ) {
-                    Text(text = if (busy) "Signing in…" else "Sign in")
-                }
-            },
         )
     }
 

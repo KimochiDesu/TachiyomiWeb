@@ -10,7 +10,7 @@
 //
 // A WEB_PASSWORD from before accounts existed becomes the admin account on first start.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { getUser, migrateFromPassword, readUsers, verifyPassword } from './users.mjs';
+import { getUser, migrateFromPassword, readUsers, userForAppToken, verifyPassword } from './users.mjs';
 
 const COOKIE = 'tw_session';
 /** not secret: the account's permanent id, so the page knows which account it's signed in to before it talks to the server */
@@ -180,6 +180,9 @@ export async function checkAccess(req, res) {
     if (user.exp - Date.now() < (SESSION_DAYS - RENEW_AFTER_DAYS) * DAY || c[USER_COOKIE] !== user.id) {
       res.setHeader('Set-Cookie', sessionCookies(req, newSession(data.secret, user), user.id));
     }
+  } else if (req.headers['x-api-token'] && (url.pathname === '/__account' || url.pathname.startsWith('/__account/'))) {
+    // the Android app's token (server/syncyomi.mjs) works for the account settings, nothing else
+    user = userForAppToken(String(req.headers['x-api-token']));
   } else {
     const header = req.headers.authorization ?? '';
     if (header.startsWith('Basic ')) {

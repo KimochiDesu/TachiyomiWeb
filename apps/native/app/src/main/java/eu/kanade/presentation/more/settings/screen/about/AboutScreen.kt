@@ -47,6 +47,7 @@ import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.icons.CustomIcons
+import tachiyomi.presentation.core.icons.Discord
 import tachiyomi.presentation.core.icons.Github
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -167,7 +168,12 @@ object AboutScreen : Screen() {
                             .padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        // Tachiyomi Web: its own GitHub page instead of Mihon's and SY's channels
+                        // Tachiyomi Web: its own Discord and GitHub instead of Mihon's and SY's channels
+                        LinkIcon(
+                            label = "Discord",
+                            icon = CustomIcons.Discord,
+                            url = "https://discord.gg/XqJZJusz5v",
+                        )
                         LinkIcon(
                             label = "GitHub",
                             icon = CustomIcons.Github,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.GetApp
@@ -213,6 +214,14 @@ object SettingsMainScreen : Screen() {
             subtitleRes = MR.strings.pref_browse_summary,
             icon = Icons.Outlined.Explore,
             screen = SettingsBrowseScreen,
+        ),
+        // Tachiyomi Web: sync with your server has a section of its own
+        Item(
+            titleRes = SYMR.strings.pref_sync_service_category,
+            subtitleRes = SYMR.strings.pref_sync_service_category,
+            formatSubtitle = { "Your Tachiyomi Web account, sync now, automatic sync" },
+            icon = Icons.Outlined.CloudSync,
+            screen = SettingsSyncScreen,
         ),
         Item(
             titleRes = MR.strings.label_data_storage,

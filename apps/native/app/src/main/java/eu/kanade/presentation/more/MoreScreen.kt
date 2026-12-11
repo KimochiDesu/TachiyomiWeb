@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.GetApp
 import androidx.compose.material.icons.outlined.History
@@ -19,7 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.more.settings.widget.BasePreferenceWidget
+import eu.kanade.presentation.more.settings.widget.PrefsHorizontalPadding
 import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
+import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebAccountApi
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.more.DownloadQueueState
@@ -51,6 +58,11 @@ fun MoreScreen(
     onClickBatchAdd: () -> Unit,
     onClickUpdates: () -> Unit,
     onClickHistory: () -> Unit,
+    // Tachiyomi Web: the account this device syncs with (empty name when signed out)
+    syncAccount: String,
+    syncHost: String,
+    syncMe: TachiyomiWebAccountApi.Me?,
+    onClickAccount: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
 
@@ -61,6 +73,41 @@ fun MoreScreen(
             item {
                 LogoHeader()
             }
+            // Tachiyomi Web: your account, with your picture
+            item {
+                if (syncAccount.isNotEmpty()) {
+                    val shown = syncMe?.displayName?.ifBlank { null } ?: syncAccount
+                    BasePreferenceWidget(
+                        title = shown,
+                        subcomponent = {
+                            Text(
+                                text = "@$syncAccount · ${syncHost.removePrefix("https://").removePrefix("http://")}",
+                                modifier = Modifier.padding(horizontal = PrefsHorizontalPadding),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        icon = {
+                            TachiyomiWebAvatar(
+                                id = syncMe?.id ?: "",
+                                version = syncMe?.avatar ?: 0,
+                                name = shown,
+                                size = 40.dp,
+                                modifier = Modifier.padding(start = PrefsHorizontalPadding),
+                            )
+                        },
+                        onClick = onClickAccount,
+                    )
+                } else {
+                    TextPreferenceWidget(
+                        title = "Sign in to Tachiyomi Web",
+                        subtitle = "Sync your library with your server",
+                        icon = Icons.Outlined.AccountCircle,
+                        onPreferenceClick = onClickAccount,
+                    )
+                }
+            }
+            item { HorizontalDivider() }
             item {
                 SwitchPreferenceWidget(
                     title = stringResource(MR.strings.label_downloaded_only),

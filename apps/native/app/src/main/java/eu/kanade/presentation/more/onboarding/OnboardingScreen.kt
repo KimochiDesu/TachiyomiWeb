@@ -36,6 +36,8 @@ fun OnboardingScreen(
         listOf(
             ThemeStep(),
             StorageStep(),
+            // Tachiyomi Web: sign in to your server
+            ServerStep(),
             PermissionStep(),
             GuidesStep(onRestoreBackup = onRestoreBackup),
         )
