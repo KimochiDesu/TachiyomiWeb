@@ -35,11 +35,6 @@
 - **Your data stays with you**: everything lives in one folder on your server, backed up every night.
 - Backups are compatible with Mihon and Tachiyomi (`.tachibk`), so you can bring your library along.
 
-| | |
-| --- | --- |
-| ![Browsing a source on the website](site/images/desktop-browse.jpg) | ![An entry on the website](site/images/desktop-details.jpg) |
-| ![History on the website](site/images/desktop-history.jpg) | ![The app's sources](site/images/app-sources.jpg) ![The app's account page](site/images/app-account.jpg) |
-
 ## Quick start
 
 1. Download `TachiyomiWeb-Server-v….zip` from the [latest release](https://github.com/KimochiDesu/TachiyomiWeb/releases/latest)
