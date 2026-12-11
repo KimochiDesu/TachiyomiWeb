@@ -55,10 +55,11 @@ jobs:
         with:
           gradle-version: 9.9.4
 
-      - uses: android-actions/setup-android@v3
-
+      # GitHub's Ubuntu machines come with the Android SDK (ANDROID_HOME); add the two pieces the app builds with
       - name: Android SDK pieces
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          echo "Android SDK: $ANDROID_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0"
 
       - run: npm ci
 
