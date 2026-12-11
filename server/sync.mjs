@@ -1,12 +1,15 @@
 // Library sync: one copy of each synced record per user, merged field by field (newest change wins).
 //
 // Storage: SYNC_DATA/users/<name>/journal.jsonl, one line per record version; the last line for a
-// record wins. The journal is rewritten (compacted) when it grows well past the number of records.
+// record wins. The journal is rewritten (compacted) at start and when it grows well past the number of
+// records. On disk a record's field times are stored as one shared time (f) plus the fields that differ.
 // Each user's store has its own id, so a device that signs in to another account starts over.
 //
 // POST /sync  { server, since, changes: [{ t, id, op: 'put'|'del', ts, fields, full }], tables?, limit? }
 //   -> { server, user, now, cursor, more, records: [{ t, id, d }] }   (d = null for deleted records)
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+// GET /sync/events  server-sent events: { cursor, origin } whenever the account's library changes (from the
+//   app or another tab; origin is the X-Sync-Client header of the tab that changed it), so open tabs pull at once
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { NAME_RE, readUsers } from './users.mjs';
@@ -18,6 +21,30 @@ const MAX_CHANGES = 5000;
 const DEFAULT_LIMIT = 2000;
 
 const key = (t, id) => `${t}\u0000${typeof id}\u0000${id}`;
+
+/** A record as a journal line: the most common field time once (f), and only the field times that differ. */
+function serialize(r) {
+  const times = Object.entries(r.ft ?? {});
+  if (times.length < 2) return JSON.stringify(r);
+  const count = new Map();
+  for (const [, t] of times) count.set(t, (count.get(t) ?? 0) + 1);
+  let f = times[0][1];
+  for (const [t, n] of count) if (n > count.get(f)) f = t;
+  const ft = {};
+  // fields without a value keep their time explicitly (it can't be told from d)
+  for (const [k, t] of times) if (t !== f || !r.d || !(k in r.d)) ft[k] = t;
+  return JSON.stringify({ ...r, ft, f });
+}
+
+/** The other way: every field with a value gets the shared time unless it has its own. */
+function deserialize(line) {
+  const r = JSON.parse(line);
+  if (r.f !== undefined) {
+    for (const k of Object.keys(r.d ?? {})) if (!(k in r.ft)) r.ft[k] = r.f;
+    delete r.f;
+  }
+  return r;
+}
 
 class Store {
   constructor(dir) {
@@ -35,7 +62,7 @@ class Store {
     for (const line of readFileSync(this.journal, 'utf8').split('\n')) {
       if (!line) continue;
       try {
-        const r = JSON.parse(line);
+        const r = deserialize(line);
         this.records.set(key(r.t, r.id), r);
         if (r.s > this.seq) this.seq = r.s;
         this.lines++;
@@ -43,17 +70,39 @@ class Store {
         // a torn last line after a crash: ignore it
       }
     }
+    // superseded lines, or lines in the older (longer) format: rewrite it now
+    if (this.lines > this.records.size * 1.2 + 1000 || !this.compact) this.rewrite();
+  }
+
+  /** Whether the journal is in the compact format (checked on the first line). */
+  get compact() {
+    let fd;
+    try {
+      fd = openSync(this.journal, 'r');
+      const buf = Buffer.alloc(8192);
+      const first = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8').split('\n')[0];
+      return !first || !first.includes('"ft":{"') || first.includes('"f":');
+    } catch {
+      return true;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  }
+
+  /** Writes the journal again with one line per record. */
+  rewrite() {
+    const tmp = `${this.journal}.tmp`;
+    const records = [...this.records.values()].sort((a, b) => a.s - b.s);
+    writeFileSync(tmp, records.map(serialize).join('\n') + (records.length ? '\n' : ''));
+    renameSync(tmp, this.journal);
+    this.lines = this.records.size;
   }
 
   save(changed) {
     if (!changed.length) return;
-    appendFileSync(this.journal, changed.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    appendFileSync(this.journal, changed.map(serialize).join('\n') + '\n');
     this.lines += changed.length;
-    if (this.lines < this.records.size * 2 + 1000) return;
-    const tmp = `${this.journal}.tmp`;
-    writeFileSync(tmp, [...this.records.values()].map((r) => JSON.stringify(r)).join('\n') + '\n');
-    renameSync(tmp, this.journal);
-    this.lines = this.records.size;
+    if (this.lines >= this.records.size * 1.5 + 1000) this.rewrite();
   }
 
   /** Merges one change; returns the record if it changed. Records whose field times moved without a value change go to `touched`. */
@@ -126,7 +175,7 @@ export function forgetStore(name) {
 }
 
 /** Applies changes ({ t, id, op, ts, fields, full }) to a store and saves them; returns the changed records. */
-export function commitChanges(store, changes) {
+export function commitChanges(store, changes, origin = 'app') {
   const changed = [];
   const touched = [];
   for (const c of changes) {
@@ -134,7 +183,42 @@ export function commitChanges(store, changes) {
     if (r) changed.push(r);
   }
   store.save([...touched.filter((r) => !changed.includes(r)), ...changed]);
+  announce(store, changed, origin);
   return changed;
+}
+
+// ---------- live updates ----------
+/** store -> open event streams */
+const listeners = new Map();
+const MAX_LISTENERS = 50;
+
+function announce(store, changed, origin) {
+  const open = listeners.get(store);
+  if (!changed.length || !open?.size) return;
+  const msg = `data: ${JSON.stringify({ cursor: store.seq, origin: String(origin ?? '').slice(0, 64) })}\n\n`;
+  for (const res of open) res.write(msg);
+}
+
+function openEvents(req, res, store) {
+  let open = listeners.get(store);
+  if (!open) listeners.set(store, (open = new Set()));
+  if (open.size >= MAX_LISTENERS) return send(res, 429, { error: 'Too many open tabs' });
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-store, no-transform',
+    'X-Accel-Buffering': 'no', // proxies: don't hold the stream back
+    Connection: 'keep-alive',
+  });
+  res.write(`retry: 5000\ndata: ${JSON.stringify({ cursor: store.seq, origin: '' })}\n\n`);
+  open.add(res);
+  // a comment every 25 s keeps proxies (Cloudflare drops idle ones after 100 s) from closing it
+  const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+  const close = () => {
+    clearInterval(ping);
+    open.delete(res);
+  };
+  req.on('close', close);
+  res.on('error', close);
 }
 
 /** Forget stores of removed accounts, so a new account with the same name doesn't see stale data in memory. */
@@ -178,6 +262,7 @@ export async function handleSync(req, res) {
     const store = storeFor(user);
     const path = new URL(req.url, 'http://localhost').pathname.replace(/\/$/, '');
     if (path === '/sync/status') return send(res, 200, { enabled: true, server: store.id, user, now: Date.now(), records: store.records.size });
+    if (path === '/sync/events' && req.method === 'GET') return openEvents(req, res, store);
     if (path !== '/sync' || req.method !== 'POST') return send(res, 404, { error: 'Not found' });
 
     const body = await readJson(req);
@@ -193,6 +278,7 @@ export async function handleSync(req, res) {
       if (r) changed.push(r);
     }
     store.save([...touched.filter((r) => !changed.includes(r)), ...changed]);
+    announce(store, changed, req.headers['x-sync-client']);
 
     const since = Number(body.since) || 0;
     const limit = Math.min(Math.max(Number(body.limit) || DEFAULT_LIMIT, 1), 20000);

@@ -8,6 +8,7 @@ import { handleProxy } from './server/proxy.mjs';
 import { handleRunner, startRunner } from './server/runner.mjs';
 import { handleSync } from './server/sync.mjs';
 import { handleAccount } from './server/account.mjs';
+import { startBackups } from './server/backups.mjs';
 import { handleSyncYomi } from './server/syncyomi.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -59,6 +60,7 @@ http
   .listen(PORT, () => {
     console.log(`Tachiyomi Web running at http://localhost:${PORT}`);
     startRunner();
+    startBackups();
     if (!accountsEnabled())
       console.log('Warning: no accounts yet, so anyone who can reach this port can use the site. Add one: node server/users.mjs add <name>');
   });

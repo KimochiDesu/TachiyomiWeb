@@ -153,7 +153,12 @@ class SyncHttpError extends Error {
 
 async function post(body: object): Promise<SyncResponse> {
   const t0 = Date.now();
-  const res = await fetch('/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
+  const res = await fetch('/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Sync-Client': CLIENT_ID },
+    body: JSON.stringify(body),
+    credentials: 'same-origin',
+  });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) location.reload(); // signed out: the reload shows the sign-in page
   if (!res.ok) throw new SyncHttpError(res.status, data.error ?? `HTTP ${res.status}`);
@@ -383,6 +388,26 @@ async function syncOnce() {
   } while (outbox.size > 0 && [...outbox.values()].some((p) => p.ts < now() - 1000));
 }
 
+// ---------- live updates ----------
+/** This tab, so it can tell its own changes from the ones made elsewhere. */
+const CLIENT_ID = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+let events: EventSource | null = null;
+let live = false;
+
+/** Listens for changes made in the app or another tab (GET /sync/events) and pulls them at once. */
+function listen() {
+  if (events || typeof EventSource === 'undefined') return;
+  events = new EventSource('/sync/events', { withCredentials: true });
+  events.onopen = () => (live = true);
+  events.onerror = () => (live = false); // it reconnects by itself; the timer below covers the gap
+  events.onmessage = (e) => {
+    try {
+      const msg = JSON.parse(e.data) as { cursor: number; origin: string };
+      if (msg.origin !== CLIENT_ID && msg.cursor > cursor) scheduleSync(150);
+    } catch {}
+  };
+}
+
 // ---------- scheduling ----------
 let running: Promise<void> | null = null;
 let again = false;
@@ -449,7 +474,14 @@ export async function startSync(): Promise<void> {
   scheduleSync(0);
   if (started) return;
   started = true;
-  setInterval(() => document.visibilityState === 'visible' && scheduleSync(0), 15_000);
+  listen();
+  // a fallback for when the live connection is down (or a proxy holds it back)
+  let lastPoll = Date.now();
+  setInterval(() => {
+    if (document.visibilityState !== 'visible' || (live && Date.now() - lastPoll < 60_000)) return;
+    lastPoll = Date.now();
+    scheduleSync(0);
+  }, 15_000);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && scheduleSync(0));
   window.addEventListener('online', () => scheduleSync(0));
 }
