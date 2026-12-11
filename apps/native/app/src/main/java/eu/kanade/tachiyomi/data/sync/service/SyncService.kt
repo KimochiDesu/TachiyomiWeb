@@ -76,6 +76,12 @@ abstract class SyncService(
             // SY -->
             backupSavedSearches = mergedSavedSearchesList,
             // SY <--
+            backupFeeds = TachiyomiWebFeed.merge(
+                localSyncData.backup?.backupFeeds.orEmpty(),
+                remoteSyncData.backup?.backupFeeds.orEmpty(),
+                remoteSyncData.backup?.hasFeeds == true,
+            ),
+            hasFeeds = true,
         )
 
         // Create the merged SData object

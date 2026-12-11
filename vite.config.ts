@@ -30,5 +30,6 @@ function serverRoutes(): Plugin {
 
 export default defineConfig({
   plugins: [react(), serverRoutes()],
-  server: { port: 5173 },
+  // .tools holds the SDKs and the running emulator, whose locked files crash the watcher
+  server: { port: 5173, watch: { ignored: ['**/.tools/**', '**/apps/native/**', '**/data/**', '**/release/**'] } },
 });

@@ -104,11 +104,24 @@
 .pager.zoomed .page img {
   max-width: none !important;
   max-height: none !important;
-  width: 200vw !important;
+  width: calc(var(--zoom, 2) * 100vw) !important;
   height: auto !important;
 }
 .pager.zoomed .page.half img {
-  width: 100vw !important;
+  width: calc(var(--zoom, 2) * 50vw) !important;
+}
+.zoom-hint {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-weight: 600;
+  pointer-events: none;
 }
 .page-status {
   display: flex;

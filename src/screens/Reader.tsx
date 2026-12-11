@@ -68,7 +68,10 @@ export default function Reader() {
   const [page, setPage] = useState(0); // index into pages; pages.length = "next chapter" transition
   const [menu, setMenu] = useState(false);
   const [sheet, setSheet] = useState(false);
-  const [zoom, setZoom] = useState(false);
+  // 1 = the scale type's size; paged modes zoom in only, webtoon modes also out (narrower column)
+  const [zoom, setZoomLevel] = useState(1);
+  const [zoomHint, setZoomHint] = useState(false);
+  const zoomHintTimer = useRef<number>();
   const [startAtEnd, setStartAtEnd] = useState(false);
   const openedAt = useRef(Date.now());
 
@@ -77,7 +80,7 @@ export default function Reader() {
     let alive = true;
     setPages(null);
     setError(undefined);
-    setZoom(false);
+    setZoomLevel(1);
     (async () => {
       const ch = await db.chapters.get(chapterId);
       if (!ch) throw new Error('Chapter not found');
@@ -219,16 +222,55 @@ export default function Reader() {
     [pages, page, spreads, nextCh, prevCh, goChapter],
   );
 
+  // ---- zoom ----
+  const setZoom = useCallback(
+    (next: number | ((z: number) => number)) => {
+      setZoomLevel((z) => {
+        const raw = typeof next === 'function' ? next(z) : next;
+        const v = Math.round(Math.min(paged ? 4 : 3, Math.max(paged ? 1 : 0.4, raw)) * 100) / 100;
+        if (v !== z && !paged) {
+          // keep the same spot of the chapter on screen while the column changes size
+          const el = document.scrollingElement!;
+          const frac = (el.scrollTop + window.innerHeight / 2) / el.scrollHeight;
+          requestAnimationFrame(() => requestAnimationFrame(() => (el.scrollTop = frac * el.scrollHeight - window.innerHeight / 2)));
+        }
+        return v;
+      });
+      setZoomHint(true);
+      clearTimeout(zoomHintTimer.current);
+      zoomHintTimer.current = window.setTimeout(() => setZoomHint(false), 1000);
+    },
+    [paged],
+  );
+  // Ctrl + wheel (and trackpad pinch, which browsers report the same way) zooms the pages, not the site
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey || sheet) return;
+      e.preventDefault();
+      setZoom((z) => z * Math.exp(-e.deltaY * 0.002));
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, [setZoom, sheet]);
+
   // ---- keyboard ----
   const webtoonRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (sheet || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (sheet || (e.target as HTMLElement)?.tagName === 'INPUT' || document.querySelector('.scrim')) return;
       const k = e.key;
       if (k === 'Escape') return menu ? setMenu(false) : nav(manga ? mangaPath(manga.id) : '/library');
       if (k === 'm' || k === 'Enter') return setMenu((v) => !v);
       if (k === 'n') return goChapter(nextCh);
       if (k === 'p') return goChapter(prevCh, true);
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (k === '+' || k === '=') return setZoom((z) => z * 1.25);
+      if (k === '-' || k === '_') return setZoom((z) => z / 1.25);
+      if (k === '0') return setZoom(1);
+      if (k === 'f') {
+        (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+        return;
+      }
       if (!paged) {
         const el = document.scrollingElement!;
         if (k === 'ArrowRight' || k === 'PageDown') (e.preventDefault(), el.scrollBy({ top: window.innerHeight * 0.85, behavior: 'smooth' }));
@@ -245,12 +287,12 @@ export default function Reader() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paged, mode, step, menu, sheet, manga, nav, nextCh, prevCh, goChapter, pages]);
+  }, [paged, mode, step, menu, sheet, manga, nav, nextCh, prevCh, goChapter, pages, setZoom]);
 
   // ---- taps ----
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
   const onTap = (e: React.MouseEvent) => {
-    if (zoom) return;
+    if (paged && zoom > 1) return;
     if (menu) return setMenu(false);
     const x = e.clientX / window.innerWidth;
     const y = e.clientY / window.innerHeight;
@@ -303,17 +345,19 @@ export default function Reader() {
         </div>
       )}
 
+      {zoomHint && <div className="zoom-hint">{Math.round(zoom * 100)}%</div>}
+
       {pages && paged && (
         <div
-          className={`pager scale-${st.scaleType}${zoom ? ' zoomed' : ''}`}
-          style={{ filter }}
+          className={`pager scale-${st.scaleType}${zoom > 1 ? ' zoomed' : ''}`}
+          style={{ filter, ['--zoom' as string]: zoom }}
           onClick={onTap}
-          onDoubleClick={() => setZoom((z) => !z)}
+          onDoubleClick={() => setZoom((z) => (z > 1 ? 1 : 2))}
           onPointerDown={(e) => (swipe.current = { x: e.clientX, y: e.clientY, t: Date.now() })}
           onPointerUp={(e) => {
             const s = swipe.current;
             swipe.current = null;
-            if (!s || zoom || e.pointerType === 'mouse') return;
+            if (!s || zoom > 1 || e.pointerType === 'mouse') return;
             const dx = e.clientX - s.x;
             const dy = e.clientY - s.y;
             if (Date.now() - s.t > 600) return;
@@ -347,6 +391,7 @@ export default function Reader() {
           pages={pages}
           gap={mode === 'continuous' || st.webtoonGap}
           padding={st.webtoonPadding}
+          zoom={zoom}
           filter={filter}
           startPage={page}
           chapterId={chapterId}
@@ -520,6 +565,7 @@ const Webtoon = forwardRef<
     pages: string[];
     gap: boolean;
     padding: number;
+    zoom: number;
     filter: string;
     startPage: number;
     chapterId: string;
@@ -531,7 +577,7 @@ const Webtoon = forwardRef<
     onNext: () => void;
     onPrev?: () => void;
   }
->(function Webtoon({ pages, gap, padding, filter, startPage, chapterId, onPage, onTap, current, next, autoNext, onNext, onPrev }, ref) {
+>(function Webtoon({ pages, gap, padding, zoom, filter, startPage, chapterId, onPage, onTap, current, next, autoNext, onNext, onPrev }, ref) {
   const container = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -579,7 +625,11 @@ const Webtoon = forwardRef<
 
   return (
     <div ref={ref} onClick={onTap}>
-      <div ref={container} className={`webtoon${gap ? ' gap' : ''}`} style={{ filter, padding: `0 ${padding}%` }}>
+      <div
+        ref={container}
+        className={`webtoon${gap ? ' gap' : ''}`}
+        style={{ filter, padding: `0 ${padding}%`, ...(zoom !== 1 && { width: `calc(min(900px, 100%) * ${zoom})`, maxWidth: 'none' }) }}
+      >
         {onPrev && (
           <div className="transition" style={{ minHeight: 120 }} onClick={(e) => e.stopPropagation()}>
             <button className="btn tonal" onClick={onPrev}>

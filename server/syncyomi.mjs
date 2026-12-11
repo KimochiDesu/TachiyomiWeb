@@ -12,6 +12,7 @@
 //   GET  /api/sync/content  -> backup, ETag (304 with If-None-Match, 404 when the account has no library yet)
 //   PUT  /api/sync/content  backup, If-Match: ETag -> ETag (412 when the library changed since the download)
 //   POST /api/sync/event    the app's sync events (ignored)
+//   (the backup also carries the saved searches and the Browse → Feed tab, fields 600 and 700/701)
 //   GET  /api/sync/extensions -> { extensions: [{ pkg, name, versionName, versionCode, lang, nsfw, repoUrl }] }
 // Requests carry the device's token in X-API-Token. Without accounts, everything belongs to "local".
 //
@@ -254,19 +255,23 @@ function live(store) {
   const chapters = new Map(); // mangaId -> records
   const history = new Map(); // mangaId -> records
   const categories = [];
+  const savedSearches = [];
+  const feed = [];
   for (const r of store.records.values()) {
     if (!r.d) continue;
     if (r.t === 'manga') manga.set(r.id, r);
     else if (r.t === 'chapters') (chapters.get(r.d.mangaId) ?? chapters.set(r.d.mangaId, []).get(r.d.mangaId)).push(r);
     else if (r.t === 'history') (history.get(r.d.mangaId) ?? history.set(r.d.mangaId, []).get(r.d.mangaId)).push(r);
     else if (r.t === 'categories') categories.push(r);
+    else if (r.t === 'savedSearches') savedSearches.push(r);
+    else if (r.t === 'feed') feed.push(r);
   }
-  return { manga, chapters, history, categories };
+  return { manga, chapters, history, categories, savedSearches, feed };
 }
 
 // ---------- download: records -> backup ----------
 function buildBackup(store, state) {
-  const { manga, chapters, history, categories } = live(store);
+  const { manga, chapters, history, categories, savedSearches, feed } = live(store);
   const versionOf = (k, r, first) => {
     const e = state.ver[k];
     if (!e) return first;
@@ -354,6 +359,23 @@ function buildBackup(store, state) {
     root.msg(1, w);
   }
   for (const id of sources) root.msg(101, new Writer().str(1, id).int(2, id, true));
+
+  // saved searches (the app keeps its own filter format in syFilters; the website's filters don't carry over)
+  const searchName = new Map();
+  for (const r of savedSearches) {
+    const s = r.d;
+    searchName.set(r.id, s.name);
+    root.msg(600, new Writer().str(1, s.name ?? 'Saved search').str(2, s.query ?? '').str(3, s.syFilters ?? '').int(4, s.sourceId, true));
+  }
+  // the Browse → Feed tab (fields 700/701 are Tachiyomi Web's own; the app merges them with its feed)
+  for (const r of feed.sort((a, b) => (a.d.order ?? 0) - (b.d.order ?? 0) || a.id - b.id)) {
+    const f = r.d;
+    if (f.savedSearchId !== undefined && f.savedSearchId !== null && !searchName.has(f.savedSearchId)) continue;
+    const w = new Writer().int(1, f.sourceId, true);
+    if (f.savedSearchId !== undefined && f.savedSearchId !== null) w.str(2, searchName.get(f.savedSearchId));
+    root.msg(700, w);
+  }
+  root.bool(701, true, true);
   return root.finish();
 }
 
@@ -361,7 +383,7 @@ function buildBackup(store, state) {
 function applyBackup(store, state, buf) {
   const root = decode(buf);
   const now = Date.now();
-  const { manga, chapters, history, categories } = live(store);
+  const { manga, chapters, history, categories, savedSearches, feed } = live(store);
   const changes = [];
   /** a put with only the fields that differ, or a whole record when it's new */
   const put = (t, id, prev, fields) => {
@@ -506,6 +528,53 @@ function applyBackup(store, state, buf) {
     if (uploaded.has(r.id) || r.d.sourceId === LOCAL_SOURCE) continue;
     if (r.d.favorite === 1) changes.push({ t: 'manga', id: r.id, op: 'put', ts: now, fields: { favorite: 0 } });
     delete state.ver[`m:${r.id}`];
+  }
+
+  // saved searches: the app's are added when the website doesn't have one by that name (none are removed,
+  // as in the app's own sync)
+  const searchKey = (sourceId, name) => `${sourceId}\u0001${name}`;
+  const searchIds = new Map(savedSearches.map((r) => [searchKey(r.d.sourceId, r.d.name), r.id]));
+  for (const s of msgs(root, 600)) {
+    const sourceId = big(s, 4);
+    const name = str(s, 1) ?? 'Saved search';
+    if (searchIds.has(searchKey(sourceId, name))) continue;
+    const id = randomId();
+    searchIds.set(searchKey(sourceId, name), id);
+    const syFilters = str(s, 3) ?? '';
+    const d = { id, sourceId, name, query: str(s, 2) ?? '', filters: {} };
+    if (syFilters && syFilters !== '[]') d.syFilters = syFilters;
+    put('savedSearches', id, null, d);
+  }
+
+  // the feed: an app that syncs it (701) sends the whole merged list; older apps send none, and the
+  // website's stays as it is
+  if (bool(root, 701)) {
+    const nameOf = new Map(savedSearches.map((r) => [r.id, r.d.name]));
+    const feedKey = (sourceId, name) => `${sourceId}\u0001${name ?? ''}`;
+    const wanted = new Map();
+    for (const f of msgs(root, 700)) {
+      const sourceId = big(f, 1);
+      const name = str(f, 2);
+      wanted.set(feedKey(sourceId, name), { sourceId, name });
+    }
+    const have = new Set();
+    let order = Math.max(-1, ...feed.map((r) => r.d.order ?? 0));
+    for (const r of feed) {
+      const hasSearch = r.d.savedSearchId !== undefined && r.d.savedSearchId !== null;
+      const key = feedKey(r.d.sourceId, hasSearch ? nameOf.get(r.d.savedSearchId) : undefined);
+      if (hasSearch && !nameOf.has(r.d.savedSearchId)) continue;
+      if (wanted.has(key) && !have.has(key)) have.add(key);
+      else changes.push({ t: 'feed', id: r.id, op: 'del', ts: now });
+    }
+    for (const [key, f] of wanted) {
+      if (have.has(key)) continue;
+      const savedSearchId = f.name === undefined ? undefined : searchIds.get(searchKey(f.sourceId, f.name));
+      if (f.name !== undefined && savedSearchId === undefined) continue;
+      const id = randomId();
+      const d = { id, sourceId: f.sourceId, order: ++order };
+      if (savedSearchId !== undefined) d.savedSearchId = savedSearchId;
+      put('feed', id, null, d);
+    }
   }
 
   // Safety net: an upload that would empty a library is refused. The app drops entries it thinks were

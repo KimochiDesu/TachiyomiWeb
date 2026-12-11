@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { Hotkeys } from './components/Hotkeys';
 import { Icon, SnackbarHost } from './components/ui';
 import { db } from './db';
 import { resumeDownloads } from './lib/downloads';
@@ -110,6 +111,7 @@ export default function App() {
         </Routes>
       </main>
       <SnackbarHost />
+      <Hotkeys />
     </div>
   );
 }

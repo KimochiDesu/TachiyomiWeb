@@ -14,4 +14,7 @@ data class Backup(
     @ProtoNumber(106) var backupExtensionStores: List<BackupExtensionStore> = emptyList(),
     // SY specific values
     @ProtoNumber(600) var backupSavedSearches: List<BackupSavedSearch> = emptyList(),
+    // Tachiyomi Web: the Browse → Feed tab, and whether this backup carries it (sync only)
+    @ProtoNumber(700) var backupFeeds: List<BackupFeed> = emptyList(),
+    @ProtoNumber(701) var hasFeeds: Boolean = false,
 )

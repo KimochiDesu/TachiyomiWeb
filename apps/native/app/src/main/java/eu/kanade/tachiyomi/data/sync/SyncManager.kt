@@ -5,6 +5,7 @@ import android.net.Uri
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
+import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebFeed
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
@@ -114,6 +115,8 @@ class SyncManager(
             // SY -->
             backupSavedSearches = backupCreator.backupSavedSearches(backupOptions),
             // SY <--
+            backupFeeds = TachiyomiWebFeed.local(),
+            hasFeeds = true,
         )
         logcat(LogPriority.DEBUG) { "End create backup" }
 
@@ -150,6 +153,12 @@ class SyncManager(
             logcat(LogPriority.DEBUG) { "Skip restore due to network issues" }
             // should we call showSyncError?
             return
+        }
+
+        // Tachiyomi Web: the feed both sides now have; this app's is made to match it below
+        TachiyomiWebFeed.remember(remoteBackup.backupFeeds)
+        if (remoteBackup.backupFeeds.map { it.key } != syncData.backup?.backupFeeds.orEmpty().map { it.key }) {
+            TachiyomiWebFeed.apply(remoteBackup.backupFeeds, remoteBackup.backupSavedSearches)
         }
 
         if (remoteBackup === syncData.backup) {

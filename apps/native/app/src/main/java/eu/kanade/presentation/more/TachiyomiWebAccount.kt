@@ -348,6 +348,7 @@ private fun AccountSettings(prefs: SyncPreferences, modifier: Modifier) {
         prefs.clientAPIKey.set("")
         prefs.accountName.set("")
         prefs.lastSyncEtag.set("")
+        prefs.feedSynced.delete()
     }
 
     /** Runs [block]; a stale token signs this device out, other errors are shown as a toast. */

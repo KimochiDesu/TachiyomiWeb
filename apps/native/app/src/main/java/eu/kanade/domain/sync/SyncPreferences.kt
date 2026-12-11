@@ -26,6 +26,9 @@ class SyncPreferences(
 
     val lastSyncEtag: Preference<String> = preferenceStore.getString("sync_etag", "")
 
+    // Tachiyomi Web: the Browse → Feed rows after the last sync (TachiyomiWebFeed)
+    val feedSynced: Preference<Set<String>> = preferenceStore.getStringSet("tw_feed_synced", emptySet())
+
     val syncInterval: Preference<Int> = preferenceStore.getInt("sync_interval", 0)
     // Tachiyomi Web: your server is the sync service (SyncManager.SyncService.SYNCYOMI)
     val syncService: Preference<Int> = preferenceStore.getInt("sync_service", 1)
