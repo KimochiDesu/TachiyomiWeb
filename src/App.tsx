@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect } from 'react';
-import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { Hotkeys } from './components/Hotkeys';
 import { Icon, SnackbarHost } from './components/ui';
 import { db } from './db';
@@ -73,7 +73,9 @@ export default function App() {
       )}
       {showNav && (
         <nav className="bottom-nav" aria-label="Main">
-          <img src="/icon.svg" alt="Tachiyomi Web" className="rail-logo" />
+          <Link to="/library" className="rail-logo-link" title="Library" aria-label="Home (Library)">
+            <img src="/icon.svg" alt="Tachiyomi Web" className="rail-logo" />
+          </Link>
           {TABS.map((t) => (
             <NavLink key={t.to} to={t.to} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
               <span className="pill">

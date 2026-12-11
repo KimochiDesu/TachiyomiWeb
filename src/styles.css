@@ -187,6 +187,13 @@ img {
 .rail-logo {
   display: none;
 }
+.rail-logo-link {
+  display: contents;
+  cursor: pointer;
+}
+.rail-logo-link:hover .rail-logo {
+  opacity: 0.85;
+}
 
 /* ---------- Top app bar ---------- */
 .topbar {
