@@ -1,7 +1,7 @@
 import { db, displayTitle, mangaId, type Manga } from '../db';
 import { getEnabledSources, getSource, localSource } from '../sources';
 import type { SManga, Source } from '../sources/types';
-import { migrateManga, upsertNetworkManga, type MigrateOptions } from './library';
+import { copyReadProgress, migrateManga, upsertNetworkManga, type MigrateOptions } from './library';
 import { repoSource } from './repos';
 import { errorMessage } from './store';
 
@@ -152,4 +152,48 @@ export async function migrateFound(
     onProgress(++done);
   }
   return failed;
+}
+
+export interface LostProgress {
+  from: Manga;
+  to: Manga;
+  oldRead: number;
+}
+
+/**
+ * Migrated entries that came over with no chapter read while the entry they came from had some (before chapter
+ * numbers were read from chapter names, sources without numbers got none). A migrated entry keeps the date the
+ * old one was added to the library, which pairs them.
+ */
+export async function findLostProgress(): Promise<LostProgress[]> {
+  const all = await db.manga.toArray();
+  const old = new Map<number, Manga[]>();
+  for (const m of all) if (m.favorite !== 1 && m.dateAdded > 0) old.set(m.dateAdded, [...(old.get(m.dateAdded) ?? []), m]);
+  const readCount = (id: string) =>
+    db.chapters
+      .where('mangaId')
+      .equals(id)
+      .filter((c) => c.read)
+      .count();
+  const out: LostProgress[] = [];
+  for (const to of all) {
+    if (to.favorite !== 1) continue;
+    const names = new Set([to.title, displayTitle(to)].map(norm));
+    const candidates = (old.get(to.dateAdded) ?? []).filter((o) => o.id !== to.id && (names.has(norm(o.title)) || names.has(norm(displayTitle(o)))));
+    if (!candidates.length || (await readCount(to.id)) > 0) continue;
+    let best: LostProgress | undefined;
+    for (const from of candidates) {
+      const oldRead = await readCount(from.id);
+      if (oldRead > 0 && (!best || oldRead > best.oldRead)) best = { from, to, oldRead };
+    }
+    if (best) out.push(best);
+  }
+  return out;
+}
+
+/** Copies the read progress for these; returns how many chapters were marked for each. */
+export async function restoreProgress(list: LostProgress[]): Promise<number[]> {
+  const done: number[] = [];
+  for (const l of list) done.push(await copyReadProgress(l.from, l.to));
+  return done;
 }

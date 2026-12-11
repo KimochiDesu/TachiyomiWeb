@@ -12,6 +12,7 @@ import { getSettings, setSettings } from '../settings';
 import { getSource, localSource, sourceName } from '../sources';
 import { isSourceCoverUrl, runnerCoverUrl } from '../sources/runner';
 import type { SChapter, SManga } from '../sources/types';
+import { chapterNum, recognizeChapterNumber } from './chapterNumber';
 import { enqueueDownloads } from './downloads';
 import { createStore, errorMessage, toast } from './store';
 import { markLocalOnly } from './sync';
@@ -143,7 +144,8 @@ export async function syncChapters(manga: Manga, list: SChapter[]): Promise<Chap
       url: sc.url,
       name: sc.name,
       scanlator: sc.scanlator,
-      chapterNumber: sc.chapterNumber,
+      // sources that give no number: the one in the chapter's name, as the apps do
+      chapterNumber: sc.chapterNumber >= 0 ? sc.chapterNumber : recognizeChapterNumber(sc.name, manga.title),
       dateUpload: sc.dateUpload || old?.dateUpload || now,
       // newer chapters get a slightly later fetch time so they sort first in Updates
       dateFetch: old?.dateFetch ?? now + (list.length - i),
@@ -415,25 +417,35 @@ export interface MigrateOptions {
   removeOld: boolean; // migrate (true) vs copy (false)
 }
 
+/**
+ * Read state, bookmarks and history of one entry onto another, chapter by chapter number (the number in the
+ * chapter's name when its source gives none). Returns how many chapters were marked.
+ */
+export async function copyReadProgress(from: Manga, to: Manga): Promise<number> {
+  const fromChapters = await db.chapters.where('mangaId').equals(from.id).toArray();
+  const toChapters = await db.chapters.where('mangaId').equals(to.id).toArray();
+  const numFrom = (c: Chapter) => chapterNum(c, from.title);
+  const numTo = (c: Chapter) => chapterNum(c, to.title);
+  const maxRead = Math.max(-1, ...fromChapters.filter((c) => c.read).map(numFrom));
+  const bookmarked = new Set(fromChapters.filter((c) => c.bookmark).map(numFrom));
+  const updates = toChapters
+    .filter((c) => numTo(c) >= 0 && ((numTo(c) <= maxRead && !c.read) || (bookmarked.has(numTo(c)) && !c.bookmark)))
+    .map((c) => ({ ...c, read: c.read || numTo(c) <= maxRead, bookmark: c.bookmark || bookmarked.has(numTo(c)) }));
+  await db.chapters.bulkPut(updates);
+  // move history to the chapter with the same number
+  const hist = await db.history.where('mangaId').equals(from.id).toArray();
+  for (const h of hist) {
+    const oldCh = fromChapters.find((c) => c.id === h.chapterId);
+    const newCh = oldCh && toChapters.find((c) => numTo(c) === numFrom(oldCh));
+    if (newCh) await db.history.put({ ...h, chapterId: newCh.id, mangaId: to.id });
+  }
+  return updates.length;
+}
+
 export async function migrateManga(from: Manga, to: Manga, opts: MigrateOptions) {
   const { manga: target } = await refreshManga(to);
   const fromChapters = await db.chapters.where('mangaId').equals(from.id).toArray();
-  const toChapters = await db.chapters.where('mangaId').equals(target.id).toArray();
-  if (opts.chapters) {
-    const maxRead = Math.max(-1, ...fromChapters.filter((c) => c.read).map((c) => c.chapterNumber));
-    const bookmarked = new Set(fromChapters.filter((c) => c.bookmark).map((c) => c.chapterNumber));
-    const updates = toChapters
-      .filter((c) => c.chapterNumber >= 0 && (c.chapterNumber <= maxRead || bookmarked.has(c.chapterNumber)))
-      .map((c) => ({ ...c, read: c.read || c.chapterNumber <= maxRead, bookmark: c.bookmark || bookmarked.has(c.chapterNumber) }));
-    await db.chapters.bulkPut(updates);
-    // move history to the closest chapter
-    const hist = await db.history.where('mangaId').equals(from.id).toArray();
-    for (const h of hist) {
-      const oldCh = fromChapters.find((c) => c.id === h.chapterId);
-      const newCh = oldCh && toChapters.find((c) => c.chapterNumber === oldCh.chapterNumber);
-      if (newCh) await db.history.put({ ...h, chapterId: newCh.id, mangaId: target.id });
-    }
-  }
+  if (opts.chapters) await copyReadProgress(from, target);
   await db.manga.update(target.id, {
     favorite: 1,
     dateAdded: from.dateAdded || Date.now(),

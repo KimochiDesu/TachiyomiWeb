@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Cover } from '../components/manga';
 import { TopBar } from '../components/ui';
 import { displayTitle, mangaId } from '../db';
 import { coverRef } from '../lib/images';
-import { migrateFound, scanBroken, type Finding, type ScanProgress } from '../lib/migrateBroken';
+import { findLostProgress, migrateFound, restoreProgress, scanBroken, type Finding, type LostProgress, type ScanProgress } from '../lib/migrateBroken';
 import { mangaPath } from '../lib/routes';
 import { sourceName } from '../sources';
 
@@ -19,6 +19,11 @@ export default function MigrateBroken() {
   const [migrated, setMigrated] = useState(0);
   const [failed, setFailed] = useState<{ title: string; error: string }[]>([]);
   const abort = useRef<AbortController | null>(null);
+  const [lost, setLost] = useState<LostProgress[] | null>(null);
+  const [restored, setRestored] = useState<number[] | null>(null);
+  useEffect(() => {
+    if (stage === 'start' || stage === 'done') findLostProgress().then(setLost);
+  }, [stage]);
 
   const matches = scan.findings.filter((f): f is Match => f.kind === 'match');
   const chosen = matches.filter((f) => !skip.has(f.from.id));
@@ -58,6 +63,28 @@ export default function MigrateBroken() {
               Check library
             </button>
           </>
+        )}
+        {(stage === 'start' || stage === 'done') && lost && lost.length > 0 && !restored && (
+          <>
+            <p>
+              {lost.length} migrated {lost.length === 1 ? 'entry' : 'entries'} came over with no chapters read, though the
+              entry they came from had some (their new source gives no chapter numbers).
+            </p>
+            <button
+              className="btn tonal"
+              onClick={async () => {
+                setRestored(await restoreProgress(lost));
+              }}
+            >
+              Copy read progress to {lost.length === 1 ? 'it' : 'them'}
+            </button>
+          </>
+        )}
+        {restored && lost && (
+          <p>
+            Read progress copied: {restored.filter((n) => n > 0).length} of {lost.length} entries, {restored.reduce((a, b) => a + b, 0)} chapters
+            marked read.
+          </p>
         )}
 
         {stage === 'scanning' && (
@@ -123,6 +150,23 @@ export default function MigrateBroken() {
         )}
       </div>
 
+      {(stage === 'start' || stage === 'done') && lost && lost.length > 0 && (
+        <div className="list">
+          <div className="list-header">Read progress {restored ? 'copied' : 'to copy'}</div>
+          {lost.map((l, i) => (
+            <div className="row" key={l.to.id} onClick={() => nav(mangaPath(l.to.id))}>
+              <Cover src={coverRef(l.to)} className="thumb cover" />
+              <div className="body">
+                <div className="primary-text">{displayTitle(l.to)}</div>
+                <div className="secondary-text">
+                  {l.oldRead} read on {sourceName(l.from.sourceId).replace(/ · not installed$/, '')} → {sourceName(l.to.sourceId)}
+                  {restored && ` · ${restored[i]} marked read`}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {(stage === 'review' || stage === 'scanning') && matches.length > 0 && (
         <div className="list">
           <div className="list-header">Will be migrated ({chosen.length})</div>
