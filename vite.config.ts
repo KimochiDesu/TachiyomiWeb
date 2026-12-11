@@ -6,6 +6,8 @@ import { handleProxy } from './server/proxy.mjs';
 import { handleRunner, startRunner } from './server/runner.mjs';
 // @ts-expect-error plain ESM module without types
 import { handleSync } from './server/sync.mjs';
+// @ts-expect-error plain ESM module without types
+import { handleRecs } from './server/recs.mjs';
 
 function serverRoutes(): Plugin {
   const mount = (server: { middlewares: { use: (path: string, fn: (req: any, res: any) => void) => void } }) => {
@@ -19,6 +21,7 @@ function serverRoutes(): Plugin {
       req.url = '/sync' + (req.url === '/' ? '' : req.url);
       void handleSync(req, res);
     });
+    server.middlewares.use('/recs', (req, res) => void handleRecs(req, res));
     startRunner();
   };
   return {

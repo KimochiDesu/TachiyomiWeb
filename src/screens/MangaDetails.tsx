@@ -28,7 +28,7 @@ import {
   updateChapterSettings,
   upsertNetworkManga,
 } from '../lib/library';
-import { globalSearchPath, mangaPath, readerPath, sourcePath } from '../lib/routes';
+import { globalSearchPath, mangaPath, readerPath, recommendationsPath, sourcePath } from '../lib/routes';
 import { errorMessage, toast } from '../lib/store';
 import { useSettings } from '../settings';
 import { getSource, sourceName } from '../sources';
@@ -263,6 +263,13 @@ export default function MangaDetails() {
             ))}
           </div>
         )}
+
+        {/* as in TachiyomiSY: what AniList, MangaUpdates and MyAnimeList suggest for this entry */}
+        <div style={{ padding: '4px 16px 8px' }}>
+          <button className="btn tonal" style={{ width: '100%' }} onClick={() => nav(recommendationsPath(manga.id))}>
+            See recommendations
+          </button>
+        </div>
 
         {error && (
           <div className="row" style={{ cursor: 'default' }}>

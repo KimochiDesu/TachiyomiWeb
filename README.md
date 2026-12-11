@@ -26,7 +26,8 @@
 ## What it is
 
 - **A website** in the style of Tachiyomi: library, updates, history, a paged and webtoon reader (with zoom and keyboard
-  shortcuts), downloads, categories, saved searches and a feed. It installs as an app from the browser too.
+  shortcuts), downloads, categories, saved searches, a feed, and **See recommendations** (from AniList, MangaUpdates
+  and MyAnimeList, as in the app). It installs as an app from the browser too.
 - **Real Tachiyomi extensions**, run by the server (Keiyoushi and other repositories), shared by everyone on it.
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the

@@ -19,6 +19,7 @@ import GlobalSearch from './screens/GlobalSearch';
 import HistoryScreen from './screens/History';
 import Library from './screens/Library';
 import MangaDetails from './screens/MangaDetails';
+import Recommendations from './screens/Recommendations';
 import MigrateSearch from './screens/MigrateSearch';
 import MigrateSource from './screens/MigrateSource';
 import More from './screens/More';
@@ -101,6 +102,7 @@ export default function App() {
           <Route path="/browse/migrate/:sourceId" element={<MigrateSource />} />
           <Route path="/migrate/:mangaId" element={<MigrateSearch />} />
           <Route path="/manga/:mangaId" element={<MangaDetails />} />
+          <Route path="/manga/:mangaId/recommendations" element={<Recommendations />} />
           <Route path="/reader/:chapterId" element={<Reader />} />
           <Route path="/more" element={<More />} />
           <Route path="/more/downloads" element={<Downloads />} />

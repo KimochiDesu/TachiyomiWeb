@@ -1,4 +1,5 @@
 export const mangaPath = (id: string) => `/manga/${encodeURIComponent(id)}`;
+export const recommendationsPath = (id: string) => `/manga/${encodeURIComponent(id)}/recommendations`;
 export const readerPath = (chapterId: string) => `/reader/${encodeURIComponent(chapterId)}`;
 export const sourcePath = (sourceId: string, opts: { q?: string; mode?: 'popular' | 'latest'; saved?: number } = {}) => {
   const p = new URLSearchParams();

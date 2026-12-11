@@ -10,6 +10,7 @@ import { handleSync } from './server/sync.mjs';
 import { handleAccount } from './server/account.mjs';
 import { startBackups } from './server/backups.mjs';
 import { handleSyncYomi } from './server/syncyomi.mjs';
+import { handleRecs } from './server/recs.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const DIST = resolve('dist');
@@ -48,6 +49,7 @@ http
     if (path === '/proxy' || path === '/proxy/') return void handleProxy(req, res);
     if (path.startsWith('/ext/')) return void handleRunner(req, res);
     if (path === '/sync' || path.startsWith('/sync/')) return void handleSync(req, res);
+    if (path === '/recs') return void handleRecs(req, res);
     if (path === '/__account' || path.startsWith('/__account/')) return void handleAccount(req, res);
     const file = normalize(join(DIST, path));
     if (file.startsWith(DIST)) {

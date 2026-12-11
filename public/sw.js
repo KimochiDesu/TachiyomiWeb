@@ -1,7 +1,7 @@
 // Offline app shell for Tachiyomi Web. Pages/covers of downloaded chapters live in IndexedDB.
 const CACHE = 'tachiyomi-web-v4';
 // answered live by the server every time: never cached here (/__ is sign-in and accounts)
-const LIVE = ['/proxy', '/ext/', '/sync', '/__'];
+const LIVE = ['/proxy', '/ext/', '/sync', '/recs', '/__'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/icon.svg', '/manifest.webmanifest'])));

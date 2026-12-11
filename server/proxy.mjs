@@ -3,8 +3,9 @@
 // not be used as an open proxy.
 import { Readable } from 'node:stream';
 
-// Empty: every source now runs as an extension on the server, which fetches its own pages and images.
-const ALLOWED_HOSTS = [];
+// Sources run as extensions on the server, which fetches their pages and images itself. What's left are the
+// covers of the recommendation sites (server/recs.mjs).
+const ALLOWED_HOSTS = [/^s4\.anilist\.co$/, /^cdn\.myanimelist\.net$/, /^cdn\.mangaupdates\.com$/];
 
 const USER_AGENT = 'TachiyomiWeb/1.0 (+https://github.com/jobobby04/TachiyomiSY)';
 
