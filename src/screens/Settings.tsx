@@ -457,7 +457,7 @@ function DataSettings() {
         </label>
       </div>
       <Pref
-        title="Backups are Tachiyomi / Mihon / TachiyomiSY compatible (.tachibk)"
+        title="Backups are Tachiyomi / Mihon compatible (.tachibk)"
         sub="Restore your Android library here, or take your web library back to the app. Entries open once their source's extension is installed; until then they show as 'Source not installed' but keep their read progress."
       />
       {busy && (

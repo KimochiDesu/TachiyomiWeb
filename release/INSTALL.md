@@ -1,6 +1,6 @@
 # Tachiyomi Web server
 
-A manga reader for the browser, based on TachiyomiSY: the website, its server, and the runner that
+A manga reader for the browser, based on Tachiyomi: the website, its server, and the runner that
 runs Tachiyomi extensions. Run it on a computer or server, then open it from any browser, or from the
 Android and Windows apps.
 

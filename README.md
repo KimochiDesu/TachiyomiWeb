@@ -25,15 +25,15 @@
 
 ## What it is
 
-- **A website** in the style of TachiyomiSY: library, updates, history, a paged and webtoon reader (with zoom and keyboard
+- **A website** in the style of Tachiyomi: library, updates, history, a paged and webtoon reader (with zoom and keyboard
   shortcuts), downloads, categories, saved searches and a feed. It installs as an app from the browser too.
 - **Real Tachiyomi extensions**, run by the server (Keiyoushi and other repositories), shared by everyone on it.
-- **An Android app** ([TachiyomiSY](https://github.com/jobobby04/TachiyomiSY) with your server as its sync): offline
+- **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.
 - **Accounts**: everyone on the server has their own library; admins add people.
 - **Your data stays with you**: everything lives in one folder on your server, backed up every night.
-- Backups are compatible with Mihon and TachiyomiSY (`.tachibk`), so you can bring your library along.
+- Backups are compatible with Mihon and Tachiyomi (`.tachibk`), so you can bring your library along.
 
 | | |
 | --- | --- |
@@ -134,7 +134,7 @@ history, saved searches (with their filters) and feed. Changes are sent within a
 changes from other devices at once (`/sync/events`). If two devices change the same thing, the newer change wins, field by field.
 Settings and downloaded chapters stay on each device. Turn it off in Settings → Data → Sync with this server.
 The server keeps it in `SYNC_DATA` (default `./data/sync`).
-The Android app syncs the same library through `/api/sync/` (the SyncYomi protocol TachiyomiSY speaks), signed in with an app token.
+The Android app syncs the same library through `/api/sync/` (the SyncYomi protocol the app speaks), signed in with an app token.
 After its first sync it sends and receives only what changed, so a sync with nothing new is one small request.
 
 To restore a nightly backup, stop the server, unzip (gunzip) the files of one day's folder in `data/backups/` back into
@@ -151,8 +151,8 @@ password in `~/tachiyomi-web/.env` (`WEB_PASSWORD=…`), which becomes the `admi
 
 ### Android
 
-A real Android app: [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY) (in `apps/native`) with your server as its sync.
-It runs extensions on the phone, reads offline and downloads like SY does. Sign in under
+A real Android app: Tachiyomi (in `apps/native`) with your server as its sync.
+It runs extensions on the phone, reads offline and downloads like Tachiyomi does. Sign in under
 Sign in during the app's **welcome setup**, or later at the top of the **More** tab (address, name, password): your library,
 categories, read chapters and history then sync both ways with the website, on app start, on resume and after reading a chapter.
 The website's **Account** page lists the phones signed in, with **Sign out all phones**; changing your password signs them out too.
