@@ -59,7 +59,9 @@ class UiPreferences(
 
     val previewsRowCount: Preference<Int> = preferenceStore.getInt("pref_previews_row_count", 4)
 
-    val useNewSourceNavigation: Preference<Boolean> = preferenceStore.getBoolean("use_new_source_navigation", true)
+    // Tachiyomi Web: off, so a source opens straight to its Popular / Latest / Filter page (and the sources list has
+    // a Latest button), as on the website; SY's source feed page in between is one tap more
+    val useNewSourceNavigation: Preference<Boolean> = preferenceStore.getBoolean("use_new_source_navigation", false)
 
     val bottomBarLabels: Preference<Boolean> = preferenceStore.getBoolean("pref_show_bottom_bar_labels", true)
 
