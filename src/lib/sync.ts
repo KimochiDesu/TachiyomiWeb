@@ -75,14 +75,22 @@ function mergeStoredOutbox() {
   }
 }
 let persistTimer: ReturnType<typeof setTimeout> | undefined;
+function writeOutbox() {
+  clearTimeout(persistTimer);
+  persistTimer = undefined;
+  mergeStoredOutbox();
+  localStorage.setItem(OUTBOX_KEY, JSON.stringify([...outbox.values()]));
+  syncStore.set((s) => ({ ...s, pending: outbox.size }));
+}
 function persistOutbox() {
   clearTimeout(persistTimer);
-  persistTimer = setTimeout(() => {
-    mergeStoredOutbox();
-    localStorage.setItem(OUTBOX_KEY, JSON.stringify([...outbox.values()]));
-    syncStore.set((s) => ({ ...s, pending: outbox.size }));
-  }, 300);
+  persistTimer = setTimeout(writeOutbox, 300);
 }
+// A change made just before the tab closes or reloads must not be lost (it would never reach the server):
+// write the waiting changes at once when the page goes away
+const flushOutbox = () => persistTimer !== undefined && writeOutbox();
+window.addEventListener('pagehide', flushOutbox);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushOutbox());
 mergeStoredOutbox();
 syncStore.set((s) => ({ ...s, pending: outbox.size }));
 
