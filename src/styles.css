@@ -1136,3 +1136,9 @@ kbd {
   color: var(--primary);
   text-decoration: underline;
 }
+
+/* Browse → Migrate → Migrate broken entries */
+.migrate-broken { padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; max-width: 760px; }
+.migrate-broken p { margin: 0; }
+.migrate-broken .progress-bar { width: 100%; }
+.no-nav-page label.row input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--primary); flex: none; }

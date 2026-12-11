@@ -21,6 +21,7 @@ import Library from './screens/Library';
 import MangaDetails from './screens/MangaDetails';
 import Recommendations from './screens/Recommendations';
 import MigrateSearch from './screens/MigrateSearch';
+import MigrateBroken from './screens/MigrateBroken';
 import MigrateSource from './screens/MigrateSource';
 import More from './screens/More';
 import Reader from './screens/Reader';
@@ -102,6 +103,7 @@ export default function App() {
           <Route path="/browse/source/:sourceId" element={<SourceBrowse />} />
           <Route path="/browse/global" element={<GlobalSearch />} />
           <Route path="/browse/repos" element={<ExtensionRepos />} />
+          <Route path="/browse/migrate-broken" element={<MigrateBroken />} />
           <Route path="/browse/migrate/:sourceId" element={<MigrateSource />} />
           <Route path="/migrate/:mangaId" element={<MigrateSearch />} />
           <Route path="/manga/:mangaId" element={<MangaDetails />} />

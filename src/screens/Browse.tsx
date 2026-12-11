@@ -712,6 +712,15 @@ function MigrateTab() {
   if (counts && !counts.length) return <Empty message="You have no library entries to migrate." />;
   return (
     <div className="list">
+      <div className="row" onClick={() => nav('/browse/migrate-broken')}>
+        <div className="source-icon" style={{ background: 'var(--primary)', color: 'var(--on-primary)' }}>
+          <Icon name="build" />
+        </div>
+        <div className="body">
+          <div className="primary-text">Migrate broken entries</div>
+          <div className="secondary-text">Entries whose source isn't installed or whose link no longer works, moved to the same title on a working source</div>
+        </div>
+      </div>
       <div className="list-header">Select a source to migrate from</div>
       {counts?.map(([id, n]) => {
         const s = getSource(id);

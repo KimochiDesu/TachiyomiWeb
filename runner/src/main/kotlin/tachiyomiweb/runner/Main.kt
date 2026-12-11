@@ -47,6 +47,10 @@ private lateinit var app: RunnerApp
 private val token: String? = System.getenv("RUNNER_TOKEN")?.takeIf { it.isNotBlank() }
 
 fun main(args: Array<String>) {
+    // The android stubs on the classpath make kotlinx-coroutines think it's on Android: its fast loader then only tries
+    // Android's main dispatcher, which needs a real main looper. The plain service loader finds the runner's own
+    // (MainDispatcher.kt). Must be set before Dispatchers.Main is first used.
+    System.setProperty("kotlinx.coroutines.fast.service.loader", "false")
     val dataDir = File(System.getenv("RUNNER_DATA") ?: args.getOrNull(0) ?: "runner-data").absoluteFile.apply { mkdirs() }
     val host = System.getenv("RUNNER_HOST") ?: "127.0.0.1"
     val port = System.getenv("RUNNER_PORT")?.toIntOrNull() ?: 4590
