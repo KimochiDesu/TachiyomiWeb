@@ -1,7 +1,7 @@
 // Settings → Account: your picture, display name, sign-in name and password; admins also manage accounts.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CheckRow, ConfirmDialog, Dialog, Icon, Spinner } from '../components/ui';
-import { accountApi, accountStore, avatarUrl, prepareAvatar, signOut, type AccountUser, type Me } from '../lib/account';
+import { accountApi, accountStore, avatarUrl, prepareAvatar, signOut, type AccountUser, type AppDevice, type Me } from '../lib/account';
 import { errorMessage, toast } from '../lib/store';
 import { syncNow } from '../lib/sync';
 
@@ -108,6 +108,7 @@ type Open =
 export default function AccountSettings() {
   const { me, admin, accounts, loaded } = accountStore.use();
   const [users, setUsers] = useState<AccountUser[] | null>(null);
+  const [apps, setApps] = useState<AppDevice[] | null>(null);
   const [open, setOpen] = useState<Open>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [newAdmin, setNewAdmin] = useState(false);
@@ -115,8 +116,15 @@ export default function AccountSettings() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (admin) accountApi.get().then((r) => setUsers(r.users ?? null), (e) => toast(errorMessage(e)));
-  }, [admin]);
+    if (!accounts) return;
+    accountApi.get().then(
+      (r) => {
+        setApps(r.apps ?? []);
+        if (admin) setUsers(r.users ?? null);
+      },
+      (e) => toast(errorMessage(e)),
+    );
+  }, [admin, accounts]);
 
   if (!loaded) return <Spinner />;
   if (!accounts || !me)
@@ -187,6 +195,31 @@ export default function AccountSettings() {
       <Row icon="alternate_email" title="Sign-in name" sub={`${me.name} · used to sign in`} onClick={() => show('name')} />
       <Row icon="password" title="Change password" sub="Signs your other devices out" onClick={() => show('password')} />
       <Row icon="logout" title="Sign out" sub="Your library stays synced on the server" onClick={() => show('signOut')} />
+
+      <div className="list-header">Android app</div>
+      {apps === null && <Spinner small />}
+      {apps?.length === 0 && (
+        <Row icon="smartphone" title="No phones signed in" sub="In the app: More → Settings → Data and storage → Sign in to your Tachiyomi Web server" />
+      )}
+      {apps?.map((a, i) => (
+        <Row key={i} icon="smartphone" title={a.device || 'Android phone'} sub={`Signed in ${new Date(a.created).toLocaleDateString()}`} />
+      ))}
+      {!!apps?.length && (
+        <Row
+          icon="phonelink_erase"
+          title="Sign out all phones"
+          sub="They stop syncing until you sign in again. Changing your password does this too."
+          onClick={() =>
+            accountApi.signOutApps().then(
+              (r) => {
+                setApps(r.apps);
+                toast('Phones signed out');
+              },
+              (e) => toast(errorMessage(e)),
+            )
+          }
+        />
+      )}
 
       {admin && (
         <>

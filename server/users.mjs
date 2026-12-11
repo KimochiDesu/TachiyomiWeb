@@ -13,7 +13,7 @@
 //   node server/users.mjs remove <name>
 // In Docker: docker exec -it tachiyomi-web node server/users.mjs add <name>
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { randomBytes, scrypt as scryptCb, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt as scryptCb, scryptSync, timingSafeEqual } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -212,6 +212,65 @@ export function setAvatarVersion(name, version) {
 }
 
 export const AVATAR_DIR = () => resolve(dirname(USERS_FILE), 'avatars');
+
+// ---------- app sign-ins ----------
+// The Android app signs in once with name and password and then syncs with a token. Only a hash of
+// each token is kept. Tokens stop working when the account's password or name changes (`v`).
+const MAX_APPS = 20;
+const tokenHash = (token) => createHash('sha256').update(token).digest();
+
+/** Creates a token for one device of an account; returns it (it isn't stored, only its hash). */
+export function addAppToken(name, device) {
+  const token = 'twa_' + randomBytes(32).toString('base64url');
+  update((data) => {
+    const u = data.users[existing(data, name)];
+    const v = u.v ?? 1;
+    u.apps = (u.apps ?? []).filter((a) => a.v === v).slice(-(MAX_APPS - 1));
+    u.apps.push({ hash: tokenHash(token).toString('hex'), device: String(device ?? '').slice(0, 60), created: Date.now(), v });
+  });
+  return token;
+}
+
+/** The account a token belongs to ({ name, id, admin, v, ... }), or null. */
+export function userForAppToken(token) {
+  if (typeof token !== 'string' || !token.startsWith('twa_') || token.length > 100) return null;
+  const hash = tokenHash(token);
+  for (const [name, u] of Object.entries(readUsers()?.users ?? {})) {
+    for (const a of u.apps ?? []) {
+      if (a.v === (u.v ?? 1) && timingSafeEqual(Buffer.from(a.hash, 'hex'), hash)) return publicUser(name, u);
+    }
+  }
+  return null;
+}
+
+/** Devices signed in to the app: [{ device, created }] */
+export function listAppTokens(name) {
+  const data = readUsers();
+  const u = data?.users?.[String(name).toLowerCase()];
+  return (u?.apps ?? []).filter((a) => a.v === (u.v ?? 1)).map((a) => ({ device: a.device, created: a.created }));
+}
+
+/** Signs one device out of the app (the token it sends). */
+export function removeAppToken(token) {
+  if (typeof token !== 'string' || !token.startsWith('twa_') || token.length > 100) return false;
+  const hash = tokenHash(token).toString('hex');
+  let found = false;
+  update((data) => {
+    for (const u of Object.values(data.users)) {
+      const before = u.apps?.length ?? 0;
+      if (before) u.apps = u.apps.filter((a) => a.hash !== hash);
+      if ((u.apps?.length ?? 0) !== before) found = true;
+    }
+  });
+  return found;
+}
+
+/** Signs every device out of the app. */
+export function removeAppTokens(name) {
+  return update((data) => {
+    delete data.users[existing(data, name)].apps;
+  });
+}
 
 /** Removes an account. Its synced library stays on disk (returned path) until someone deletes it. */
 export function removeUser(name) {

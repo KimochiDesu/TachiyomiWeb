@@ -22,7 +22,9 @@ import {
   UserError,
   addUser,
   getUser,
+  listAppTokens,
   listUsers,
+  removeAppTokens,
   removeUser,
   renameUser,
   setAdmin,
@@ -121,7 +123,15 @@ export async function handleAccount(req, res) {
     const me = () => getUser(req.user.name);
     const m = req.method;
 
-    if (!parts.length && m === 'GET') return send(res, 200, { me: me(), users: req.user.admin ? listUsers() : undefined });
+    if (!parts.length && m === 'GET')
+      return send(res, 200, { me: me(), apps: listAppTokens(req.user.name), users: req.user.admin ? listUsers() : undefined });
+
+    // phones signed in to the Android app (server/syncyomi.mjs)
+    if (parts[0] === 'apps' && parts[1] === 'signout' && m === 'POST') {
+      await readJson(req);
+      removeAppTokens(req.user.name);
+      return send(res, 200, { apps: [] });
+    }
 
     if (parts[0] === 'password' && m === 'POST') {
       const body = await readJson(req);

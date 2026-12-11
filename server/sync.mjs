@@ -103,7 +103,7 @@ function validId(id) {
 /** name -> Store */
 const stores = new Map();
 
-function storeFor(name) {
+export function storeFor(name) {
   if (!NAME_RE.test(name)) throw new Error('Invalid user');
   let s = stores.get(name);
   if (s) return s;
@@ -123,6 +123,18 @@ function storeFor(name) {
 /** Before an account is renamed: its store is opened again under the new name. */
 export function forgetStore(name) {
   stores.delete(name);
+}
+
+/** Applies changes ({ t, id, op, ts, fields, full }) to a store and saves them; returns the changed records. */
+export function commitChanges(store, changes) {
+  const changed = [];
+  const touched = [];
+  for (const c of changes) {
+    const r = store.apply(c, touched);
+    if (r) changed.push(r);
+  }
+  store.save([...touched.filter((r) => !changed.includes(r)), ...changed]);
+  return changed;
 }
 
 /** Forget stores of removed accounts, so a new account with the same name doesn't see stale data in memory. */

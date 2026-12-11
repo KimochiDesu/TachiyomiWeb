@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tachiyomi Web logo for themed launcher icons (inside the adaptive icon's safe zone) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="616"
+    android:viewportHeight="616">
+    <group
+        android:translateX="52"
+        android:translateY="52">
+        <!-- globe (the "web") -->
+        <path
+            android:pathData="M88,256a168,168 0,1 0,336 0a168,168 0,1 0,-336 0M172,256a84,168 0,1 0,168 0a84,168 0,1 0,-168 0M256,88v336M110,172h292M88,256h336M110,340h292"
+            android:strokeWidth="14"
+            android:strokeColor="@android:color/white"
+            android:strokeAlpha="0.5" />
+        <!-- 立 -->
+        <group
+            android:pivotX="256"
+            android:pivotY="257"
+            android:scaleX="1.42"
+            android:scaleY="1.42"
+            android:translateY="1">
+            <path
+                android:fillColor="@android:color/white"
+                android:pathData="M239,176h31l5,42h-31zM190,214h132v28h-132zM207,254l30,-6 14,44 -30,6zM283,249l32,7 -23,63 -31,-7zM176,310h160v28h-160z" />
+        </group>
+    </group>
+</vector>

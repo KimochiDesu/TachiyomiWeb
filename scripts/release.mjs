@@ -1,6 +1,6 @@
 // Builds the release downloads into release/out/:
 //   TachiyomiWeb-Server-v<version>.zip    the website, server and extension runner, with Docker files
-//   TachiyomiWeb-v<version>.apk           the Android app (built by apps/android/build.mjs)
+//   TachiyomiWeb-v<version>.apk           the Android app (built by apps/native/build.mjs)
 //   SHA256SUMS.txt
 //
 //   node scripts/release.mjs              build everything, then package
@@ -21,9 +21,9 @@ const out = resolve('release/out');
 if (!process.argv.includes('--no-build')) {
   run('npm run build');
   run('npm run build:runner');
-  run('node apps/android/build.mjs');
+  run('node apps/native/build.mjs');
 }
-for (const f of ['dist/index.html', 'runner/build/install/runner/classpath.txt', 'apps/android/out/TachiyomiWeb.apk']) {
+for (const f of ['dist/index.html', 'runner/build/install/runner/classpath.txt', 'apps/native/out/TachiyomiWeb.apk']) {
   if (!existsSync(f)) throw new Error(`${f} is missing: build it first`);
 }
 
@@ -40,7 +40,7 @@ cpSync('runner/build/install/runner', join(pkg, 'app/runner/build/install/runner
 const zip = join(out, `${name}.zip`);
 run(`tar -a -c -f "${zip}" -C "${out}" "${name}"`);
 rmSync(pkg, { recursive: true });
-cpSync('apps/android/out/TachiyomiWeb.apk', join(out, `TachiyomiWeb-${tag}.apk`));
+cpSync('apps/native/out/TachiyomiWeb.apk', join(out, `TachiyomiWeb-${tag}.apk`));
 
 const files = readdirSync(out).map((f) => join(out, f));
 const sums = files.map((f) => `${createHash('sha256').update(readFileSync(f)).digest('hex')}  ${basename(f)}`).join('\n') + '\n';

@@ -99,7 +99,9 @@ async function call<T = any>(method: string, path: string, body?: unknown, raw?:
 }
 
 export const accountApi = {
-  get: () => call<{ me: Me; users?: AccountUser[] }>('GET', ''),
+  get: () => call<{ me: Me; apps?: AppDevice[]; users?: AccountUser[] }>('GET', ''),
+  /** signs every phone out of the Android app */
+  signOutApps: () => call<{ apps: AppDevice[] }>('POST', '/apps/signout', {}),
   changePassword: (current: string, password: string) => call('POST', '/password', { current, password }),
   changeName: (current: string, name: string) => call('POST', '/name', { current, name }),
   setDisplayName: (displayName: string) => call('POST', '/profile', { displayName }),
@@ -110,6 +112,12 @@ export const accountApi = {
     call<{ users: AccountUser[] }>('POST', `/users/${encodeURIComponent(name)}`, change),
   removeUser: (name: string) => call<{ users: AccountUser[] }>('DELETE', `/users/${encodeURIComponent(name)}`),
 };
+
+/** A phone signed in to the Android app */
+export interface AppDevice {
+  device: string;
+  created: number;
+}
 
 export const MAX_GIF_AVATAR = 10 * 1024 * 1024;
 

@@ -73,6 +73,7 @@ history, saved searches and feed. Changes are sent within a few seconds and pick
 comes back to the foreground. If two devices change the same thing, the newer change wins, field by field.
 Settings and downloaded chapters stay on each device. Turn it off in Settings → Data → Sync with this server.
 The server keeps it in `SYNC_DATA` (default `./data/sync`).
+The Android app syncs the same library through `/api/sync/` (the SyncYomi protocol TachiyomiSY speaks), signed in with an app token.
 
 ## Deploying with Docker
 
@@ -83,13 +84,23 @@ password in `~/tachiyomi-web/.env` (`WEB_PASSWORD=…`), which becomes the `admi
 
 ## Apps
 
-Both apps are a window onto your server (its address is asked on first start; there is no built-in server), with their own sign-in and storage.
+### Android
 
-- **Windows**: `apps/windows/build.ps1` → `apps/windows/out/TachiyomiWeb-Windows.zip`. Unzip anywhere and run `TachiyomiWeb.exe`.
-  Uses the WebView2 runtime built into Windows 10/11. Change the server from the window menu (Alt+Space or right-click the title bar). F11 is full screen.
-- **Android** (8.0+): `node apps/android/setup-sdk.mjs` once (Android SDK, asks you to accept Google's licence), then
-  `node apps/android/build.mjs` → `apps/android/out/TachiyomiWeb.apk`. Long-press the app icon for **Change server**.
-  Backups you export are saved to Downloads. Keep `apps/android/signing/`: updates must be signed with the same key.
+A real Android app: [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY) (in `apps/native`) with your server as its sync.
+It runs extensions on the phone, reads offline and downloads like SY does. Sign in under
+**More → Settings → Data and storage → Sign in to your Tachiyomi Web server** (address, name, password): your library,
+categories, read chapters and history then sync both ways with the website, on app start, on resume and after reading a chapter.
+The website's **Account** page lists the phones signed in, with **Sign out all phones**; changing your password signs them out too.
+
+Build: `node apps/android/setup-sdk.mjs` once (Android SDK, asks you to accept Google's licence), then
+`node apps/native/build.mjs` → `apps/native/out/TachiyomiWeb.apk` (Android 8.0+). Keep `apps/android/signing/`:
+updates must be signed with the same key. It installs over the earlier WebView app (`apps/android`), which is no longer released.
+
+### Windows
+
+A window onto your server (its address is asked on first start), with its own sign-in and storage:
+`apps/windows/build.ps1` → `apps/windows/out/TachiyomiWeb-Windows.zip`. Unzip anywhere and run `TachiyomiWeb.exe`.
+Uses the WebView2 runtime built into Windows 10/11. Change the server from the window menu (Alt+Space or right-click the title bar). F11 is full screen.
 
 ## Development
 
@@ -98,6 +109,10 @@ npm run dev   # http://localhost:5173, starts the extension runner too if it's b
 ```
 
 ## Licences
+
+The Android app is [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY) 1.13.2 by jobobby04 and contributors, based on
+[Mihon](https://github.com/mihonapp/mihon) and Tachiyomi (Apache 2.0, see `apps/native/LICENSE`), changed to sync with Tachiyomi Web,
+with Firebase removed and its own name, icon and updates.
 
 The extension runner includes code from [Mihon](https://github.com/mihonapp/mihon) (`eu.kanade.tachiyomi`, Apache 2.0) and from
 [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server)'s AndroidCompat (MPL 2.0, see `runner/LICENSE-MPL-2.0.txt`).

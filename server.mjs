@@ -8,6 +8,7 @@ import { handleProxy } from './server/proxy.mjs';
 import { handleRunner, startRunner } from './server/runner.mjs';
 import { handleSync } from './server/sync.mjs';
 import { handleAccount } from './server/account.mjs';
+import { handleSyncYomi } from './server/syncyomi.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const DIST = resolve('dist');
@@ -33,6 +34,8 @@ function serveFile(res, file) {
 
 http
   .createServer(async (req, res) => {
+    // the Android app syncs with its own token (server/syncyomi.mjs), not the sign-in cookie
+    if (req.url.startsWith('/api/sync/')) return void handleSyncYomi(req, res);
     try {
       if (!(await checkAccess(req, res))) return;
     } catch (e) {
