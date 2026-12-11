@@ -1,13 +1,12 @@
-## App
-
-- **Asks about a new version every time you open it**, with **Update now** and **Remind me later**. Before, it checked at most every 3 days. It doesn't ask during the welcome setup, or again while an update you accepted is downloading.
-
 ## Website
 
-- **See recommendations**, as in the app: a button on an entry's page shows what AniList, MangaUpdates (community recommendations and similar titles) and MyAnimeList suggest. Click a title to search your sources for it; right-click to open it on that site.
+- **The library opens much faster and uses less memory.** Unread counts and the like are kept per series instead of being worked out from every chapter each time. On a 537-series library it now shows in under half a second instead of about 4 seconds, with about a fifth of the memory.
+- **Covers load faster.** The server shrinks big covers to card size and keeps them, so each one is fetched from its site only once, for all your devices. The full-size cover view still shows the original. New optional settings: `COVER_CACHE`, `COVER_CACHE_MB`, `COVER_CACHE_DAYS` (see the README).
+- **The side bar stays on wide screens** on every page except the reader, including an entry's page and a source's page.
+- **The source name on an entry's page opens that source.**
 
 ## Downloads
 
-- **TachiyomiWeb-v1.1.6.apk**: the Android app (Android 8 or newer). Installs over 1.1.5 and earlier.
-- **TachiyomiWeb-Server-v1.1.6.zip**: the web app to host yourself; see the README inside.
+- **TachiyomiWeb-v1.1.7.apk**: the Android app (Android 8 or newer). Installs over 1.1.6 and earlier.
+- **TachiyomiWeb-Server-v1.1.7.zip**: the web app to host yourself; see the README inside.
 - **SHA256SUMS.txt**: checksums.
