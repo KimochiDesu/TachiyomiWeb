@@ -138,8 +138,16 @@ export function runnerSources(): RunnerSource[] {
 /** Cover urls point at the server, which fetches them with the extension's headers. */
 export function runnerCoverUrl(sourceId: string, url: string | undefined | null) {
   if (!url) return undefined;
-  if (!/^https?:\/\//i.test(url)) return url;
+  if (!isSourceCoverUrl(url)) return url;
   return `/ext/sources/${sourceId}/cover?url=${encodeURIComponent(url)}`;
+}
+
+/**
+ * A cover address from a source, not yet sent through the server: a full link, or one without the site
+ * ("/images/covers/a.jpg", "//cdn.site/a.jpg"), which the server completes with the source's site.
+ */
+export function isSourceCoverUrl(url: string) {
+  return /^https?:\/\//i.test(url) || url.startsWith('//') || (url.startsWith('/') && !url.startsWith('/ext/') && !url.startsWith('/proxy'));
 }
 
 /** The original cover url (for backups readable by Android apps). */

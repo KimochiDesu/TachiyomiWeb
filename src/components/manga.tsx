@@ -8,13 +8,13 @@ import { toast } from '../lib/store';
 import { getSettings, type DisplayMode } from '../settings';
 import { CheckRow, Dialog, Icon, useLongPress } from './ui';
 
-export function Cover({ src, alt, className }: { src?: string; alt?: string; className?: string }) {
+export function Cover({ src, alt, className, onBroken }: { src?: string; alt?: string; className?: string; onBroken?: () => void }) {
   const resolved = useImageSrc(src);
   const [failed, setFailed] = useState<string | undefined>();
   const broken = !resolved || failed === resolved;
   return (
     <div className={className ?? 'cover'}>
-      {!broken && <img src={resolved} alt={alt ?? ''} loading="lazy" decoding="async" draggable={false} onError={() => setFailed(resolved)} />}
+      {!broken && <img src={resolved} alt={alt ?? ''} loading="lazy" decoding="async" draggable={false} onError={() => (setFailed(resolved), onBroken?.())} />}
       {broken && (
         <div className="placeholder">
           <Icon name="image" />
@@ -39,6 +39,7 @@ export function MangaCard({
   onClick,
   onLongPress,
   onContinue,
+  onCoverBroken,
   subtitle,
 }: {
   title: string;
@@ -50,6 +51,8 @@ export function MangaCard({
   onClick: () => void;
   onLongPress?: () => void;
   onContinue?: () => void;
+  /** the cover didn't load */
+  onCoverBroken?: () => void;
   subtitle?: ReactNode;
 }) {
   const press = useLongPress(onLongPress ?? onClick, onClick);
@@ -79,7 +82,7 @@ export function MangaCard({
   if (mode === 'list') {
     return (
       <div className={`row${selected ? ' selected' : ''}${dim ? ' dim' : ''}`} {...press} role="button" tabIndex={0}>
-        <Cover src={cover} className="thumb cover" />
+        <Cover src={cover} className="thumb cover" onBroken={onCoverBroken} />
         <div className="body">
           <div className="primary-text">{title}</div>
           {subtitle && <div className="secondary-text">{subtitle}</div>}
@@ -110,7 +113,7 @@ export function MangaCard({
   return (
     <div className={`card${selected ? ' selected' : ''}${dim ? ' in-library' : ''}`} {...press} role="button" tabIndex={0} title={title}>
       <div className="cover" style={{ position: 'relative' }}>
-        <Cover src={cover} alt={title} />
+        <Cover src={cover} alt={title} onBroken={onCoverBroken} />
         {badgeEl}
         {mode === 'compact' && <div className="gradient-title">{title}</div>}
         {continueEl}

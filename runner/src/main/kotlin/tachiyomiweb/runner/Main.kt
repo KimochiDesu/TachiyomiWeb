@@ -28,6 +28,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.addSingleton
 import uy.kohesive.injekt.api.addSingletonFactory
+import uy.kohesive.injekt.api.get
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.URLDecoder
@@ -137,6 +139,8 @@ private fun sourceRoute(
     method: String,
     query: Map<String, String>,
 ) {
+    // a cover still loads when its source isn't installed here (an entry added in the app, say): plainly, as a browser would
+    if (action == "cover") return sendCover(ex, Extensions.sources[id]?.first, query)
     val (source, pkg) = Extensions.sources[id] ?: throw NoSuchElementException("Source $id is not installed")
     when (action) {
         "popular" -> {
@@ -199,24 +203,6 @@ private fun sourceRoute(
             runBlocking(Dispatchers.IO) {
                 if (page.imageUrl.isNullOrEmpty()) page.imageUrl = http.getImageUrl(page)
                 http.getImage(page).use { res -> stream(ex, res) }
-            }
-        }
-        "cover" -> {
-            val url = query["url"] ?: throw IllegalArgumentException("Missing url")
-            require(url.startsWith("http://") || url.startsWith("https://")) { "Bad cover url" }
-            val http = source as? HttpSource
-            val client = http?.client ?: Extensions.sources.values.first().first.let { (it as HttpSource).client }
-            val req = if (http != null) GET(url, http.headers) else GET(url)
-            client.newCall(req).execute().use { res ->
-                // full=1: the original (the full-size cover view); otherwise shrunk to card size when it's big
-                if (query["full"] == "1" || !res.isSuccessful) return@use stream(ex, res)
-                val original = res.body.bytes()
-                val small = Thumbnails.shrink(original)
-                if (small != null) {
-                    sendBytes(ex, "image/jpeg", small)
-                } else {
-                    sendBytes(ex, res.header("Content-Type") ?: "application/octet-stream", original)
-                }
             }
         }
         "preferences" -> {
@@ -305,6 +291,44 @@ private fun send(
     ex.responseHeaders.set("Content-Type", "application/json; charset=utf-8")
     ex.sendResponseHeaders(status, bytes.size.toLong())
     ex.responseBody.use { it.write(bytes) }
+}
+
+private val plainClient by lazy { Injekt.get<NetworkHelper>().client }
+private const val BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+
+private fun sendCover(
+    ex: HttpExchange,
+    source: CatalogueSource?,
+    query: Map<String, String>,
+) {
+    val raw = query["url"] ?: throw IllegalArgumentException("Missing url")
+    val http = source as? HttpSource
+    // some sources give covers without their site ("/images/covers/…" or "//cdn…/a.jpg")
+    val url =
+        when {
+            raw.startsWith("http://") || raw.startsWith("https://") -> raw
+            raw.startsWith("//") -> "https:$raw"
+            raw.startsWith("/") && http != null -> http.baseUrl.trimEnd('/') + raw
+            else -> throw IllegalArgumentException("Bad cover url")
+        }
+    val req =
+        if (http != null) {
+            GET(url, http.headers)
+        } else {
+            val origin = url.toHttpUrl().let { "${it.scheme}://${it.host}/" }
+            GET(url, okhttp3.Headers.headersOf("User-Agent", BROWSER_UA, "Referer", origin))
+        }
+    (http?.client ?: plainClient).newCall(req).execute().use { res ->
+        // full=1: the original (the full-size cover view); otherwise shrunk to card size when it's big
+        if (query["full"] == "1" || !res.isSuccessful) return@use stream(ex, res)
+        val original = res.body.bytes()
+        val small = Thumbnails.shrink(original)
+        if (small != null) {
+            sendBytes(ex, "image/jpeg", small)
+        } else {
+            sendBytes(ex, res.header("Content-Type") ?: "application/octet-stream", original)
+        }
+    }
 }
 
 private fun sendBytes(

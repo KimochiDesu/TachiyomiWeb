@@ -10,7 +10,7 @@ import {
 } from '../db';
 import { getSettings, setSettings } from '../settings';
 import { getSource, localSource, sourceName } from '../sources';
-import { runnerCoverUrl } from '../sources/runner';
+import { isSourceCoverUrl, runnerCoverUrl } from '../sources/runner';
 import type { SChapter, SManga } from '../sources/types';
 import { enqueueDownloads } from './downloads';
 import { createStore, errorMessage, toast } from './store';
@@ -21,11 +21,74 @@ import { markLocalOnly } from './sync';
  * source's extension on the server instead, like every other cover. Runs at start; the change syncs.
  */
 export async function wrapDirectCoverUrls() {
-  const direct = await db.manga.filter((m) => !!m.thumbnailUrl && /^https?:\/\//i.test(m.thumbnailUrl) && m.sourceId !== localSource.id).toArray();
+  const direct = await db.manga.filter((m) => !!m.thumbnailUrl && isSourceCoverUrl(m.thumbnailUrl) && m.sourceId !== localSource.id).toArray();
   if (!direct.length) return;
   await db.transaction('rw', db.manga, async () => {
     for (const m of direct) await db.manga.update(m.id, { thumbnailUrl: runnerCoverUrl(m.sourceId, m.thumbnailUrl) });
   });
+}
+
+/*
+ * A library cover that doesn't load is often an old address: sources move their covers to new image sites.
+ * Its details are fetched again from the source (as the app's library update does with "update covers"),
+ * which gives the current address. Once a day per entry at most, two at a time.
+ */
+const coverRepairs: Manga[] = [];
+const coverQueued = new Set<string>();
+let coverRepairsRunning = 0;
+const COVER_REPAIR_KEY = 'tw.coverRepair.v1';
+const DAY = 24 * 3600e3;
+function coverTries(): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(COVER_REPAIR_KEY) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+export function repairCover(manga: Manga) {
+  if (manga.custom?.cover || manga.sourceId === localSource.id || !getSource(manga.sourceId)) return;
+  if (coverQueued.has(manga.id) || Date.now() - (coverTries()[manga.id] ?? 0) < DAY) return;
+  coverQueued.add(manga.id);
+  coverRepairs.push(manga);
+  pumpCoverRepairs();
+}
+function pumpCoverRepairs() {
+  while (coverRepairsRunning < 2 && coverRepairs.length) {
+    const m = coverRepairs.shift()!;
+    // noted as tried when it starts (not when queued: a queue lost to a reload is tried again next time)
+    const tries = coverTries();
+    const now = Date.now();
+    for (const [k, t] of Object.entries(tries)) if (now - t > DAY) delete tries[k];
+    tries[m.id] = now;
+    try {
+      localStorage.setItem(COVER_REPAIR_KEY, JSON.stringify(tries));
+    } catch {}
+    coverRepairsRunning++;
+    repairOneCover(m)
+      .catch((e) => console.warn(`cover of ${m.title}:`, errorMessage(e)))
+      .finally(() => {
+        coverRepairsRunning--;
+        coverQueued.delete(m.id);
+        pumpCoverRepairs();
+      });
+  }
+}
+
+async function repairOneCover(m: Manga) {
+  // the entry's details first: the usual case, a source that moved its covers
+  const fresh = await refreshManga(m, { chapters: false })
+    .then(() => db.manga.get(m.id))
+    .catch(() => undefined);
+  if (fresh && fresh.thumbnailUrl !== m.thumbnailUrl) return;
+  // the entry's own link is dead too (the site moved): the same series found by its exact title gives the cover.
+  // Only the cover is taken; the entry, its link and reading progress stay as they are.
+  const source = getSource(m.sourceId);
+  if (!source) return;
+  const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const want = new Set([m.title, m.custom?.title].filter(Boolean).map((t) => norm(t!)));
+  const page = await source.search(1, m.title, {});
+  const hit = page.mangas.find((r) => want.has(norm(r.title)) && r.thumbnailUrl && r.thumbnailUrl !== m.thumbnailUrl);
+  if (hit) await db.manga.update(m.id, { thumbnailUrl: hit.thumbnailUrl });
 }
 
 /** Insert or refresh a manga seen while browsing (like Tachiyomi's networkToLocalManga). */

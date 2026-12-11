@@ -21,7 +21,7 @@ import {
 import { db, displayTitle, MangaStatus, STATUS_LABEL, type TriState } from '../db';
 import { deleteDownloads, enqueueDownloads } from '../lib/downloads';
 import { coverRef } from '../lib/images';
-import { cancelLibraryUpdate, libraryUpdate, markMangaRead, nextUnread, setMangaCategories, updateLibrary } from '../lib/library';
+import { cancelLibraryUpdate, libraryUpdate, markMangaRead, nextUnread, repairCover, setMangaCategories, updateLibrary } from '../lib/library';
 import { entryChapters, useLibrary, type LibraryEntry } from '../lib/libraryData';
 import { mangaPath, readerPath } from '../lib/routes';
 import { toast } from '../lib/store';
@@ -306,6 +306,7 @@ export default function Library() {
                 subtitle={`${e.total} chapters · ${sourceName(e.manga.sourceId)}`}
                 onClick={() => (selecting ? toggle(e.manga.id) : nav(mangaPath(e.manga.id)))}
                 onLongPress={() => toggle(e.manga.id)}
+                onCoverBroken={() => repairCover(e.manga)}
                 onContinue={
                   st.continueReadingButton && e.unread > 0
                     ? async () => {
