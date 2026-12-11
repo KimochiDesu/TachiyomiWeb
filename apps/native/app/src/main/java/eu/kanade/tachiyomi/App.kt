@@ -273,7 +273,9 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         val syncPreferences: SyncPreferences = Injekt.get()
         val syncTriggerOpt = syncPreferences.getSyncTriggerOptions()
-        if (syncPreferences.isSyncEnabled() && syncTriggerOpt.syncOnAppResume) {
+        // Tachiyomi Web: not again when the last sync was in the last few minutes (each one sends the whole library)
+        val sinceLastSync = System.currentTimeMillis() - syncPreferences.lastSyncTimestamp.get()
+        if (syncPreferences.isSyncEnabled() && syncTriggerOpt.syncOnAppResume && sinceLastSync > 5 * 60_000L) {
             SyncDataJob.startNow(this@App)
         }
     }

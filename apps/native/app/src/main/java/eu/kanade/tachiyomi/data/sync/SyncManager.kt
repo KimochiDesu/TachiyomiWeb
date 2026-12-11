@@ -70,7 +70,11 @@ class SyncManager(
      * This function retrieves local data (favorites, manga, extensions, and categories)
      * from the database using the BackupManager, then synchronizes the data with a sync service.
      */
-    suspend fun syncData() {
+    /**
+     * Tachiyomi Web: [manual] is a sync the user started (Sync now). Automatic ones (opening the app, reading)
+     * run quietly: no "sync complete" or library-update notifications, only errors.
+     */
+    suspend fun syncData(manual: Boolean = true) {
         // Tachiyomi Web: the sync counts from when it started, so changes made elsewhere while it runs are
         // newer than it (SY took the time at the end, which could treat those as removed here)
         val syncStartedAt = Date().time
@@ -165,7 +169,7 @@ class SyncManager(
             // nothing changed
             logcat(LogPriority.DEBUG) { "Skip restore due to remote was overwrite from local" }
             syncPreferences.lastSyncTimestamp.set(syncStartedAt)
-            notifier.showSyncSuccess("Sync completed successfully")
+            if (manual) notifier.showSyncSuccess("Sync completed successfully")
             return
         }
 
@@ -209,7 +213,7 @@ class SyncManager(
         ) {
             // update the sync timestamp
             syncPreferences.lastSyncTimestamp.set(syncStartedAt)
-            notifier.showSyncSuccess("Sync completed successfully")
+            if (manual) notifier.showSyncSuccess("Sync completed successfully")
             return
         }
 
@@ -236,6 +240,7 @@ class SyncManager(
                 context,
                 backupUri,
                 sync = true,
+                quiet = !manual,
                 options = RestoreOptions(
                     appSettings = syncOptions.appSettings,
                     sourceSettings = syncOptions.sourceSettings,

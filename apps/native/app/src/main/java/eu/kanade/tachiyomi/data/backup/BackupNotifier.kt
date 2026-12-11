@@ -20,7 +20,8 @@ import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-class BackupNotifier(private val context: Context) {
+// Tachiyomi Web: [quiet] (applying an automatic sync) shows no progress or completion, only errors
+class BackupNotifier(private val context: Context, private val quiet: Boolean = false) {
 
     private val preferences: SecurityPreferences by injectLazy()
 
@@ -116,7 +117,7 @@ class BackupNotifier(private val context: Context) {
             )
         }
 
-        builder.show(Notifications.ID_RESTORE_PROGRESS)
+        if (!quiet) builder.show(Notifications.ID_RESTORE_PROGRESS)
 
         return builder
     }
@@ -139,6 +140,7 @@ class BackupNotifier(private val context: Context) {
         file: String?,
         sync: Boolean,
     ) {
+        if (quiet) return
         val contentTitle = if (sync) {
             context.stringResource(MR.strings.library_sync_complete)
         } else {

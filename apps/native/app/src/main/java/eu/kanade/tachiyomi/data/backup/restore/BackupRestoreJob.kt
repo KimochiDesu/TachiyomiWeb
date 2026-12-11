@@ -29,7 +29,9 @@ import tachiyomi.i18n.MR
 class BackupRestoreJob(private val context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
 
-    private val notifier = BackupNotifier(context)
+    // Tachiyomi Web: applying an automatic sync shows no progress or completion notifications
+    private val quiet get() = inputData.getBoolean(QUIET_KEY, false)
+    private val notifier by lazy { BackupNotifier(context, quiet) }
 
     override suspend fun doWork(): Result {
         val uri = inputData.getString(LOCATION_URI_KEY)?.toUri()
@@ -41,7 +43,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
         val isSync = inputData.getBoolean(SYNC_KEY, false)
 
-        setForegroundSafely()
+        if (!quiet) setForegroundSafely()
 
         return try {
             BackupRestorer(context, notifier, isSync).restore(uri, options)
@@ -99,10 +101,12 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
             uri: Uri,
             options: RestoreOptions,
             sync: Boolean = false,
+            quiet: Boolean = false,
         ) {
             val inputData = workDataOf(
                 LOCATION_URI_KEY to uri.toString(),
                 SYNC_KEY to sync,
+                QUIET_KEY to quiet,
                 OPTIONS_KEY to options.asBooleanArray(),
             )
             val request = OneTimeWorkRequestBuilder<BackupRestoreJob>()
@@ -122,4 +126,5 @@ private const val TAG = "BackupRestore"
 
 private const val LOCATION_URI_KEY = "location_uri" // String
 private const val SYNC_KEY = "sync" // Boolean
+private const val QUIET_KEY = "quiet" // Boolean (Tachiyomi Web)
 private const val OPTIONS_KEY = "options" // BooleanArray

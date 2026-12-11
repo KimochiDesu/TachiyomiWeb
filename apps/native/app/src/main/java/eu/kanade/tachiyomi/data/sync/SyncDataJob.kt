@@ -51,10 +51,12 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             }
         }
 
-        setForegroundSafely()
+        // Tachiyomi Web: only a sync started by the user shows its progress; automatic ones run quietly
+        val manual = tags.contains(TAG_MANUAL)
+        if (manual) setForegroundSafely()
 
         return try {
-            SyncManager(context).syncData()
+            SyncManager(context).syncData(manual)
             Result.success()
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
