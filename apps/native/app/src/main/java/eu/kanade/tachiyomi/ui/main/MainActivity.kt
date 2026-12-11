@@ -46,6 +46,9 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.util.Consumer
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
@@ -67,7 +70,7 @@ import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
-import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
+import eu.kanade.tachiyomi.data.updater.AppUpdatePrompt
 import eu.kanade.tachiyomi.extension.api.ExtensionApi
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
@@ -105,7 +108,6 @@ import tachiyomi.core.common.Constants
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
-import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.injectLazy
@@ -372,24 +374,37 @@ class MainActivity : BaseActivity() {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
 
-        // App updates
+        // App updates. Tachiyomi Web: asked every time the app is opened or comes back to the front
+        // ("Update now" / "Remind me later"), not during the welcome setup
         LaunchedEffect(Unit) {
-            if (BuildConfig.INCLUDE_UPDATER) {
-                try {
-                    val result = AppUpdateChecker().checkForUpdate(context)
-                    if (result is GetApplicationRelease.Result.NewUpdate) {
-                        val updateScreen = NewUpdateScreen(
-                            versionName = result.release.version,
-                            changelogInfo = result.release.info,
-                            releaseLink = result.release.releaseLink,
-                            downloadLink = result.release.getDownloadLink(),
-                        )
-                        navigator.push(updateScreen)
-                    }
-                } catch (e: Exception) {
-                    logcat(LogPriority.ERROR, e)
+            if (!BuildConfig.INCLUDE_UPDATER) return@LaunchedEffect
+            callbackFlow {
+                val lifecycle = ProcessLifecycleOwner.get().lifecycle
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_START) trySend(Unit)
                 }
+                lifecycle.addObserver(observer) // also tells about the start that already happened
+                awaitClose { lifecycle.removeObserver(observer) }
             }
+                .collectLatest {
+                    try {
+                        if (!preferences.shownOnboardingFlow.get() || navigator.lastItem is NewUpdateScreen) {
+                            return@collectLatest
+                        }
+                        val release = AppUpdatePrompt.releaseToOffer(context) ?: return@collectLatest
+                        if (navigator.lastItem is NewUpdateScreen) return@collectLatest
+                        navigator.push(
+                            NewUpdateScreen(
+                                versionName = release.version,
+                                changelogInfo = release.info,
+                                releaseLink = release.releaseLink,
+                                downloadLink = release.getDownloadLink(),
+                            ),
+                        )
+                    } catch (e: Exception) {
+                        logcat(LogPriority.ERROR, e)
+                    }
+                }
         }
 
         // Extensions updates

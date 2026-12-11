@@ -35,9 +35,10 @@ fun NewUpdateScreen(
         icon = Icons.Outlined.NewReleases,
         headingText = stringResource(MR.strings.update_check_notification_update_available),
         subtitleText = versionName,
-        acceptText = stringResource(MR.strings.update_check_confirm),
+        // Tachiyomi Web: asked every time the app opens
+        acceptText = "Update now",
         onAcceptClick = onAcceptUpdate,
-        rejectText = stringResource(MR.strings.action_not_now),
+        rejectText = "Remind me later",
         onRejectClick = onRejectUpdate,
     ) {
         Column(
