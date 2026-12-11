@@ -22,7 +22,7 @@ import { db, displayTitle, MangaStatus, STATUS_LABEL, type TriState } from '../d
 import { deleteDownloads, enqueueDownloads } from '../lib/downloads';
 import { coverRef } from '../lib/images';
 import { cancelLibraryUpdate, libraryUpdate, markMangaRead, nextUnread, setMangaCategories, updateLibrary } from '../lib/library';
-import { useLibrary, type LibraryEntry } from '../lib/libraryData';
+import { entryChapters, useLibrary, type LibraryEntry } from '../lib/libraryData';
 import { mangaPath, readerPath } from '../lib/routes';
 import { toast } from '../lib/store';
 import { setSettings, useSettings, type LibrarySort, type Settings } from '../settings';
@@ -76,7 +76,7 @@ export default function Library() {
       if (st.downloadedOnly && e.downloaded === 0) return false;
       if (!tri(st.filterDownloaded, e.downloaded > 0 || m.sourceId === '0')) return false;
       if (!tri(st.filterUnread, e.unread > 0)) return false;
-      if (!tri(st.filterStarted, e.read > 0 || e.chapters.some((c) => c.lastPageRead > 0))) return false;
+      if (!tri(st.filterStarted, e.started)) return false;
       if (!tri(st.filterBookmarked, e.bookmarks > 0)) return false;
       if (!tri(st.filterCompleted, (m.custom?.status ?? m.status) === MangaStatus.Completed)) return false;
       if (q) {
@@ -295,7 +295,6 @@ export default function Library() {
       ) : (
         <MangaGrid mode={st.displayMode} columns={st.columns}>
           {current.entries.map((e) => {
-            const next = st.continueReadingButton && e.unread > 0 ? nextUnread(e.manga, e.chapters) : undefined;
             return (
               <MangaCard
                 key={e.manga.id}
@@ -307,7 +306,15 @@ export default function Library() {
                 subtitle={`${e.total} chapters · ${sourceName(e.manga.sourceId)}`}
                 onClick={() => (selecting ? toggle(e.manga.id) : nav(mangaPath(e.manga.id)))}
                 onLongPress={() => toggle(e.manga.id)}
-                onContinue={next ? () => nav(readerPath(next.id)) : undefined}
+                onContinue={
+                  st.continueReadingButton && e.unread > 0
+                    ? async () => {
+                        // the chapters are read when needed, not kept with the library
+                        const next = nextUnread(e.manga, await entryChapters(e.manga));
+                        if (next) nav(readerPath(next.id));
+                      }
+                    : undefined
+                }
               />
             );
           })}
@@ -337,7 +344,7 @@ export default function Library() {
             icon="download"
             label="Download unread chapters"
             onClick={async () => {
-              const ch = selectedEntries().flatMap((e) => e.chapters.filter((c) => !c.read));
+              const ch = (await Promise.all(selectedEntries().map((e) => entryChapters(e.manga)))).flat().filter((c) => !c.read);
               await enqueueDownloads(ch);
               toast(`Queued ${ch.length} chapters`);
               setSelected(new Set());
@@ -366,7 +373,7 @@ export default function Library() {
           onClose={() => setDialog(null)}
           onConfirm={async (removeFav, removeDl) => {
             const entries = selectedEntries();
-            if (removeDl) await deleteDownloads(entries.flatMap((e) => e.chapters.map((c) => c.id)));
+            if (removeDl) await deleteDownloads((await Promise.all(entries.map((e) => entryChapters(e.manga)))).flat().map((c) => c.id));
             if (removeFav) {
               await db.transaction('rw', db.manga, async () => {
                 for (const e of entries) await db.manga.update(e.manga.id, { favorite: 0, categories: [] });

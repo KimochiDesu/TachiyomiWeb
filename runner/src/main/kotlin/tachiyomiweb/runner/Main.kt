@@ -207,7 +207,17 @@ private fun sourceRoute(
             val http = source as? HttpSource
             val client = http?.client ?: Extensions.sources.values.first().first.let { (it as HttpSource).client }
             val req = if (http != null) GET(url, http.headers) else GET(url)
-            client.newCall(req).execute().use { res -> stream(ex, res) }
+            client.newCall(req).execute().use { res ->
+                // full=1: the original (the full-size cover view); otherwise shrunk to card size when it's big
+                if (query["full"] == "1" || !res.isSuccessful) return@use stream(ex, res)
+                val original = res.body.bytes()
+                val small = Thumbnails.shrink(original)
+                if (small != null) {
+                    sendBytes(ex, "image/jpeg", small)
+                } else {
+                    sendBytes(ex, res.header("Content-Type") ?: "application/octet-stream", original)
+                }
+            }
         }
         "preferences" -> {
             val cs = source as? ConfigurableSource ?: return send(ex, 200, JsonArray(emptyList()))
@@ -294,6 +304,16 @@ private fun send(
     val bytes = body.toString().toByteArray()
     ex.responseHeaders.set("Content-Type", "application/json; charset=utf-8")
     ex.sendResponseHeaders(status, bytes.size.toLong())
+    ex.responseBody.use { it.write(bytes) }
+}
+
+private fun sendBytes(
+    ex: HttpExchange,
+    type: String,
+    bytes: ByteArray,
+) {
+    ex.responseHeaders.set("Content-Type", type)
+    ex.sendResponseHeaders(200, bytes.size.toLong())
     ex.responseBody.use { it.write(bytes) }
 }
 

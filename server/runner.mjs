@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { isLoopback } from './access.mjs';
+import { getCover, putCover } from './covers.mjs';
 
 const ENABLED = process.env.RUNNER_ENABLED !== '0';
 const HOME = resolve(process.env.RUNNER_HOME ?? 'runner/build/install/runner');
@@ -232,6 +233,16 @@ export async function handleRunner(req, res) {
       if (added) writeOrigins(origins);
       return sendJson(res, 200, { added });
     }
+    // covers the server already has are served from disk, without the runner or the source's site
+    // (the server keeps the card-size covers; full=1, the original for the full-size view, is passed through)
+    const isCover = req.method === 'GET' && /^\/sources\/-?\d+\/cover$/.test(path) && url.searchParams.get('full') !== '1';
+    if (isCover) {
+      const kept = await getCover(url.searchParams.get('url')).catch(() => null);
+      if (kept) {
+        res.writeHead(200, { 'Content-Type': kept.type, 'Content-Length': kept.body.length, 'Cache-Control': 'private, max-age=604800' });
+        return void res.end(kept.body);
+      }
+    }
     if (!(await whenReady())) return sendJson(res, 503, { error: state.error || 'The extension runner is not running' });
 
     const body = req.method === 'POST' ? await readBody(req) : undefined;
@@ -259,6 +270,13 @@ export async function handleRunner(req, res) {
       if (path === '/extensions/install' && isRepoUrl(origin.repoUrl)) origins[origin.pkg] = origin.repoUrl;
       if (path === '/extensions/uninstall') delete origins[origin.pkg];
       writeOrigins(origins);
+    }
+    if (isCover && upstream.ok) {
+      const body = Buffer.from(await upstream.arrayBuffer());
+      putCover(url.searchParams.get('url'), upstream.headers.get('content-type'), body).catch((e) => console.warn('cover cache:', e.message));
+      headers['content-length'] = String(body.length);
+      res.writeHead(200, headers);
+      return void res.end(body);
     }
     res.writeHead(upstream.status, headers);
     if (!upstream.body) return res.end();

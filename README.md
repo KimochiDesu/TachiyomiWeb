@@ -83,6 +83,9 @@ Then open `http://<server>:8080` on any device.
 | `BACKUP_DIR` | `./data/backups` | Where they go: one gzipped folder per day |
 | `BACKUP_KEEP` | `7` | How many days of backups to keep |
 | `BACKUP_HOUR` | `4` | The hour (server time) they're made |
+| `COVER_CACHE` | `./data/cover-cache` | The server's copy of covers, shrunk to card size (400 px wide), so each is fetched from its site once |
+| `COVER_CACHE_MB` | `1024` | How much that may hold; the least recently used covers go first |
+| `COVER_CACHE_DAYS` | `30` | A cover older than this is fetched again |
 | `SYNC_DEBUG` | `0` | `1` logs every sync of the Android app (whole or only the changes, and its size) |
 | `FLARESOLVERR_URL` | none | A [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) endpoint (e.g. `http://127.0.0.1:8191/v1`) for sites behind Cloudflare's browser check |
 

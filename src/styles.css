@@ -93,6 +93,10 @@ img {
 .main.no-nav {
   padding-bottom: 0;
 }
+/* pages under the main ones: no bottom bar on a phone, the side bar on a wide screen */
+.bottom-nav.rail-only {
+  display: none;
+}
 .bottom-nav {
   position: fixed;
   left: 0;
@@ -157,8 +161,11 @@ img {
     padding-bottom: 0;
     margin-left: var(--rail-w);
   }
-  .main.no-nav {
+  .main.reader-main {
     margin-left: 0;
+  }
+  .bottom-nav.rail-only {
+    display: flex;
   }
   .bottom-nav {
     top: 0;
@@ -1117,4 +1124,15 @@ kbd {
   border: 1px solid var(--outline);
   border-radius: 4px;
   padding: 1px 6px;
+}
+
+/* the source name on an entry's page: looks like the text around it, underlined on hover */
+.source-link {
+  color: inherit;
+  text-decoration: none;
+}
+.source-link:hover,
+.source-link:focus-visible {
+  color: var(--primary);
+  text-decoration: underline;
 }

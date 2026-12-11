@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DownloadButton } from '../components/DownloadButton';
 import { CategoryPickerDialog, Cover, useFavoriteToggle } from '../components/manga';
 import { ConfirmDialog, Dialog, Empty, Icon, IconButton, OverflowMenu, RadioRow, Sheet, SortRow, Spinner, Tabs, TopBar, TriRow, useLongPress } from '../components/ui';
@@ -401,7 +401,14 @@ function Header({ manga, info, onCover }: { manga: Manga; info: ReturnType<typeo
             <Icon name={STATUS_ICON[info.status] ?? 'block'} style={{ fontSize: 16 }} />
             {STATUS_LABEL[info.status]}
             <span>•</span>
-            {sourceName(manga.sourceId)}
+            {/* opens the source's Popular / Latest / Filter page, as in the app */}
+            {getSource(manga.sourceId) ? (
+              <Link to={sourcePath(manga.sourceId)} className="source-link" title="Browse this source">
+                {sourceName(manga.sourceId)}
+              </Link>
+            ) : (
+              sourceName(manga.sourceId)
+            )}
           </div>
         </div>
       </div>
@@ -619,7 +626,9 @@ function EditInfoDialog({ manga, onClose }: { manga: Manga; onClose: () => void 
 }
 
 function CoverDialog({ manga, onClose }: { manga: Manga; onClose: () => void }) {
-  const src = useImageSrc(coverRef(manga));
+  // the full-size cover here: elsewhere the server sends covers shrunk to card size
+  const ref = coverRef(manga);
+  const src = useImageSrc(ref?.startsWith('/ext/sources/') && ref.includes('/cover?') ? `${ref}&full=1` : ref);
   return (
     <Dialog
       onClose={onClose}

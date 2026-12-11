@@ -46,7 +46,10 @@ export default function App() {
   const { downloadedOnly, incognito } = useSettings();
   const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading').count(), []) ?? 0;
   const isReader = location.pathname.startsWith('/reader/');
-  const showNav = TOP_LEVEL.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/tab`)) || location.pathname === '/browse';
+  // the five main pages show the bar everywhere; the pages under them show it only as the side bar of a wide
+  // screen (on a phone they take the whole screen, as in the app); the reader never shows it
+  const topLevel = TOP_LEVEL.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/tab`)) || location.pathname === '/browse';
+  const showNav = !isReader;
 
   useEffect(() => {
     resumeDownloads();
@@ -73,7 +76,7 @@ export default function App() {
         </div>
       )}
       {showNav && (
-        <nav className="bottom-nav" aria-label="Main">
+        <nav className={`bottom-nav${topLevel ? '' : ' rail-only'}`} aria-label="Main">
           <Link to="/library" className="rail-logo-link" title="Library" aria-label="Home (Library)">
             <img src="/icon.svg" alt="Tachiyomi Web" className="rail-logo" />
           </Link>
@@ -88,7 +91,7 @@ export default function App() {
           ))}
         </nav>
       )}
-      <main className={`main${showNav ? '' : ' no-nav'}`}>
+      <main className={`main${topLevel ? '' : ' no-nav'}${isReader ? ' reader-main' : ''}`}>
         <Routes>
           <Route path="/" element={<Navigate to="/library" replace />} />
           <Route path="/library" element={<Library />} />
