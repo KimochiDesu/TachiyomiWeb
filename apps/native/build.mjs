@@ -1,5 +1,6 @@
 // Builds the Android app (TachiyomiSY with Tachiyomi Web sync): apps/native/out/TachiyomiWeb.apk
-// Needs the SDK from apps/android/setup-sdk.mjs and the JDK in .tools (from npm run build:runner).
+// Needs the SDK from apps/android/setup-sdk.mjs and the JDK in .tools (from npm run build:runner), or
+// ANDROID_HOME and JAVA_HOME (as on GitHub Actions: .github/workflows/release.yml).
 // It is signed with the key in apps/android/signing/ (made here if missing), so it installs as an
 // update of the earlier WebView app and of itself.
 import { spawnSync } from 'node:child_process';
@@ -10,15 +11,20 @@ import { join, resolve } from 'node:path';
 const here = import.meta.dirname;
 const root = resolve(here, '../..');
 const tools = join(root, '.tools');
-const sdk = join(tools, 'android-sdk');
-const jdk = join(tools, readdirSync(tools).find((d) => d.startsWith('jdk-')));
+const own = (p) => existsSync(p) && existsSync(join(p, 'platforms'));
+const sdk = own(join(tools, 'android-sdk')) ? join(tools, 'android-sdk') : (process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT ?? '');
+const toolsJdk = existsSync(tools) ? readdirSync(tools).find((d) => d.startsWith('jdk-')) : undefined;
+const jdk = toolsJdk ? join(tools, toolsJdk) : (process.env.JAVA_HOME ?? '');
 const win = process.platform === 'win32';
-if (!existsSync(join(sdk, 'platforms'))) throw new Error('No Android SDK yet: run node apps/android/setup-sdk.mjs');
+if (!sdk || !existsSync(join(sdk, 'platforms'))) throw new Error('No Android SDK yet: run node apps/android/setup-sdk.mjs');
+if (!jdk) throw new Error('No JDK: run npm run build:runner once, or set JAVA_HOME');
 
 writeFileSync(join(here, 'local.properties'), `sdk.dir=${sdk.replaceAll('\\', '/')}\n`);
 
 const signing = join(root, 'apps', 'android', 'signing');
 if (!existsSync(join(signing, 'keystore.properties'))) {
+  // a new key can't update the app people have, so a release build never makes one
+  if (process.env.CI) throw new Error('No signing key in apps/android/signing: add the ANDROID_KEYSTORE secrets (RELEASING.md)');
   mkdirSync(signing, { recursive: true });
   const pass = randomBytes(18).toString('base64url');
   const keytool = join(jdk, 'bin', win ? 'keytool.exe' : 'keytool');

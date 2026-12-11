@@ -13,6 +13,14 @@
 //   PUT  /api/sync/content  backup, If-Match: ETag -> ETag (412 when the library changed since the download)
 //   POST /api/sync/event    the app's sync events (ignored)
 //   (the backup also carries the saved searches and the Browse → Feed tab, fields 600 and 700/701)
+//
+// Only the changes (Tachiyomi Web's app; answers carry X-TW-Delta: 1 so it knows this server can):
+//   GET with X-TW-Since: <an earlier ETag>  -> a backup with only the entries changed since then, marked
+//     partial (702) and listing the entries removed since (703: { 1 source, 2 url }); everything else in
+//     it (categories, saved searches, feed) is whole. Without the header, or for an ETag of another
+//     library, the whole backup.
+//   PUT a backup marked partial (702): the entries in it are the ones that changed; the ones listed in
+//     703 left the library; the rest stay as they are.
 //   GET  /api/sync/extensions -> { extensions: [{ pkg, name, versionName, versionCode, lang, nsfw, repoUrl }] }
 // Requests carry the device's token in X-API-Token. Without accounts, everything belongs to "local".
 //
@@ -23,11 +31,14 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { accountsEnabled, clientAddress, recordFailure, tooManyFailures } from './access.mjs';
-import { serverExtensions } from './runner.mjs';
+import { fromSy, toSy } from './filters.mjs';
+import { serverExtensions, sourceFilters } from './runner.mjs';
 import { commitChanges, storeFor } from './sync.mjs';
 import { addAppToken, getUser, removeAppToken, userForAppToken, verifyPassword } from './users.mjs';
 
 const MAX_UPLOAD = 256 * 1024 * 1024;
+// SYNC_DEBUG=1 logs every download and upload (size, whole or only the changes)
+const debug = (...a) => process.env.SYNC_DEBUG === '1' && console.log('App sync:', ...a);
 const LOCAL_SOURCE = '0';
 /** First sync of a chapter: progress on either side wins over no progress. */
 const READ_VERSION = 1_000_000;
@@ -269,8 +280,50 @@ function live(store) {
   return { manga, chapters, history, categories, savedSearches, feed };
 }
 
+/** The sequence number in an ETag of this library, or null. */
+function seqOf(store, etag) {
+  const m = /^"([0-9a-f]+)-(\d+)"$/.exec(etag ?? '');
+  if (!m || m[1] !== store.id) return null;
+  const seq = Number(m[2]);
+  return seq <= store.seq ? seq : null;
+}
+
+/**
+ * The entries changed since `since` (their record, a chapter or their history) and the ones removed since,
+ * as [source, url]; null when a removal can't be told apart (then the whole backup is sent).
+ */
+function changedSince(store, since) {
+  const changed = new Set();
+  const removed = [];
+  const mangaOfChapter = (id) => {
+    // chapter ids are `${mangaId}||${url}`, and a url may itself contain "||"
+    for (let i = id.indexOf('||'); i > 0; i = id.indexOf('||', i + 1)) {
+      const mangaId = id.slice(0, i);
+      if (store.records.has(`manga\u0000string\u0000${mangaId}`)) return mangaId;
+    }
+    return null;
+  };
+  for (const r of store.records.values()) {
+    if (r.s <= since) continue;
+    if (r.t === 'manga') {
+      if (r.d) changed.add(r.id);
+      else {
+        const at = String(r.id).indexOf('::');
+        if (at <= 0) return null;
+        removed.push([String(r.id).slice(0, at), String(r.id).slice(at + 2)]);
+      }
+    } else if (r.t === 'chapters' || r.t === 'history') {
+      const mangaId = r.d?.mangaId ?? mangaOfChapter(String(r.id));
+      if (mangaId === null) return null;
+      changed.add(mangaId);
+    }
+  }
+  return { changed, removed };
+}
+
 // ---------- download: records -> backup ----------
-function buildBackup(store, state) {
+/** The app's backup of the library; with `delta` ({ changed, removed }) only those entries, marked partial. */
+function buildBackup(store, state, delta = null, lists = new Map()) {
   const { manga, chapters, history, categories, savedSearches, feed } = live(store);
   const versionOf = (k, r, first) => {
     const e = state.ver[k];
@@ -300,6 +353,7 @@ function buildBackup(store, state) {
   for (const r of manga.values()) {
     const m = r.d;
     if (m.sourceId === LOCAL_SOURCE) continue;
+    if (delta && !delta.changed.has(m.id)) continue;
     const hist = history.get(m.id) ?? [];
     // the library, entries the app already knows, and entries with reading history
     if (m.favorite !== 1 && !state.ver[`m:${m.id}`] && !hist.length) continue;
@@ -360,12 +414,13 @@ function buildBackup(store, state) {
   }
   for (const id of sources) root.msg(101, new Writer().str(1, id).int(2, id, true));
 
-  // saved searches (the app keeps its own filter format in syFilters; the website's filters don't carry over)
+  // saved searches: the app's filter format is kept in syFilters, or made from the website's filters
   const searchName = new Map();
   for (const r of savedSearches) {
     const s = r.d;
     searchName.set(r.id, s.name);
-    root.msg(600, new Writer().str(1, s.name ?? 'Saved search').str(2, s.query ?? '').str(3, s.syFilters ?? '').int(4, s.sourceId, true));
+    const syFilters = s.syFilters ?? toSy(lists.get(s.sourceId), s.filters) ?? '';
+    root.msg(600, new Writer().str(1, s.name ?? 'Saved search').str(2, s.query ?? '').str(3, syFilters).int(4, s.sourceId, true));
   }
   // the Browse → Feed tab (fields 700/701 are Tachiyomi Web's own; the app merges them with its feed)
   for (const r of feed.sort((a, b) => (a.d.order ?? 0) - (b.d.order ?? 0) || a.id - b.id)) {
@@ -376,12 +431,36 @@ function buildBackup(store, state) {
     root.msg(700, w);
   }
   root.bool(701, true, true);
+  if (delta) {
+    root.bool(702, true, true);
+    for (const [source, url] of delta.removed) if (source !== LOCAL_SOURCE) root.msg(703, new Writer().int(1, source, true).str(2, url));
+  }
   return root.finish();
 }
 
 // ---------- upload: backup -> record changes ----------
-function applyBackup(store, state, buf) {
-  const root = decode(buf);
+/** The filter lists (sourceId -> the runner's list) for these sources, for converting saved searches. */
+async function filterLists(sourceIds) {
+  const ids = [...new Set(sourceIds)].slice(0, 100);
+  const lists = await Promise.all(ids.map((id) => sourceFilters(id)));
+  return new Map(ids.map((id, i) => [id, lists[i]]));
+}
+
+/** The sources whose saved searches need converting, for a download (website ones) or an upload (the app's). */
+function searchSources(store, root = null) {
+  const ids = [];
+  for (const r of store.records.values()) {
+    if (r.t !== 'savedSearches' || !r.d) continue;
+    if (root ? r.d.syFilters && isEmpty(r.d.filters) : !r.d.syFilters) ids.push(r.d.sourceId);
+  }
+  if (root) for (const s of msgs(root, 600)) if (str(s, 3)) ids.push(big(s, 4));
+  return ids;
+}
+const isEmpty = (o) => !o || (typeof o === 'object' && !Object.keys(o).length);
+
+function applyBackup(store, state, root, lists = new Map()) {
+  // a partial upload has only the entries that changed (see the top of this file)
+  const partial = bool(root, 702);
   const now = Date.now();
   const { manga, chapters, history, categories, savedSearches, feed } = live(store);
   const changes = [];
@@ -523,9 +602,14 @@ function applyBackup(store, state, buf) {
     }
   }
 
-  // entries the app no longer has were removed from its library there
-  for (const r of manga.values()) {
-    if (uploaded.has(r.id) || r.d.sourceId === LOCAL_SOURCE) continue;
+  // entries the app no longer has were removed from its library there (in a partial upload: the ones it lists)
+  const gone = partial
+    ? msgs(root, 703)
+        .map((k) => manga.get(mangaKey(big(k, 1), str(k, 2) ?? '')))
+        .filter((r) => r && !uploaded.has(r.id))
+    : [...manga.values()].filter((r) => !uploaded.has(r.id));
+  for (const r of gone) {
+    if (r.d.sourceId === LOCAL_SOURCE) continue;
     if (r.d.favorite === 1) changes.push({ t: 'manga', id: r.id, op: 'put', ts: now, fields: { favorite: 0 } });
     delete state.ver[`m:${r.id}`];
   }
@@ -542,8 +626,17 @@ function applyBackup(store, state, buf) {
     searchIds.set(searchKey(sourceId, name), id);
     const syFilters = str(s, 3) ?? '';
     const d = { id, sourceId, name, query: str(s, 2) ?? '', filters: {} };
-    if (syFilters && syFilters !== '[]') d.syFilters = syFilters;
+    if (syFilters && syFilters !== '[]') {
+      d.syFilters = syFilters;
+      d.filters = fromSy(lists.get(sourceId), syFilters) ?? {};
+    }
     put('savedSearches', id, null, d);
+  }
+  // the app's saved searches from before they were converted: give the website their filters
+  for (const r of savedSearches) {
+    if (!r.d.syFilters || !isEmpty(r.d.filters)) continue;
+    const filters = fromSy(lists.get(r.d.sourceId), r.d.syFilters);
+    if (filters && !isEmpty(filters)) put('savedSearches', r.id, r, { filters });
   }
 
   // the feed: an app that syncs it (701) sends the whole merged list; older apps send none, and the
@@ -600,7 +693,7 @@ function applyBackup(store, state, buf) {
     const r = store.records.get(`${t}\u0000${typeof id}\u0000${id}`);
     if (r) state.ver[k] = [version, r.s];
   }
-  return changes.length;
+  return { n: changes.length, partial };
 }
 
 // ---------- HTTP ----------
@@ -687,18 +780,26 @@ export async function handleSyncYomi(req, res) {
 
     if (req.method === 'GET') {
       const etag = etagOf(store);
+      debug(`download asked: has ${req.headers['if-none-match'] ?? 'none'}, since ${req.headers['x-tw-since'] ?? 'none'}, now ${etag}`);
       if (req.headers['if-none-match'] === etag) {
-        res.writeHead(304, { ETag: etag });
+        debug('download: not modified');
+        res.writeHead(304, { ETag: etag, 'X-TW-Delta': '1' });
         return void res.end();
       }
-      const state = readState(store);
       if (!store.records.size && !existsSync(stateFile(store))) return send(res, 404, { error: 'No library yet' });
-      const backup = buildBackup(store, state);
+      const lists = await filterLists(searchSources(store));
+      // after the wait: the backup and its ETag must be of the same moment
+      const state = readState(store);
+      const since = seqOf(store, req.headers['x-tw-since']);
+      const delta = since === null ? null : changedSince(store, since);
+      const backup = buildBackup(store, state, delta, lists);
       const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
+      debug(`download: ${delta ? `changes only (${delta.changed.size} entries, ${delta.removed.length} removed)` : 'whole library'}, ${backup.length} bytes`);
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
         'Cache-Control': 'no-store',
-        ETag: etag,
+        ETag: etagOf(store),
+        'X-TW-Delta': '1',
         ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
       });
       return void res.end(gzip ? gzipSync(backup) : backup);
@@ -707,6 +808,9 @@ export async function handleSyncYomi(req, res) {
     if (req.method === 'PUT') {
       let buf = await readBody(req, MAX_UPLOAD);
       if (buf[0] === 0x1f && buf[1] === 0x8b) buf = gunzipSync(buf, { maxOutputLength: MAX_UPLOAD });
+      const root = decode(buf);
+      // before the ETag check: from here on nothing waits, so nothing else can change the library meanwhile
+      const lists = await filterLists(searchSources(store, root));
       // the library must be the one the app downloaded and merged with
       const etag = etagOf(store);
       const expected = req.headers['if-match'];
@@ -717,9 +821,10 @@ export async function handleSyncYomi(req, res) {
         return void res.end();
       }
       const state = readState(store);
-      const n = applyBackup(store, state, buf);
+      const { n, partial } = applyBackup(store, state, root, lists);
+      debug(`upload: ${partial ? 'changes only' : 'whole library'}, ${msgs(root, 1).length} entries, ${buf.length} bytes, ${n} changes`);
       writeState(store, state);
-      if (n) console.log(`App sync: ${user.name}, ${n} changes`);
+      if (n) console.log(`App sync: ${user.name}, ${n} changes${partial ? ' (partial upload)' : ''}`);
       return send(res, 200, { changes: n }, { ETag: etagOf(store) });
     }
     return send(res, 405, { error: 'Method not allowed' });

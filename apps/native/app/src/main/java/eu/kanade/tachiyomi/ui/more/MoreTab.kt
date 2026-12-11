@@ -90,7 +90,7 @@ data object MoreTab : Tab {
             newExtensions = if (screenModel.syncAccount.isEmpty()) {
                 0
             } else {
-                runCatching { TachiyomiWebExtensions.status().missing.size }.getOrDefault(0)
+                runCatching { TachiyomiWebExtensions.status().todo.size }.getOrDefault(0)
             }
         }
         MoreScreen(

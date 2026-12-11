@@ -84,6 +84,7 @@ import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebAccountApi
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebAccountApi.AccountException
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebExtensions
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebSignIn
+import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebSyncSnapshot
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -349,6 +350,7 @@ private fun AccountSettings(prefs: SyncPreferences, modifier: Modifier) {
         prefs.accountName.set("")
         prefs.lastSyncEtag.set("")
         prefs.feedSynced.delete()
+        TachiyomiWebSyncSnapshot.forget(context)
     }
 
     /** Runs [block]; a stale token signs this device out, other errors are shown as a toast. */
@@ -863,19 +865,37 @@ fun TachiyomiWebServerExtensions(modifier: Modifier = Modifier) {
                 "Your server has no extensions installed.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            s.missing.isEmpty() -> Text(
-                "All ${s.server.size} of your server's extensions are in this app.",
+            s.todo.isEmpty() -> Text(
+                "All ${s.server.size} of your server's extensions are in this app, up to date.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             else -> {
                 Text(
-                    "Your server has ${s.server.size} extensions. ${s.missing.size} of them " +
-                        (if (s.missing.size == 1) "isn't" else "aren't") + " in this app: " +
-                        s.missing.joinToString(", ") { it.name } + ".",
+                    buildString {
+                        append("Your server has ${s.server.size} extensions.")
+                        if (s.missing.isNotEmpty()) {
+                            append(" ${s.missing.size} of them ")
+                            append(if (s.missing.size == 1) "isn't" else "aren't")
+                            append(" in this app: ${s.missing.joinToString(", ") { it.name }}.")
+                        }
+                        if (s.updates.isNotEmpty()) {
+                            append(" ${s.updates.size} ")
+                            append(if (s.updates.size == 1) "has" else "have")
+                            append(" a newer version there: ${s.updates.joinToString(", ") { it.name }}.")
+                        }
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Button(onClick = { TachiyomiWebExtensions.installMissing() }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (s.missing.size == 1) "Install it" else "Install all ${s.missing.size}")
+                    Text(
+                        when {
+                            s.missing.isEmpty() && s.updates.size == 1 -> "Update it"
+                            s.missing.isEmpty() -> "Update all ${s.updates.size}"
+                            s.todo.size == 1 -> "Install it"
+                            s.updates.isEmpty() -> "Install all ${s.missing.size}"
+                            else -> "Install and update all ${s.todo.size}"
+                        },
+                    )
                 }
                 Text(
                     "They're installed inside the app, without asking for each one.",

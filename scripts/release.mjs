@@ -38,7 +38,9 @@ for (const f of ['package.json', 'server.mjs', 'server', 'dist']) cpSync(f, join
 cpSync('runner/build/install/runner', join(pkg, 'app/runner/build/install/runner'), { recursive: true });
 
 const zip = join(out, `${name}.zip`);
-run(`tar -a -c -f "${zip}" -C "${out}" "${name}"`);
+// Windows' tar makes zips; elsewhere (GitHub Actions) zip does
+if (process.platform === 'win32') run(`tar -a -c -f "${zip}" -C "${out}" "${name}"`);
+else run(`zip -q -r "${zip}" "${name}"`, { cwd: out });
 rmSync(pkg, { recursive: true });
 cpSync('apps/native/out/TachiyomiWeb.apk', join(out, `TachiyomiWeb-${tag}.apk`));
 

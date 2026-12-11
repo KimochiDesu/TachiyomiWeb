@@ -91,9 +91,9 @@ fun MoreScreen(
                             if (syncNewExtensions > 0) {
                                 Text(
                                     text = if (syncNewExtensions == 1) {
-                                        "1 extension from your server to install"
+                                        "1 extension from your server to install or update"
                                     } else {
-                                        "$syncNewExtensions extensions from your server to install"
+                                        "$syncNewExtensions extensions from your server to install or update"
                                     },
                                     modifier = Modifier.padding(horizontal = PrefsHorizontalPadding),
                                     style = MaterialTheme.typography.bodySmall,

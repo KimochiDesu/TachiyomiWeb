@@ -1,0 +1,74 @@
+# Builds a release when a version tag (v1.2.3) is pushed: the server zip and the Android app, uploaded to the
+# GitHub release of that tag with release/NOTES.md as its text. See RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag must match package.json
+        run: |
+          want="v$(node -p "require('./package.json').version")"
+          if [ "$want" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME, but package.json says $want"
+            exit 1
+          fi
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PROPERTIES: ${{ secrets.ANDROID_KEYSTORE_PROPERTIES }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PROPERTIES" ]; then
+            echo "::error::Add the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PROPERTIES secrets (RELEASING.md)"
+            exit 1
+          fi
+          mkdir -p apps/android/signing
+          printf '%s' "$KEYSTORE" | base64 -d > apps/android/signing/release.jks
+          printf '%s\n' "$PROPERTIES" > apps/android/signing/keystore.properties
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.9.4
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Android SDK pieces
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - run: npm ci
+
+      - name: Build and publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x apps/native/gradlew
+          node scripts/release.mjs --publish
+
+      - name: Forget the signing key
+        if: always()
+        run: rm -rf apps/android/signing

@@ -17,4 +17,7 @@ data class Backup(
     // Tachiyomi Web: the Browse → Feed tab, and whether this backup carries it (sync only)
     @ProtoNumber(700) var backupFeeds: List<BackupFeed> = emptyList(),
     @ProtoNumber(701) var hasFeeds: Boolean = false,
+    // Tachiyomi Web: a sync that carries only the entries that changed, and the ones that left the library
+    @ProtoNumber(702) var twPartial: Boolean = false,
+    @ProtoNumber(703) var twRemoved: List<BackupMangaKey> = emptyList(),
 )

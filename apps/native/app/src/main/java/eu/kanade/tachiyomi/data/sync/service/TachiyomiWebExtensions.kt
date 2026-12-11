@@ -48,8 +48,18 @@ object TachiyomiWebExtensions {
         val repoUrl: String? = null,
     )
 
-    /** What the server has and which of those aren't in this app. */
-    data class Status(val server: List<ServerExtension>, val missing: List<ServerExtension>)
+    /**
+     * What the server has, which of those aren't in this app, and which this app has in an older version than
+     * the server (an update to offer).
+     */
+    data class Status(
+        val server: List<ServerExtension>,
+        val missing: List<ServerExtension>,
+        val updates: List<ServerExtension> = emptyList(),
+    ) {
+        /** Everything to install: the missing ones and the updates. */
+        val todo get() = missing + updates
+    }
 
     /** An install in progress, or how the last one went. */
     data class Progress(
@@ -110,20 +120,25 @@ object TachiyomiWebExtensions {
     suspend fun status(): Status {
         val server = list()
         val manager = Injekt.get<ExtensionManager>()
-        val here = buildSet {
-            manager.installedExtensionsFlow.first().forEach { add(it.pkgName) }
-            manager.untrustedExtensionsFlow.first().forEach { add(it.pkgName) }
-        }
-        return Status(server, server.filter { it.pkg !in here })
+        val installed = manager.installedExtensionsFlow.first().associate { it.pkgName to it.versionCode }
+        val here = installed.keys + manager.untrustedExtensionsFlow.first().map { it.pkgName }
+        return Status(
+            server = server,
+            missing = server.filter { it.pkg !in here },
+            updates = server.filter { ext -> installed[ext.pkg]?.let { it < ext.versionCode } == true },
+        )
     }
 
-    /** Installs the server's extensions this app doesn't have, in the background; [progress] follows it. */
+    /**
+     * Installs the server's extensions this app doesn't have, and updates the ones it has in an older version,
+     * in the background; [progress] follows it.
+     */
     fun installMissing() {
         if (_progress.value.running) return
         _progress.value = Progress(running = true, current = "Checking your server…")
         scope.launch {
             try {
-                val missing = status().missing
+                val missing = status().todo
                 _progress.update { it.copy(total = missing.size) }
                 if (missing.isEmpty()) {
                     _progress.update { it.copy(running = false, current = "") }

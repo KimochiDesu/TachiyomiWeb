@@ -27,7 +27,9 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
 
 class SyncYomiSyncService(
     context: Context,
@@ -57,11 +59,27 @@ class SyncYomiSyncService(
         SYNC_CANCELLED,
     }
 
+    /** A download: the server's library (null when unchanged, or when it has none), its ETag and what it is. */
+    private class Pull(
+        val data: SyncData?,
+        val etag: String,
+        val notModified: Boolean = false,
+        /** The server takes partial uploads (Tachiyomi Web). */
+        val deltas: Boolean = false,
+        /** The entries the download had in it, when it held only the changes. */
+        val changed: Set<String>? = null,
+    )
+
     override suspend fun doSync(syncData: SyncData): Backup? {
         reportSyncEvent(SyncEventStatus.SYNC_STARTED)
 
         try {
-            val (remoteData, etag) = pullSyncData()
+            // Tachiyomi Web: with the server's library from the last sync, only the changes go each way
+            val snapshot = TachiyomiWebSyncSnapshot(context, protoBuf)
+            val known = snapshot.hashes(syncPreferences.lastSyncEtag.get())
+            val pull = pullSyncData(snapshot.takeIf { known != null })
+            val remoteData = pull.data
+            val etag = pull.etag
 
             val finalSyncData = if (remoteData != null) {
                 assert(etag.isNotEmpty()) { "ETag should never be empty if remote data is not null" }
@@ -77,7 +95,21 @@ class SyncYomiSyncService(
                 syncData
             }
 
-            val success = pushSyncData(finalSyncData, etag)
+            val backup = finalSyncData.backup
+            val upload = when {
+                backup == null -> null
+                known != null && pull.deltas && (pull.notModified || pull.changed != null) ->
+                    snapshot.partialUpload(backup, known, pull.changed.orEmpty())
+                else -> backup
+            }
+            val success = when {
+                backup == null -> true
+                upload == null -> true.also { logcat(LogPriority.DEBUG) { "SyncYomi: nothing to upload" } }
+                else -> pushSyncData(upload, etag)?.let { newETag ->
+                    snapshot.save(backup, newETag)
+                    true
+                } ?: false
+            }
 
             if (success) {
                 reportSyncEvent(SyncEventStatus.SYNC_SUCCESS)
@@ -98,7 +130,8 @@ class SyncYomiSyncService(
         }
     }
 
-    private suspend fun pullSyncData(): Pair<SyncData?, String> {
+    /** Downloads the library; with [snapshot], only what changed since it (and the rest from the snapshot). */
+    private suspend fun pullSyncData(snapshot: TachiyomiWebSyncSnapshot?): Pull {
         val host = syncPreferences.clientHost.get()
         val apiKey = syncPreferences.clientAPIKey.get()
         val downloadUrl = "$host/api/sync/content"
@@ -107,6 +140,7 @@ class SyncYomiSyncService(
         val lastETag = syncPreferences.lastSyncEtag.get()
         if (lastETag != "") {
             headersBuilder.add("If-None-Match", lastETag)
+            if (snapshot != null) headersBuilder.add("X-TW-Since", lastETag)
         }
         val headers = headersBuilder.build()
 
@@ -115,19 +149,22 @@ class SyncYomiSyncService(
             headers = headers,
         )
 
-        val client = OkHttpClient()
+        val client = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build()
         val response = client.newCall(downloadRequest).await()
+        val deltas = response.headers["X-TW-Delta"] == "1"
 
         if (response.code == HttpStatus.SC_NOT_MODIFIED) {
+            response.close()
             // not modified
             assert(lastETag.isNotEmpty())
             logcat(LogPriority.INFO) {
                 "Remote server not modified"
             }
-            return Pair(null, lastETag)
+            return Pull(null, lastETag, notModified = true, deltas = deltas)
         } else if (response.code == HttpStatus.SC_NOT_FOUND) {
+            response.close()
             // maybe got deleted from remote
-            return Pair(null, "")
+            return Pull(null, "")
         }
 
         if (response.isSuccessful) {
@@ -138,17 +175,30 @@ class SyncYomiSyncService(
                 return@use it.readBytes()
             }
 
-            return try {
-                val backup = protoBuf.decodeFromByteArray(Backup.serializer(), byteArray)
-                return Pair(SyncData(backup = backup), newETag)
+            val backup = try {
+                protoBuf.decodeFromByteArray(Backup.serializer(), byteArray)
             } catch (_: SerializationException) {
                 logcat(LogPriority.INFO) {
                     "Bad content responsed from server"
                 }
                 // the body is invalid
                 // return default value so we can overwrite it
-                Pair(null, "")
+                return Pull(null, "")
             }
+            if (!backup.twPartial) return Pull(SyncData(backup = backup), newETag, deltas = deltas)
+
+            // only the changes: the rest is as in the snapshot
+            val base = snapshot?.load()
+            if (snapshot == null || base == null) {
+                snapshot?.clear()
+                return pullSyncData(null)
+            }
+            logcat(LogPriority.DEBUG) {
+                "SyncYomi: ${backup.backupManga.size} changed and ${backup.twRemoved.size} removed entries"
+            }
+            val changed = backup.backupManga.map(TachiyomiWebSyncSnapshot::key).toSet() +
+                backup.twRemoved.map { "${it.source}|${it.url}" }
+            return Pull(SyncData(backup = snapshot.apply(base, backup)), newETag, deltas = deltas, changed = changed)
         } else {
             val responseBody = response.body.string()
             notifier.showSyncError("Failed to download sync data: $responseBody")
@@ -158,15 +208,13 @@ class SyncYomiSyncService(
     }
 
     /**
-     * Return true if update success
+     * Uploads [backup] (gzipped); returns the library's new ETag, or null if it failed.
      */
-    private suspend fun pushSyncData(syncData: SyncData, eTag: String): Boolean {
-        val backup = syncData.backup ?: return true
-
+    private suspend fun pushSyncData(backup: Backup, eTag: String): String? {
         val host = syncPreferences.clientHost.get()
         val apiKey = syncPreferences.clientAPIKey.get()
         val uploadUrl = "$host/api/sync/content"
-        val timeout = 30L
+        val timeout = 60L
 
         val headersBuilder = Headers.Builder().add("X-API-Token", apiKey)
         if (eTag.isNotEmpty()) {
@@ -174,18 +222,21 @@ class SyncYomiSyncService(
         }
         val headers = headersBuilder.build()
 
-        // Set timeout to 30 seconds
         val client = OkHttpClient.Builder()
             .connectTimeout(timeout, TimeUnit.SECONDS)
             .readTimeout(timeout, TimeUnit.SECONDS)
             .writeTimeout(timeout, TimeUnit.SECONDS)
             .build()
 
-        val byteArray = protoBuf.encodeToByteArray(Backup.serializer(), backup)
-        if (byteArray.isEmpty()) {
+        // the server doesn't keep settings: they needn't travel
+        val sent = backup.copy(backupPreferences = emptyList(), backupSourcePreferences = emptyList())
+        val byteArray = protoBuf.encodeToByteArray(Backup.serializer(), sent)
+        if (byteArray.isEmpty() && !backup.twPartial) {
             throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
         }
-        val body = byteArray.toRequestBody("application/octet-stream".toMediaType())
+        // the server takes it gzipped (it looks at the first bytes), a quarter of the size
+        val gzipped = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(byteArray) } }.toByteArray()
+        val body = gzipped.toRequestBody("application/octet-stream".toMediaType())
 
         val uploadRequest = PUT(
             url = uploadUrl,
@@ -198,18 +249,22 @@ class SyncYomiSyncService(
         if (response.isSuccessful) {
             val newETag = response.headers["ETag"]
                 .takeIf { it?.isNotEmpty() == true } ?: throw SyncYomiException("Missing ETag")
+            response.close()
             syncPreferences.lastSyncEtag.set(newETag)
-            logcat(LogPriority.DEBUG) { "SyncYomi sync completed" }
-            return true
+            logcat(LogPriority.DEBUG) {
+                "SyncYomi sync completed (${backup.backupManga.size} entries${if (backup.twPartial) ", partial" else ""})"
+            }
+            return newETag
         } else if (response.code == HttpStatus.SC_PRECONDITION_FAILED) {
+            response.close()
             // other clients updated remote data, will try next time
             logcat(LogPriority.DEBUG) { "SyncYomi sync failed with 412" }
-            return false
+            return null
         } else {
             val responseBody = response.body.string()
             notifier.showSyncError("Failed to upload sync data: $responseBody")
             logcat(LogPriority.ERROR) { "SyncError: $responseBody" }
-            return false
+            return null
         }
     }
 

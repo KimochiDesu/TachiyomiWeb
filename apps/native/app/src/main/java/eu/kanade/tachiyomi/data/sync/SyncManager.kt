@@ -64,6 +64,18 @@ class SyncManager(
         }
     }
 
+    private companion object {
+        /** Settings that are this device's sync bookkeeping: never taken from a sync. */
+        val SYNC_STATE_KEYS = setOf(
+            "sync_etag",
+            "tw_feed_synced",
+            "tw_sync_account",
+            "sync_client_host",
+            "sync_service",
+            "sync_interval",
+        )
+    }
+
     /**
      * Syncs data with a sync service.
      *
@@ -186,12 +198,24 @@ class SyncManager(
         val (filteredFavorites, nonFavorites) = filterFavoritesAndNonFavorites(remoteBackup)
         updateNonFavorites(nonFavorites)
 
+        // Tachiyomi Web: your server doesn't keep settings, so the merged ones are only this device's from the
+        // start of the sync, and applying them would undo every change since: the sync's own position
+        // (sync_etag) among them, which made every sync download the whole library again. Other sync services
+        // keep settings, but never this device's sync bookkeeping.
+        val syncsSettings = syncPreferences.syncService.get() != SyncService.SYNCYOMI.value
+        val remotePreferences = if (syncsSettings) {
+            remoteBackup.backupPreferences.filterNot { it.key in SYNC_STATE_KEYS }
+        } else {
+            emptyList()
+        }
+        val remoteSourcePreferences = if (syncsSettings) remoteBackup.backupSourcePreferences else emptyList()
+
         val newSyncData = backup.copy(
             backupManga = filteredFavorites,
             backupCategories = remoteBackup.backupCategories,
             backupSources = remoteBackup.backupSources,
-            backupPreferences = remoteBackup.backupPreferences,
-            backupSourcePreferences = remoteBackup.backupSourcePreferences,
+            backupPreferences = remotePreferences,
+            backupSourcePreferences = remoteSourcePreferences,
             backupExtensionStores = remoteBackup.backupExtensionStores,
 
             // SY -->
@@ -202,8 +226,9 @@ class SyncManager(
         val hasMangaChanges = filteredFavorites.isNotEmpty()
         val hasCategoryChanges = remoteBackup.backupCategories != backup.backupCategories
         val hasSourceChanges = remoteBackup.backupSources != backup.backupSources
-        val hasPreferenceChanges = remoteBackup.backupPreferences != backup.backupPreferences
-        val hasSourcePreferenceChanges = remoteBackup.backupSourcePreferences != backup.backupSourcePreferences
+        val hasPreferenceChanges = remotePreferences.isNotEmpty() && remotePreferences != backup.backupPreferences
+        val hasSourcePreferenceChanges = remoteSourcePreferences.isNotEmpty() &&
+            remoteSourcePreferences != backup.backupSourcePreferences
         val hasExtensionRepoChanges = remoteBackup.backupExtensionStores != backup.backupExtensionStores
         val hasSavedSearchChanges = remoteBackup.backupSavedSearches != backup.backupSavedSearches
 

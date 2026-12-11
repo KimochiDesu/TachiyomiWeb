@@ -14,3 +14,10 @@ data class BackupFeed(
 ) {
     val key: String get() = "$source\u0001${savedSearch.orEmpty()}"
 }
+
+/** Tachiyomi Web: an entry by its source and url (a partial sync's list of entries removed from the library). */
+@Serializable
+data class BackupMangaKey(
+    @ProtoNumber(1) val source: Long,
+    @ProtoNumber(2) val url: String = "",
+)

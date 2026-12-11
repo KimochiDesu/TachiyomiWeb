@@ -183,6 +183,26 @@ export async function serverExtensions() {
   }));
 }
 
+/** A source's filter list as the runner describes it (src/sources/runner.ts RFilter[]), or null if it can't say. */
+const filterCache = new Map(); // sourceId -> { at, list }
+export async function sourceFilters(sourceId) {
+  if (!/^-?\d+$/.test(String(sourceId))) return null;
+  const hit = filterCache.get(sourceId);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.list;
+  try {
+    if (!(await whenReady(5_000))) return null;
+    const res = await fetch(`http://127.0.0.1:${PORT}/sources/${sourceId}/filters`, {
+      headers: { 'x-runner-token': TOKEN },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const list = res.ok ? await res.json() : null;
+    filterCache.set(sourceId, { at: Date.now(), list: Array.isArray(list) ? list : null });
+    return Array.isArray(list) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function handleRunner(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname.replace(/^\/ext/, '') || '/';

@@ -53,6 +53,7 @@ object TachiyomiWebSignIn {
         prefs.accountName.set(account.name)
         // a new account (or server): start over
         prefs.lastSyncEtag.set("")
+        TachiyomiWebSyncSnapshot.forget(context)
         prefs.feedSynced.delete()
         prefs.lastSyncTimestamp.set(0L)
         prefs.pendingSyncTimestamp.set(0L)
