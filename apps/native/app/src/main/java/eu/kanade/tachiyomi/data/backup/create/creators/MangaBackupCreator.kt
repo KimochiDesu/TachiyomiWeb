@@ -73,15 +73,30 @@ class MangaBackupCreator(
             .getExcludedScanlatorsByMangaId(manga.id)
             .awaitAsList()
 
-        if (options.chapters) {
-            // Backup all the chapters
+        // Tachiyomi Web: the chapters are read once, for themselves and for the history below (which looked up
+        // each read chapter on its own: thousands of lookups each time a library is synced)
+        val chapterRows = if (options.chapters || options.history) {
             database.chaptersQueries
                 .getChaptersByMangaId(
                     mangaId = manga.id,
                     applyScanlatorFilter = 0, // false
-                    mapper = backupChapterMapper,
-                )
+                ) { id, mangaId, url, name, scanlator, read, bookmark, lastPageRead, chapterNumber, sourceOrder,
+                    dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo,
+                    ->
+                    id to backupChapterMapper(
+                        id, mangaId, url, name, scanlator, read, bookmark, lastPageRead, chapterNumber,
+                        sourceOrder, dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo,
+                    )
+                }
                 .awaitAsList()
+        } else {
+            emptyList()
+        }
+
+        if (options.chapters) {
+            // Backup all the chapters
+            chapterRows
+                .map { it.second }
                 .takeUnless(List<BackupChapter>::isEmpty)
                 ?.let { mangaObject.chapters = it }
         }
@@ -106,11 +121,11 @@ class MangaBackupCreator(
         if (options.history) {
             val historyByMangaId = getHistory.await(manga.id)
             if (historyByMangaId.isNotEmpty()) {
+                val chapterUrls = chapterRows.associate { (id, chapter) -> id to chapter.url }
                 val history = historyByMangaId.map { history ->
-                    val chapter = database.chaptersQueries
-                        .getChapterById(history.chapterId)
-                        .awaitAsOne()
-                    BackupHistory(chapter.url, history.readAt?.time ?: 0L, history.readDuration)
+                    val url = chapterUrls[history.chapterId]
+                        ?: database.chaptersQueries.getChapterById(history.chapterId).awaitAsOne().url
+                    BackupHistory(url, history.readAt?.time ?: 0L, history.readDuration)
                 }
                 if (history.isNotEmpty()) {
                     mangaObject.history = history

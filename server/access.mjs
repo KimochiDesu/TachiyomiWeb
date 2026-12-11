@@ -180,8 +180,10 @@ export async function checkAccess(req, res) {
     if (user.exp - Date.now() < (SESSION_DAYS - RENEW_AFTER_DAYS) * DAY || c[USER_COOKIE] !== user.id) {
       res.setHeader('Set-Cookie', sessionCookies(req, newSession(data.secret, user), user.id));
     }
-  } else if (req.headers['x-api-token'] && (url.pathname === '/__account' || url.pathname.startsWith('/__account/'))) {
-    // the Android app's token (server/syncyomi.mjs) works for the account settings, nothing else
+  } else if (req.headers['x-api-token'] && (url.pathname === '/__account' || url.pathname.startsWith('/__account/') ||
+    (req.method === 'GET' && /^\/ext\/sources\/-?\d+\/cover$/.test(url.pathname)))) {
+    // the Android app's token (server/syncyomi.mjs) works for the account settings and covers (for those its
+    // phone can't load: a source it doesn't have, a site that turns phones away), nothing else
     user = userForAppToken(String(req.headers['x-api-token']));
   } else {
     const header = req.headers.authorization ?? '';

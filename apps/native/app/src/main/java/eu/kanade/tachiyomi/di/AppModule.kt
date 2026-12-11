@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.di
 
 import android.app.Application
-import androidx.core.content.ContextCompat
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import app.cash.sqldelight.async.coroutines.synchronous
@@ -186,7 +185,10 @@ class AppModule(val app: Application) : InjektModule {
 
 fun initExpensiveComponents(app: Application) {
     // Asynchronously init expensive components for a faster cold start
-    ContextCompat.getMainExecutor(app).execute {
+    // Tachiyomi Web: on a thread of their own. On the main thread (as in SY) loading the installed extensions
+    // (SourceManager) held up the first screen by about a second, more with more extensions. They're made once,
+    // under a lock: a screen that needs one meanwhile waits for it.
+    Thread({
         Injekt.get<NetworkHelper>()
 
         Injekt.get<SourceManager>()
@@ -198,5 +200,5 @@ fun initExpensiveComponents(app: Application) {
         // SY -->
         Injekt.get<GetCustomMangaInfo>()
         // SY <--
-    }
+    }, "init-components").start()
 }

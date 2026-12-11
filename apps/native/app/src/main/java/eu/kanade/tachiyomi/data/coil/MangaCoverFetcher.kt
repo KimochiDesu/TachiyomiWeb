@@ -14,6 +14,7 @@ import coil3.request.Options
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.coil.MangaCoverFetcher.Companion.USE_CUSTOM_COVER_KEY
+import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebCovers
 import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.source.online.HttpSource
 import logcat.LogPriority
@@ -34,6 +35,7 @@ import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * A [Fetcher] that fetches cover image for [Manga] object.
@@ -55,6 +57,8 @@ class MangaCoverFetcher(
     private val sourceLazy: Lazy<HttpSource?>,
     private val callFactoryLazy: Lazy<Call.Factory>,
     private val imageLoader: ImageLoader,
+    // Tachiyomi Web
+    private val sourceId: Long,
 ) : Fetcher {
 
     private val diskCacheKey: String
@@ -111,6 +115,8 @@ class MangaCoverFetcher(
         } else {
             null
         }
+        // Tachiyomi Web: a web page kept as a cover (a site's error or bot check) is thrown away and loaded again
+        if (libraryCoverCacheFile?.exists() == true && isWebPage(libraryCoverCacheFile)) libraryCoverCacheFile.delete()
         if (libraryCoverCacheFile?.exists() == true && options.diskCachePolicy.readEnabled) {
             return fileLoader(libraryCoverCacheFile)
         }
@@ -169,19 +175,82 @@ class MangaCoverFetcher(
         }
     }
 
+    /**
+     * Tachiyomi Web: from the source's site; when that fails (or sends a web page instead of a picture), through
+     * your server, which has the source and keeps the covers it has loaded. For a source not installed here,
+     * through your server first: without the source the site often turns the phone away.
+     */
     private suspend fun executeNetworkRequest(): Response {
-        val client = sourceLazy.value?.client ?: callFactoryLazy.value
-        val response = client.newCall(newRequest()).await()
-        if (!response.isSuccessful && response.code != HTTP_NOT_MODIFIED) {
-            response.close()
-            throw IOException(response.message)
+        val online = options.networkCachePolicy.readEnabled
+        val source = sourceLazy.value
+        if (source == null && online) viaServer()?.let { return it }
+
+        var failure: Exception? = null
+        val direct = directUrl(source)
+        if (direct != null) {
+            try {
+                val client = source?.client ?: callFactoryLazy.value
+                val response = client.newCall(newRequest(direct)).await()
+                if ((response.isSuccessful || response.code == HTTP_NOT_MODIFIED) && !response.isWebPage()) {
+                    return response
+                }
+                response.close()
+                failure = IOException(response.message.ifBlank { "HTTP ${response.code}" })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e
+            }
         }
-        return response
+
+        if (source != null && online) viaServer()?.let { return it }
+        throw failure ?: IOException("Cover not found")
     }
 
-    private fun newRequest(): Request {
+    /** The cover's own address: a link without its site gets the source's. */
+    private fun directUrl(source: HttpSource?): String? {
+        val cover = url ?: return null
+        return when {
+            cover.startsWith("//") -> "https:$cover"
+            cover.startsWith("/") -> source?.baseUrl?.trimEnd('/')?.plus(cover)
+            else -> cover
+        }
+    }
+
+    private suspend fun viaServer(): Response? {
+        val request = TachiyomiWebCovers.request(sourceId, url ?: return null) ?: return null
+        return try {
+            val response = callFactoryLazy.value.newCall(request).await()
+            if (response.isSuccessful && !response.isWebPage()) {
+                response
+            } else {
+                response.close()
+                null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN) { "Cover through the server failed: ${e.message}" }
+            null
+        }
+    }
+
+    private fun Response.isWebPage(): Boolean =
+        header("Content-Type").orEmpty().let { it.contains("text/html", true) || it.contains("json", true) }
+
+    private fun isWebPage(file: File): Boolean = try {
+        file.inputStream().use { input ->
+            val head = ByteArray(64)
+            val n = input.read(head)
+            n > 0 && String(head, 0, n, Charsets.ISO_8859_1).trimStart().startsWith("<")
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun newRequest(address: String): Request {
         val request = Request.Builder().apply {
-            url(url!!)
+            url(address)
 
             val sourceHeaders = sourceLazy.value?.headers
             if (sourceHeaders != null) {
@@ -285,7 +354,10 @@ class MangaCoverFetcher(
         return when {
             cover.isNullOrEmpty() -> null
             cover.startsWith("http", true) || cover.startsWith("Custom-", true) -> Type.URL
-            cover.startsWith("/") || cover.startsWith("file://") -> Type.File
+            // Tachiyomi Web: "/covers/a.jpg" and "//cdn.site/a.jpg" from a source are links without their site
+            cover.startsWith("file://") -> Type.File
+            cover.startsWith("//") -> Type.URL
+            cover.startsWith("/") -> if (File(cover).exists()) Type.File else Type.URL
             cover.startsWith("content") -> Type.URI
             else -> null
         }
@@ -315,6 +387,7 @@ class MangaCoverFetcher(
                 sourceLazy = lazy { sourceManager.get(data.source) as? HttpSource },
                 callFactoryLazy = callFactoryLazy,
                 imageLoader = imageLoader,
+                sourceId = data.source,
             )
         }
     }
@@ -337,6 +410,7 @@ class MangaCoverFetcher(
                 sourceLazy = lazy { sourceManager.get(data.sourceId) as? HttpSource },
                 callFactoryLazy = callFactoryLazy,
                 imageLoader = imageLoader,
+                sourceId = data.sourceId,
             )
         }
     }

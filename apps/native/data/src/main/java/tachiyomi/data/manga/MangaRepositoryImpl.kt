@@ -3,7 +3,9 @@ package tachiyomi.data.manga
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
+import app.cash.sqldelight.coroutines.asFlow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -73,9 +75,13 @@ class MangaRepositoryImpl(
     }
 
     override fun getLibraryMangaAsFlow(): Flow<List<LibraryManga>> {
+        // Tachiyomi Web: the library query only says when to read the library again (SY ran it in full, then
+        // read the library with its own query: every change counted the whole library's chapters twice). A
+        // run of changes (a sync writing hundreds of entries) reads it once more at the end, not once each.
         return database.libraryViewQueries
             .library(MangaMapper::mapLibraryManga)
-            .subscribeToList()
+            .asFlow()
+            .conflate()
             // SY -->
             .map { getLibraryManga() }
         // SY <--

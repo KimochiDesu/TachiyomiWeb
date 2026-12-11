@@ -61,8 +61,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -112,6 +114,7 @@ import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import uy.kohesive.injekt.injectLazy
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 
@@ -122,15 +125,11 @@ class LibraryScreenModel(
     private val getNextChapters: GetNextChapters = Injekt.get(),
     private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
     private val getBookmarkedChaptersByMangaId: GetBookmarkedChaptersByMangaId = Injekt.get(),
-    private val setReadStatus: SetReadStatus = Injekt.get(),
     private val updateManga: UpdateManga = Injekt.get(),
     private val setMangaCategories: SetMangaCategories = Injekt.get(),
     private val preferences: BasePreferences = Injekt.get(),
     private val libraryPreferences: LibraryPreferences = Injekt.get(),
     private val coverCache: CoverCache = Injekt.get(),
-    private val sourceManager: SourceManager = Injekt.get(),
-    private val downloadManager: DownloadManager = Injekt.get(),
-    private val downloadCache: DownloadCache = Injekt.get(),
     private val trackerManager: TrackerManager = Injekt.get(),
     // SY -->
     private val exhPreferences: ExhPreferences = Injekt.get(),
@@ -147,6 +146,12 @@ class LibraryScreenModel(
     syncPreferences: SyncPreferences = Injekt.get(),
     // SY <--
 ) : StateScreenModel<LibraryScreenModel.State>(State()) {
+    // Tachiyomi Web: these wait for the installed extensions to load: taken when first used, not when the library
+    // screen is made (which froze the app's first screen until the extensions had loaded)
+    private val sourceManager: SourceManager by injectLazy()
+    private val downloadManager: DownloadManager by injectLazy()
+    private val downloadCache: DownloadCache by injectLazy()
+    private val setReadStatus: SetReadStatus by injectLazy() // it deletes downloads
 
     // SY -->
     val favoritesSync = FavoritesSyncHelper(preferences.context)
@@ -631,15 +636,28 @@ class LibraryScreenModel(
         }
     }
 
+    /**
+     * Tachiyomi Web: false at first, then true once the installed extensions have loaded, and with each change to the
+     * downloads. Download counts and source languages wait for the extensions; the library is shown before that and
+     * they follow (unless a downloaded filter is on: then it waits, not to show the wrong entries first).
+     */
+    private fun extensionsLoaded(): Flow<Boolean> = flow {
+        val filtered = preferences.downloadedOnly.get() || libraryPreferences.filterDownloaded.get() != TriState.DISABLED
+        if (!filtered) emit(false)
+        emitAll(downloadCache.changes.map { true })
+    }
+
     private fun getFavoritesFlow(): Flow<List<LibraryItem>> {
         return combine(
             getLibraryManga.subscribe(),
             getLibraryItemPreferencesFlow(),
-            downloadCache.changes,
-        ) { libraryManga, preferences, _ ->
+            extensionsLoaded(),
+        ) { libraryManga, preferences, extensionsLoaded ->
             libraryManga.map { manga ->
                 // SY -->
-                val downloadCount = if (manga.manga.source == MERGED_SOURCE_ID) {
+                val downloadCount = if (!extensionsLoaded) {
+                    0
+                } else if (manga.manga.source == MERGED_SOURCE_ID) {
                     getMergedMangaById.await(manga.manga.id).sumOf { downloadManager.getDownloadCount(it) }
                 } else {
                     downloadManager.getDownloadCount(manga.manga)
@@ -670,7 +688,7 @@ class LibraryScreenModel(
                         } else {
                             false
                         },
-                        sourceLanguage = if (preferences.languageBadge) {
+                        sourceLanguage = if (preferences.languageBadge && extensionsLoaded) {
                             sourceManager.getOrStub(manga.manga.source).lang
                         } else {
                             ""
