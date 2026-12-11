@@ -62,6 +62,7 @@ fun MoreScreen(
     syncAccount: String,
     syncHost: String,
     syncMe: TachiyomiWebAccountApi.Me?,
+    syncNewExtensions: Int,
     onClickAccount: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -86,6 +87,19 @@ fun MoreScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            // extensions on the server that this app doesn't have yet
+                            if (syncNewExtensions > 0) {
+                                Text(
+                                    text = if (syncNewExtensions == 1) {
+                                        "1 extension from your server to install"
+                                    } else {
+                                        "$syncNewExtensions extensions from your server to install"
+                                    },
+                                    modifier = Modifier.padding(horizontal = PrefsHorizontalPadding),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         },
                         icon = {
                             TachiyomiWebAvatar(

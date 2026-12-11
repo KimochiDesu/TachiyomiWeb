@@ -5,6 +5,7 @@ import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
@@ -29,6 +30,7 @@ import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebAccountApi
+import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebExtensions
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
 import eu.kanade.tachiyomi.ui.history.HistoryTab
@@ -80,6 +82,17 @@ data object MoreTab : Tab {
                 runCatching { TachiyomiWebAccountApi.load().me }.getOrNull()
             }
         }
+        // extensions on the server that this app doesn't have yet
+        val extensionChanges by TachiyomiWebExtensions.changes.collectAsState()
+        val installedExtensions by TachiyomiWebExtensions.installedPackages.collectAsState(emptySet())
+        var newExtensions by remember { mutableIntStateOf(0) }
+        LaunchedEffect(screenModel.syncAccount, extensionChanges, installedExtensions) {
+            newExtensions = if (screenModel.syncAccount.isEmpty()) {
+                0
+            } else {
+                runCatching { TachiyomiWebExtensions.status().missing.size }.getOrDefault(0)
+            }
+        }
         MoreScreen(
             downloadQueueStateProvider = { downloadQueueState },
             downloadedOnly = screenModel.downloadedOnly,
@@ -104,6 +117,7 @@ data object MoreTab : Tab {
             syncAccount = screenModel.syncAccount,
             syncHost = screenModel.syncHost,
             syncMe = syncMe,
+            syncNewExtensions = newExtensions,
             onClickAccount = { navigator.push(TachiyomiWebAccountScreen()) },
         )
     }

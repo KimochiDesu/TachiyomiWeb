@@ -1,11 +1,12 @@
 package eu.kanade.presentation.more
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,12 +38,14 @@ import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,8 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -66,6 +67,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cafe.adriel.voyager.navigator.LocalNavigator
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
+import coil3.request.ImageRequest
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.presentation.components.AppBar
@@ -76,6 +82,7 @@ import eu.kanade.presentation.util.relativeTimeSpanString
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebAccountApi
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebAccountApi.AccountException
+import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebExtensions
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebSignIn
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
@@ -93,23 +100,38 @@ import java.util.Date
 
 // Tachiyomi Web: your account on your Tachiyomi Web server, like Settings → Account on the website.
 
-/** Pictures already loaded, by "id:version", so lists don't fetch them again. */
-private val avatarCache = mutableMapOf<String, ImageBitmap?>()
+/** Pictures already fetched, by "id:version", so lists don't fetch them again. */
+private val avatarCache = mutableMapOf<String, ByteArray?>()
 
-/** An account's picture in a circle, or its first letter when it has none. */
+/**
+ * Its own image loader with an animated decoder: SY's app-wide one shows covers, which are never animated, and
+ * would draw an animated GIF or WebP picture as a still image.
+ */
+private var avatarLoader: ImageLoader? = null
+
+private fun avatarLoader(context: Context): ImageLoader =
+    avatarLoader ?: ImageLoader.Builder(context.applicationContext)
+        .components {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                add(AnimatedImageDecoder.Factory())
+            } else {
+                add(GifDecoder.Factory())
+            }
+        }
+        .build()
+        .also { avatarLoader = it }
+
+/** An account's picture in a circle (animated ones play), or its first letter when it has none. */
 @Composable
 fun TachiyomiWebAvatar(id: String, version: Long, name: String, size: Dp, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val key = "$id:$version"
-    var image by remember(key) { mutableStateOf(avatarCache[key]) }
+    var bytes by remember(key) { mutableStateOf(avatarCache[key]) }
     LaunchedEffect(key) {
         if (version > 0 && id.isNotEmpty() && !avatarCache.containsKey(key)) {
-            val loaded = TachiyomiWebAccountApi.avatar(id)?.let { bytes ->
-                withContext(Dispatchers.Default) {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                }
-            }
+            val loaded = TachiyomiWebAccountApi.avatar(id)
             avatarCache[key] = loaded
-            image = loaded
+            bytes = loaded
         }
     }
     Box(
@@ -119,9 +141,17 @@ fun TachiyomiWebAvatar(id: String, version: Long, name: String, size: Dp, modifi
             .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        val bitmap = image.takeIf { version > 0 }
-        if (bitmap != null) {
-            Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
+        val image = bytes.takeIf { version > 0 }
+        if (image != null) {
+            AsyncImage(
+                model = remember(key, image) {
+                    ImageRequest.Builder(context).data(image).memoryCacheKey("tw-avatar-$key").build()
+                },
+                imageLoader = avatarLoader(context),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(size),
+            )
         } else {
             Text(
                 text = name.firstOrNull()?.uppercase() ?: "?",
@@ -197,6 +227,8 @@ fun TachiyomiWebAccountForm(inSetup: Boolean, modifier: Modifier = Modifier) {
                     "Your account is at the top of the More tab.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            Spacer(Modifier.height(8.dp))
+            TachiyomiWebServerExtensions()
             return@Column
         }
 
@@ -318,7 +350,7 @@ private fun AccountSettings(prefs: SyncPreferences, modifier: Modifier) {
         prefs.lastSyncEtag.set("")
     }
 
-    /** Runs [block]; a stale token signs this phone out, other errors are shown as a toast. */
+    /** Runs [block]; a stale token signs this device out, other errors are shown as a toast. */
     fun run(block: suspend () -> Unit) {
         scope.launch {
             try {
@@ -414,6 +446,9 @@ private fun AccountSettings(prefs: SyncPreferences, modifier: Modifier) {
             )
         }
 
+        item { PreferenceGroupHeader("Extensions") }
+        item { TachiyomiWebServerExtensions(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+
         if (me != null) {
             item { PreferenceGroupHeader("Profile") }
             item {
@@ -463,17 +498,17 @@ private fun AccountSettings(prefs: SyncPreferences, modifier: Modifier) {
         item {
             TextPreferenceWidget(
                 title = "Sign out",
-                subtitle = "Stop syncing this phone. Its library stays on it.",
+                subtitle = "Stop syncing this device. Its library stays on it.",
                 icon = Icons.AutoMirrored.Outlined.Logout,
                 onPreferenceClick = { dialog = AccountDialog.SignOut },
             )
         }
 
         info?.apps?.takeIf { it.isNotEmpty() }?.let { apps ->
-            item { PreferenceGroupHeader("Phones") }
+            item { PreferenceGroupHeader("Devices") }
             items(apps) { app ->
                 TextPreferenceWidget(
-                    title = app.device.ifBlank { "Android phone" },
+                    title = app.device.ifBlank { "Android device" },
                     subtitle = "Signed in ${DateFormat.getDateInstance().format(Date(app.created))}",
                     icon = Icons.Outlined.Smartphone,
                 )
@@ -539,7 +574,7 @@ private fun AccountSettings(prefs: SyncPreferences, modifier: Modifier) {
         AccountDialog.SignOut -> AlertDialog(
             onDismissRequest = close,
             title = { Text("Sign out?") },
-            text = { Text("This phone stops syncing. Its library stays on it, and on the server.") },
+            text = { Text("This device stops syncing. Its library stays on it, and on the server.") },
             dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
             confirmButton = {
                 TextButton(
@@ -773,4 +808,99 @@ private fun avatarUpload(context: android.content.Context, uri: Uri): Pair<ByteA
     val out = ByteArrayOutputStream()
     scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
     return out.toByteArray() to "image/jpeg"
+}
+
+/**
+ * Tachiyomi Web: the extensions installed on your server, with a button that installs the ones this app doesn't
+ * have (adding their repositories, installing inside the app). Shown in the welcome setup and the Account page.
+ */
+@Composable
+fun TachiyomiWebServerExtensions(modifier: Modifier = Modifier) {
+    val changes by TachiyomiWebExtensions.changes.collectAsState()
+    val progress by TachiyomiWebExtensions.progress.collectAsState()
+    val installed by TachiyomiWebExtensions.installedPackages.collectAsState(emptySet())
+    var status by remember { mutableStateOf<TachiyomiWebExtensions.Status?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(changes, installed) {
+        try {
+            status = TachiyomiWebExtensions.status()
+            error = null
+        } catch (e: Exception) {
+            error = e.message ?: "Couldn't reach the server"
+        }
+    }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val s = status
+        when {
+            progress.running -> {
+                Text(
+                    if (progress.total > 0) {
+                        "Installing ${progress.current} (${progress.done + 1} of ${progress.total})…"
+                    } else {
+                        progress.current
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (progress.total > 0) {
+                    LinearProgressIndicator(
+                        progress = { (progress.done.toFloat() / progress.total).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                return@Column
+            }
+            error != null && s == null -> Text(
+                "Couldn't check your server's extensions: $error",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+            s == null -> Text("Checking your server's extensions…", style = MaterialTheme.typography.bodyMedium)
+            s.server.isEmpty() -> Text(
+                "Your server has no extensions installed.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            s.missing.isEmpty() -> Text(
+                "All ${s.server.size} of your server's extensions are in this app.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            else -> {
+                Text(
+                    "Your server has ${s.server.size} extensions. ${s.missing.size} of them " +
+                        (if (s.missing.size == 1) "isn't" else "aren't") + " in this app: " +
+                        s.missing.joinToString(", ") { it.name } + ".",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Button(onClick = { TachiyomiWebExtensions.installMissing() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (s.missing.size == 1) "Install it" else "Install all ${s.missing.size}")
+                }
+                Text(
+                    "They're installed inside the app, without asking for each one.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        // how the last install went
+        if (!progress.running && progress.total > 0) {
+            Text(
+                buildString {
+                    append("Installed ${progress.installed} of ${progress.total}.")
+                    if (progress.failed.isNotEmpty()) {
+                        append(" Couldn't install: ${progress.failed.joinToString(", ")}.")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (progress.failed.isEmpty()) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+            )
+        }
+        progress.error?.takeIf { !progress.running }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+    }
 }

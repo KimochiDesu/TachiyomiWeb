@@ -12,7 +12,7 @@
 //   FLARESOLVERR_URL optional FlareSolverr endpoint for sites behind Cloudflare's browser check
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { isLoopback } from './access.mjs';
 
@@ -144,9 +144,45 @@ function sendJson(res, status, obj) {
 }
 
 
-const ALLOWED =/^\/(health|extensions(\/(install|uninstall))?|sources(\/-?\d+\/(popular|latest|search|filters|manga|pages|image|cover|preferences))?)$/;
+const ALLOWED =/^\/(health|extensions(\/(install|uninstall|origins))?|sources(\/-?\d+\/(popular|latest|search|filters|manga|pages|image|cover|preferences))?)$/;
 
 /** Handles /ext/status and relays /ext/<runner path> to the runner. */
+// ---------- where each extension came from ----------
+// The repository each installed extension was installed from (pkg -> index URL), so the Android app can
+// install the same extensions (server/syncyomi.mjs). The website sends it with each install, and fills it
+// in for extensions installed before this was kept (POST /ext/extensions/origins).
+const ORIGINS = () => join(DATA, 'origins.json');
+function readOrigins() {
+  try {
+    return JSON.parse(readFileSync(ORIGINS(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+function writeOrigins(origins) {
+  mkdirSync(DATA, { recursive: true });
+  writeFileSync(`${ORIGINS()}.tmp`, JSON.stringify(origins, null, 1));
+  renameSync(`${ORIGINS()}.tmp`, ORIGINS());
+}
+const isRepoUrl = (u) => typeof u === 'string' && u.length < 500 && /^https?:\/\/\S+$/.test(u);
+
+/** The extensions installed on this server with the repository each came from (unknown: repoUrl null). */
+export async function serverExtensions() {
+  if (!(await whenReady(15_000))) throw new Error(state.error || 'The extension runner is not running');
+  const res = await fetch(`http://127.0.0.1:${PORT}/extensions`, { headers: { 'x-runner-token': TOKEN } });
+  if (!res.ok) throw new Error(`Extension runner error: HTTP ${res.status}`);
+  const origins = readOrigins();
+  return (await res.json()).map((e) => ({
+    pkg: e.pkg,
+    name: e.name,
+    versionName: e.versionName,
+    versionCode: e.versionCode,
+    lang: e.lang,
+    nsfw: !!e.nsfw,
+    repoUrl: origins[e.pkg] ?? null,
+  }));
+}
+
 export async function handleRunner(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname.replace(/^\/ext/, '') || '/';
@@ -162,9 +198,31 @@ export async function handleRunner(req, res) {
     if (path.startsWith('/extensions/') && !admin) {
       return sendJson(res, 403, { error: 'Only an admin can install or remove extensions.' });
     }
+    if (path === '/extensions/origins' && req.method === 'POST') {
+      // { pkg: repoUrl } for extensions whose repository isn't known yet; known ones stay as they are
+      const given = JSON.parse((await readBody(req)).toString() || '{}');
+      const origins = readOrigins();
+      let added = 0;
+      for (const [pkg, url] of Object.entries(given ?? {})) {
+        if (typeof pkg === 'string' && pkg.length < 200 && isRepoUrl(url) && !origins[pkg]) {
+          origins[pkg] = url;
+          added++;
+        }
+      }
+      if (added) writeOrigins(origins);
+      return sendJson(res, 200, { added });
+    }
     if (!(await whenReady())) return sendJson(res, 503, { error: state.error || 'The extension runner is not running' });
 
     const body = req.method === 'POST' ? await readBody(req) : undefined;
+    // remember the repository an extension is installed from, and forget it when it's removed
+    let origin;
+    if (path === '/extensions/install' || path === '/extensions/uninstall') {
+      try {
+        const b = JSON.parse(body?.toString() || '{}');
+        origin = { pkg: b.pkg, repoUrl: b.repoUrl };
+      } catch {}
+    }
     const upstream = await fetch(`http://127.0.0.1:${PORT}${path}${url.search}`, {
       method: req.method,
       headers: { 'x-runner-token': TOKEN, ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -175,6 +233,12 @@ export async function handleRunner(req, res) {
     for (const h of ['content-type', 'content-length']) {
       const v = upstream.headers.get(h);
       if (v) headers[h] = v;
+    }
+    if (upstream.ok && typeof origin?.pkg === 'string') {
+      const origins = readOrigins();
+      if (path === '/extensions/install' && isRepoUrl(origin.repoUrl)) origins[origin.pkg] = origin.repoUrl;
+      if (path === '/extensions/uninstall') delete origins[origin.pkg];
+      writeOrigins(origins);
     }
     res.writeHead(upstream.status, headers);
     if (!upstream.body) return res.end();

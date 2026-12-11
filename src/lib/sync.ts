@@ -449,7 +449,7 @@ export async function startSync(): Promise<void> {
   scheduleSync(0);
   if (started) return;
   started = true;
-  setInterval(() => document.visibilityState === 'visible' && scheduleSync(0), 60_000);
+  setInterval(() => document.visibilityState === 'visible' && scheduleSync(0), 15_000);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && scheduleSync(0));
   window.addEventListener('online', () => scheduleSync(0));
 }

@@ -196,24 +196,24 @@ export default function AccountSettings() {
       <Row icon="password" title="Change password" sub="Signs your other devices out" onClick={() => show('password')} />
       <Row icon="logout" title="Sign out" sub="Your library stays synced on the server" onClick={() => show('signOut')} />
 
-      <div className="list-header">Android app</div>
+      <div className="list-header">Devices</div>
       {apps === null && <Spinner small />}
       {apps?.length === 0 && (
-        <Row icon="smartphone" title="No phones signed in" sub="In the app: sign in during its welcome setup, or at the top of its More tab" />
+        <Row icon="smartphone" title="No devices signed in" sub="In the app: sign in during its welcome setup, or at the top of its More tab" />
       )}
       {apps?.map((a, i) => (
-        <Row key={i} icon="smartphone" title={a.device || 'Android phone'} sub={`Signed in ${new Date(a.created).toLocaleDateString()}`} />
+        <Row key={i} icon="smartphone" title={a.device || 'Android device'} sub={`Signed in ${new Date(a.created).toLocaleDateString()}`} />
       ))}
       {!!apps?.length && (
         <Row
           icon="phonelink_erase"
-          title="Sign out all phones"
+          title="Sign out all devices"
           sub="They stop syncing until you sign in again. Changing your password does this too."
           onClick={() =>
             accountApi.signOutApps().then(
               (r) => {
                 setApps(r.apps);
-                toast('Phones signed out');
+                toast('Devices signed out');
               },
               (e) => toast(errorMessage(e)),
             )

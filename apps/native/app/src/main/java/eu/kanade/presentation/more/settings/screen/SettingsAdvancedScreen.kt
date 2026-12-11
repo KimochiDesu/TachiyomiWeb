@@ -486,15 +486,9 @@ object SettingsAdvancedScreen : SearchableSettings {
             preferenceItems = listOf(
                 Preference.PreferenceItem.ListPreference(
                     preference = extensionInstallerPref,
+                    // Tachiyomi Web: the private installer is offered in every build (installing your server's
+                    // extensions uses it)
                     entries = extensionInstallerPref.entries
-                        .filter {
-                            // TODO: allow private option in stable versions once URL handling is more fleshed out
-                            if (isPreviewBuildType || isDebugBuildType) {
-                                true
-                            } else {
-                                it != BasePreferences.ExtensionInstaller.PRIVATE
-                            }
-                        }
                         .associateWith { stringResource(it.titleRes) },
                     title = stringResource(MR.strings.ext_installer_pref),
                     onValueChanged = {

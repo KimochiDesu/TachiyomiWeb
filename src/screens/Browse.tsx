@@ -11,6 +11,7 @@ import { accountStore } from '../lib/account';
 import {
   getRunnerPreferences,
   installRunnerExtension,
+  reportRunnerExtensionOrigins,
   runnerStore,
   setRunnerPreference,
   uninstallRunnerExtension,
@@ -297,9 +298,22 @@ function ExtensionsTab({ query }: { query: string }) {
   const runnerInstalled = runner.extensions.filter((e) => !q || e.name.toLowerCase().includes(q) || e.pkg.includes(q));
   const runnerPkgs = new Set(runner.extensions.map((e) => e.pkg));
 
+  // Tell the server which repo its extensions came from (for ones installed before it kept track), so the
+  // Android app can install them too. The server keeps what it already knows.
+  const originKey = canManage ? `${runner.extensions.map((e) => e.pkg).join(',')}|${Object.keys(repos.repos).join(',')}` : '';
+  useEffect(() => {
+    if (!originKey || !runner.extensions.length) return;
+    const origins: Record<string, string> = {};
+    for (const [url, index] of Object.entries(repos.repos)) {
+      for (const x of index.extensions) if (runnerPkgs.has(x.pkg) && !origins[x.pkg]) origins[x.pkg] = url;
+    }
+    if (Object.keys(origins).length) reportRunnerExtensionOrigins(origins).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [originKey]);
+
   const installFromRepo = async (e: RepoExtension) => {
     try {
-      const ext = await installRunnerExtension(e.pkg, e.jarUrl!, repos.repos[e.repoUrl]?.fingerprint);
+      const ext = await installRunnerExtension(e.pkg, e.jarUrl!, repos.repos[e.repoUrl]?.fingerprint, e.repoUrl);
       toast(`${ext.name} installed`);
     } catch (err) {
       toast(`Couldn't install ${e.name}: ${errorMessage(err)}`, undefined, 7000);

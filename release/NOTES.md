@@ -1,21 +1,25 @@
-## Your account in the app
+## Your server's extensions in the app
 
-- **Sign in during the welcome setup**: the first time you open the app, enter your server's address, name and password, and your library syncs from the start. You can skip it and sign in later.
-- **Your account at the top of the More tab**, with your profile picture and display name. It opens an **Account** page like the website's: change your picture, display name, sign-in name or password, see the phones signed in, sync now, sign out. Changing your password or sign-in name in the app keeps that phone signed in.
-- **Admins manage accounts from the app**: add accounts, set a new password, rename, make or remove admins, remove accounts.
-- **Sync has its own section in Settings** instead of being inside Data and storage.
-- The crash screen and the About page link to the [Tachiyomi Web Discord](https://discord.gg/XqJZJusz5v).
+- **Install your server's extensions in one go**: the Account page (and the welcome setup, right after you sign in) shows which of the extensions installed on your server aren't in the app, with an **Install all** button. It adds the repositories they came from and installs them inside the app, with no prompt for each one.
+- **The More tab tells you when there are new ones**: your account row says how many of your server's extensions the app doesn't have yet. Nothing installs on its own.
+- The in-app installer used for this is now also listed in Settings → Advanced → Extension installer, so you can switch back to the system installer there.
+
+## Sync
+
+- **History syncs as soon as you leave the reader**, not only when you finish a chapter or reopen the app. Finishing a chapter now syncs after the read mark is saved, and a sync asked for while another is running now runs after it instead of being dropped.
+- **The website picks up changes faster**: it checks for them every 15 seconds while it's open, instead of every minute.
+
+## Account
+
+- **Animated profile pictures play** in the app (they showed a still frame).
+- The list of signed-in phones is now called **Devices**, in the app and on the website.
 
 ## Server
 
-- The app's sign-in now also works for the account settings (`/__account`), and for nothing else on the site. Update the server for the app's Account page to work.
-
-## Building from source
-
-- The v1.1.0 source on GitHub was missing part of the Android app (folders named `data` were left out by mistake), so it couldn't be built from the repository. They're included now. The v1.1.0 APK itself was complete.
+- The server remembers which repository each extension was installed from, and lists its extensions for the app (`/api/sync/extensions`, with the app's sign-in). For extensions installed before this update, open the website's Extensions page once as an admin so the server learns their repositories. Update the server for the app's extension install to work.
 
 ## Downloads
 
-- **TachiyomiWeb-v1.1.1.apk**: the Android app (Android 8 or newer). Installs over 1.1.0 and the earlier 1.0.x app.
-- **TachiyomiWeb-Server-v1.1.1.zip**: the web app to host yourself; see the README inside.
+- **TachiyomiWeb-v1.1.2.apk**: the Android app (Android 8 or newer). Installs over 1.1.1 and earlier.
+- **TachiyomiWeb-Server-v1.1.2.zip**: the web app to host yourself; see the README inside.
 - **SHA256SUMS.txt**: checksums.

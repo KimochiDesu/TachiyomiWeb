@@ -82,6 +82,9 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         private const val TAG_AUTO = "$TAG_JOB:auto"
         const val TAG_MANUAL = "$TAG_JOB:manual"
 
+        // Tachiyomi Web: one queue for syncs started now, so one asked for during another runs after it
+        private const val TAG_NOW = "$TAG_JOB:now"
+
         fun isRunning(context: Context): Boolean {
             return context.workManager.isRunning(TAG_JOB)
         }
@@ -109,16 +112,21 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
 
         fun startNow(context: Context, manual: Boolean = false) {
             val wm = context.workManager
-            if (wm.isRunning(TAG_JOB)) {
-                // Already running either as a scheduled or manual job
-                return
-            }
             val tag = if (manual) TAG_MANUAL else TAG_AUTO
             val request = OneTimeWorkRequestBuilder<SyncDataJob>()
                 .addTag(TAG_JOB)
                 .addTag(tag)
                 .build()
-            context.workManager.enqueueUniqueWork(tag, ExistingWorkPolicy.KEEP, request)
+            // Tachiyomi Web: a sync asked for while one runs (leaving the reader right after its last page,
+            // say) runs after it instead of being dropped, so the latest reading doesn't wait for the next one.
+            // One waiting sync is enough: it sends everything there is by then.
+            if (wm.isRunning(TAG_JOB)) {
+                val waiting = wm.getWorkInfosByTag(TAG_JOB).get()
+                    .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
+                if (!waiting) wm.enqueueUniqueWork(TAG_NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+                return
+            }
+            wm.enqueueUniqueWork(TAG_NOW, ExistingWorkPolicy.KEEP, request)
         }
 
         fun stop(context: Context) {

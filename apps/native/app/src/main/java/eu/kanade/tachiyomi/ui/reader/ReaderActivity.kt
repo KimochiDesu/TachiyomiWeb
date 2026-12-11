@@ -465,6 +465,8 @@ class ReaderActivity : BaseActivity() {
     override fun onPause() {
         lifecycleScope.launchNonCancellable {
             viewModel.updateHistory()
+            // Tachiyomi Web: send what was just read (history and progress) when leaving the reader
+            viewModel.syncAfterReading()
         }
         super.onPause()
     }

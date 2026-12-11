@@ -12,6 +12,7 @@
 //   GET  /api/sync/content  -> backup, ETag (304 with If-None-Match, 404 when the account has no library yet)
 //   PUT  /api/sync/content  backup, If-Match: ETag -> ETag (412 when the library changed since the download)
 //   POST /api/sync/event    the app's sync events (ignored)
+//   GET  /api/sync/extensions -> { extensions: [{ pkg, name, versionName, versionCode, lang, nsfw, repoUrl }] }
 // Requests carry the device's token in X-API-Token. Without accounts, everything belongs to "local".
 //
 // Next to the journal, syncyomi.json remembers the version the app last sent for each record and the
@@ -21,6 +22,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { accountsEnabled, clientAddress, recordFailure, tooManyFailures } from './access.mjs';
+import { serverExtensions } from './runner.mjs';
 import { commitChanges, storeFor } from './sync.mjs';
 import { addAppToken, getUser, removeAppToken, userForAppToken, verifyPassword } from './users.mjs';
 
@@ -603,6 +605,14 @@ export async function handleSyncYomi(req, res) {
     if (path === '/api/sync/event') {
       req.resume();
       return send(res, 200, {});
+    }
+    // the extensions installed on this server, with the repository each came from, for the app to install
+    if (path === '/api/sync/extensions' && req.method === 'GET') {
+      try {
+        return send(res, 200, { extensions: await serverExtensions() });
+      } catch (e) {
+        return send(res, 503, { error: e.message });
+      }
     }
     if (path !== '/api/sync/content') return send(res, 404, { error: 'Not found' });
 

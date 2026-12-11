@@ -89,13 +89,21 @@ async function withBusy<T>(pkg: string, what: 'install' | 'uninstall', fn: () =>
   }
 }
 
-/** Downloads the extension's .jar on the server, checks its signature against the repo's key and loads it. */
-export function installRunnerExtension(pkg: string, jarUrl: string, fingerprint: string | undefined) {
+/**
+ * Downloads the extension's .jar on the server, checks its signature against the repo's key and loads it.
+ * The server remembers the repo, so the Android app can install the same extensions.
+ */
+export function installRunnerExtension(pkg: string, jarUrl: string, fingerprint: string | undefined, repoUrl?: string) {
   return withBusy(pkg, 'install', async () => {
-    const ext = await call<RunnerExtension>('/extensions/install', { pkg, jarUrl, fingerprint });
+    const ext = await call<RunnerExtension>('/extensions/install', { pkg, jarUrl, fingerprint, repoUrl });
     setExtensions([...runnerStore.get().extensions.filter((e) => e.pkg !== pkg), ext].sort((a, b) => a.name.localeCompare(b.name)));
     return ext;
   });
+}
+
+/** Tells the server which repo extensions installed before it kept track came from ({ pkg: repoUrl }). */
+export function reportRunnerExtensionOrigins(origins: Record<string, string>) {
+  return call<{ added: number }>('/extensions/origins', origins);
 }
 
 export function uninstallRunnerExtension(pkg: string) {

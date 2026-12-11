@@ -702,6 +702,7 @@ class ReaderViewModel @JvmOverloads constructor(
 
         if (!incognitoMode && page.status !is Page.State.Error) {
             readerChapter.chapter.last_page_read = pageIndex
+            var finishedChapter = false
 
             // SY -->
             if (
@@ -710,11 +711,7 @@ class ReaderViewModel @JvmOverloads constructor(
             ) {
                 // SY <--
                 updateChapterProgressOnComplete(readerChapter)
-
-                // Check if syncing is enabled for chapter read:
-                if (isSyncEnabled && syncTriggerOpt.syncOnChapterRead) {
-                    SyncDataJob.startNow(Injekt.get<Application>())
-                }
+                finishedChapter = true
             }
 
             updateChapter.await(
@@ -724,6 +721,12 @@ class ReaderViewModel @JvmOverloads constructor(
                     lastPageRead = readerChapter.chapter.last_page_read.toLong(),
                 ),
             )
+
+            // Check if syncing is enabled for chapter read (Tachiyomi Web: after the read mark is saved,
+            // so the sync sends it)
+            if (finishedChapter && isSyncEnabled && syncTriggerOpt.syncOnChapterRead) {
+                SyncDataJob.startNow(Injekt.get<Application>())
+            }
 
             // SY -->
             // Check if syncing is enabled for chapter open:
@@ -782,6 +785,12 @@ class ReaderViewModel @JvmOverloads constructor(
 
     fun restartReadTimer() {
         chapterReadStartTime = Instant.now().toEpochMilli()
+    }
+
+    /** Tachiyomi Web: syncs after leaving the reader, once its history is saved (not in incognito mode). */
+    fun syncAfterReading() {
+        if (incognitoMode || !syncPreferences.isSyncEnabled()) return
+        SyncDataJob.startNow(Injekt.get<Application>())
     }
 
     /**
