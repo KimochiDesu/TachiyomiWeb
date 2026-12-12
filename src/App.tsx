@@ -20,6 +20,7 @@ import Browse from './screens/Browse';
 import Categories from './screens/Categories';
 import Downloads from './screens/Downloads';
 import GlobalSearch from './screens/GlobalSearch';
+import AnimeSearch from './screens/AnimeSearch';
 import HistoryScreen from './screens/History';
 import Library from './screens/Library';
 import MangaDetails from './screens/MangaDetails';
@@ -63,7 +64,8 @@ export default function App() {
   // the five main pages show the bar everywhere; the pages under them show it only as the side bar of a wide
   // screen (on a phone they take the whole screen, as in the app); the reader never shows it
   const topLevel = TOP_LEVEL.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/tab`)) || location.pathname === '/browse' || location.pathname === '/anime';
-  const showNav = !isReader;
+  // the player keeps the side bar of a wide screen, like the pages under the main ones; the reader has none
+  const showNav = !location.pathname.startsWith('/reader/');
 
   useEffect(() => {
     resumeDownloads();
@@ -107,7 +109,7 @@ export default function App() {
           ))}
         </nav>
       )}
-      <main className={`main${topLevel ? '' : ' no-nav'}${isReader ? ' reader-main' : ''}`}>
+      <main className={`main${topLevel ? '' : ' no-nav'}${showNav ? '' : ' reader-main'}`}>
         <Routes>
           <Route path="/" element={<Navigate to="/library" replace />} />
           <Route path="/library" element={<Library />} />
@@ -117,7 +119,7 @@ export default function App() {
           <Route path="/browse/tab/:tab" element={<Browse />} />
           <Route path="/browse/source/:sourceId" element={<SourceBrowse />} />
           <Route path="/browse/global" element={<GlobalSearch />} />
-          <Route path="/browse/repos" element={<ExtensionRepos />} />
+          <Route path="/browse/repos" element={<ExtensionRepos kind="manga" />} />
           <Route path="/browse/migrate-broken" element={<MigrateBroken />} />
           <Route path="/browse/duplicates" element={<Duplicates />} />
           <Route path="/browse/health" element={<SourceHealth />} />
@@ -127,6 +129,9 @@ export default function App() {
           <Route path="/manga/:mangaId/recommendations" element={<Recommendations />} />
           <Route path="/reader/:chapterId" element={<Reader />} />
           <Route path="/anime" element={<Anime />} />
+          <Route path="/anime/repos" element={<ExtensionRepos kind="anime" />} />
+          <Route path="/anime/categories" element={<Categories anime />} />
+          <Route path="/anime/search" element={<AnimeSearch />} />
           <Route path="/anime/source/:sourceId" element={<AnimeSourceBrowse />} />
           <Route path="/anime/:id" element={<AnimeDetails />} />
           <Route

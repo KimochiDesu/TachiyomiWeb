@@ -26,11 +26,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -43,6 +50,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,28 +73,41 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
+import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
+import eu.kanade.presentation.browse.ExtensionScreen
+import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
 import eu.kanade.presentation.util.Tab
+import eu.kanade.tachiyomi.extension.model.Extension
+import eu.kanade.tachiyomi.ui.browse.extension.ExtensionFilterScreen
+import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsScreenModel
+import eu.kanade.tachiyomi.ui.browse.extension.details.ExtensionDetailsScreen
+import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import eu.kanade.tachiyomi.data.anime.AnimeLibrary
 import eu.kanade.tachiyomi.data.anime.AnimeSources
 import eu.kanade.tachiyomi.data.anime.AnimeSync
 import eu.kanade.tachiyomi.ui.anime.player.AnimePlayerActivity
-import eu.kanade.tachiyomi.ui.browse.BrowseTab
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
 /**
- * Tachiyomi Web: anime, from Aniyomi extensions running on this phone (installed like manga extensions, in
- * Browse → Extensions). Its library syncs with the website's Anime section through the Tachiyomi Web account.
+ * Tachiyomi Web: anime, from Aniyomi extensions running on this phone. They install like manga extensions, but are
+ * listed here (Extensions page, with their own stores), apart from Browse. The library syncs with the website's
+ * Anime section through the Tachiyomi Web account.
  */
+private const val SOURCES = 3
+private const val EXTENSIONS = 4
+
 data object AnimeTab : Tab {
 
     private val page = mutableStateOf(0)
+    internal val libraryCategory = mutableStateOf(-1L)
 
     override val options: TabOptions
         @Composable
@@ -107,10 +130,15 @@ data object AnimeTab : Tab {
         StartAnimeSync()
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        val titles = listOf("Library", "History", "Sources")
+        val titles = listOf("Library", "Updates", "History", "Sources", "Extensions")
+        val navigator = LocalNavigator.currentOrThrow
+        val extensions = rememberScreenModel { ExtensionsScreenModel(anime = true) }
+        val extState by extensions.state.collectAsState()
         val pager = rememberPagerState(initialPage = page.value) { titles.size }
         var updating by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         val syncState by AnimeSync.state.collectAsState()
+        var showLibraryOptions by remember { mutableStateOf(false) }
+        if (showLibraryOptions) AnimeLibraryOptions.Dialog { showLibraryOptions = false }
 
         LaunchedEffect(page.value) { if (pager.currentPage != page.value) pager.scrollToPage(page.value) }
         LaunchedEffect(pager.currentPage) { page.value = pager.currentPage }
@@ -118,9 +146,62 @@ data object AnimeTab : Tab {
         Scaffold(
             topBar = {
                 Column {
+                    val onExtensions = pager.currentPage == EXTENSIONS
+                    val query = extState.searchQuery
+                    BackHandler(enabled = onExtensions && query != null) { extensions.search(null) }
                     TopAppBar(
-                        title = { Text("Anime") },
+                        title = {
+                            if (onExtensions && query != null) {
+                                TextField(
+                                    value = query,
+                                    onValueChange = extensions::search,
+                                    placeholder = { Text("Search extensions…") },
+                                    singleLine = true,
+                                    colors = TextFieldDefaults.colors(
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                Text("Anime")
+                            }
+                        },
                         actions = {
+                            if (onExtensions) {
+                                if (query == null) {
+                                    IconButton(onClick = { extensions.search("") }) {
+                                        Icon(Icons.Outlined.Search, contentDescription = "Search")
+                                    }
+                                } else {
+                                    IconButton(onClick = { extensions.search(null) }) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Close search")
+                                    }
+                                }
+                                IconButton(onClick = { navigator.push(ExtensionFilterScreen()) }) {
+                                    Icon(Icons.Outlined.FilterList, contentDescription = "Languages")
+                                }
+                                IconButton(onClick = { navigator.push(ExtensionStoresScreen(anime = true)) }) {
+                                    Icon(Icons.Outlined.Settings, contentDescription = "Anime extension stores")
+                                }
+                                return@TopAppBar
+                            }
+                            if (pager.currentPage == SOURCES) {
+                                IconButton(onClick = { navigator.push(AnimeGlobalSearchScreen()) }) {
+                                    Icon(Icons.Outlined.TravelExplore, contentDescription = "Search all anime sources")
+                                }
+                            }
+                            if (pager.currentPage == 0) {
+                                IconButton(onClick = { showLibraryOptions = true }) {
+                                    Icon(Icons.Outlined.FilterList, contentDescription = "Filter, sort and display")
+                                }
+                                IconButton(onClick = { navigator.push(AnimeCategoriesScreen()) }) {
+                                    Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = "Edit categories")
+                                }
+                                IconButton(onClick = { navigator.push(AnimeSettingsScreen()) }) {
+                                    Icon(Icons.Outlined.Settings, contentDescription = "Anime settings")
+                                }
+                            }
                             if (AnimeSync.enabled) {
                                 IconButton(onClick = {
                                     scope.launch {
@@ -141,6 +222,7 @@ data object AnimeTab : Tab {
                                         updating = 0 to 0
                                         val r = AnimeLibrary.updateLibrary { d, t -> updating = d to t }
                                         updating = null
+                                        eu.kanade.tachiyomi.data.anime.AnimeSettings.autoDownload(context, r.fresh)
                                         val text = buildString {
                                             append(if (r.found == 0) "No new episodes" else "${r.found} new episode${if (r.found == 1) "" else "s"}")
                                             if (r.failed.isNotEmpty()) append(" (${r.failed.size} couldn't be checked)")
@@ -153,9 +235,21 @@ data object AnimeTab : Tab {
                             }
                         },
                     )
-                    PrimaryTabRow(selectedTabIndex = pager.currentPage) {
+                    ScrollableTabRow(selectedTabIndex = pager.currentPage, edgePadding = 0.dp) {
                         titles.forEachIndexed { i, t ->
-                            Tab(selected = pager.currentPage == i, onClick = { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) })
+                            Tab(
+                                selected = pager.currentPage == i,
+                                onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(t, maxLines = 1)
+                                        if (i == EXTENSIONS && extState.updates > 0) {
+                                            Spacer(Modifier.width(4.dp))
+                                            Badge { Text(extState.updates.toString()) }
+                                        }
+                                    }
+                                },
+                            )
                         }
                     }
                     val u = updating
@@ -173,9 +267,29 @@ data object AnimeTab : Tab {
         ) { padding ->
             HorizontalPager(pager, Modifier.padding(padding)) { i ->
                 when (i) {
-                    0 -> LibraryPage { scope.launch { pager.animateScrollToPage(2) } }
-                    1 -> HistoryPage()
-                    else -> SourcesPage()
+                    0 -> LibraryPage { scope.launch { pager.animateScrollToPage(SOURCES) } }
+                    1 -> UpdatesPage()
+                    2 -> HistoryPage()
+                    SOURCES -> SourcesPage { scope.launch { pager.animateScrollToPage(EXTENSIONS) } }
+                    else -> ExtensionScreen(
+                        state = extState,
+                        contentPadding = PaddingValues(),
+                        searchQuery = extState.searchQuery,
+                        onLongClickItem = { e ->
+                            if (e is Extension.Available) extensions.installExtension(e) else extensions.uninstallExtension(e)
+                        },
+                        onClickItemCancel = extensions::cancelInstallUpdateExtension,
+                        onOpenWebView = { e ->
+                            e.sources.firstOrNull()?.let { navigator.push(WebViewScreen(url = it.baseUrl, initialTitle = it.name, sourceId = it.id)) }
+                        },
+                        onInstallExtension = extensions::installExtension,
+                        onUninstallExtension = extensions::uninstallExtension,
+                        onUpdateExtension = extensions::updateExtension,
+                        onTrustExtension = extensions::trustExtension,
+                        onOpenExtension = { navigator.push(ExtensionDetailsScreen(it.pkgName)) },
+                        onClickUpdateAll = extensions::updateAllExtensions,
+                        onRefresh = extensions::findAvailableExtensions,
+                    )
                 }
             }
         }
@@ -185,35 +299,171 @@ data object AnimeTab : Tab {
 @Composable
 private fun LibraryPage(onBrowse: () -> Unit) {
     val navigator = LocalNavigator.currentOrThrow
+    val context = LocalContext.current
     val library by rememberAnimeQuery {
         val db = AnimeLibrary.db
-        db.library().map { a -> a to db.episodes(a.id).count { !it.seen } }.sortedBy { it.first.title.lowercase() }
+        val history = db.history()
+        val watched = HashMap<String, Long>()
+        history.forEach { h -> if (h.lastWatched > (watched[h.animeId] ?: 0L)) watched[h.animeId] = h.lastWatched }
+        val entries = db.library().map { a -> AnimeLibraryOptions.Entry(a, db.episodes(a.id), watched[a.id] ?: 0L) }
+        // Continue watching: the episode you stopped in, or the next one not watched yet, latest shows first
+        val seen = HashSet<String>()
+        val resume = history.filter { seen.add(it.animeId) }.mapNotNull { h ->
+            val a = db.anime(h.animeId) ?: return@mapNotNull null
+            val eps = db.episodes(a.id)
+            val last = eps.find { it.id == h.episodeId }
+            val e = if (last != null && !last.seen) last else eps.filter { !it.seen && (last == null || it.sourceOrder < last.sourceOrder) }.maxByOrNull { it.sourceOrder }
+            e?.let { a to it }
+        }.take(12)
+        Triple(entries, db.categories().filter { !it.hidden }, resume)
     }
-    val list = library ?: return
-    if (list.isEmpty()) {
+    val (all, categories, resume) = library ?: return
+    if (all.isEmpty()) {
         Empty("Your anime library is empty", "Find something in Sources and add it to your library.", "Sources", onBrowse)
         return
     }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(110.dp),
-        contentPadding = PaddingValues(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        items(list, key = { it.first.id }) { (a, unseen) ->
-            Column(Modifier.clickable { navigator.push(AnimeDetailsScreen(a.id)) }) {
-                Box {
-                    AnimeCover(a.coverUrl, a.source, Modifier.fillMaxWidth())
-                    if (unseen > 0) Badge(Modifier.align(Alignment.TopStart).padding(4.dp)) { Text("$unseen") }
+    // category tabs, as on the website: "Default" holds what's in none of them
+    val known = categories.map { it.id }.toSet()
+    val tabs = buildList {
+        if (all.any { e -> e.anime.categories.none { it in known } }) add(0L to "Default")
+        categories.forEach { add(it.id to it.name) }
+    }
+    var current by AnimeTab.libraryCategory
+    val index = tabs.indexOfFirst { it.first == current }.coerceAtLeast(0)
+    val inTab = if (tabs.size < 2) {
+        all
+    } else {
+        val id = tabs[index].first
+        all.filter { e -> if (id == 0L) e.anime.categories.none { it in known } else id in e.anime.categories }
+    }
+    // read the options so the list follows their changes
+    AnimeLibraryOptions.sort.value; AnimeLibraryOptions.desc.value; AnimeLibraryOptions.unwatched.value
+    AnimeLibraryOptions.started.value; AnimeLibraryOptions.completed.value
+    val list = AnimeLibraryOptions.apply(inTab)
+    val asList = AnimeLibraryOptions.list.value
+    Column(Modifier.fillMaxSize()) {
+        if (tabs.size >= 2) {
+            ScrollableTabRow(selectedTabIndex = index, edgePadding = 0.dp) {
+                tabs.forEachIndexed { i, (id, name) ->
+                    Tab(selected = i == index, onClick = { current = id }, text = { Text(name, maxLines = 1) })
                 }
+            }
+        }
+        LazyVerticalGrid(
+            columns = if (asList) GridCells.Fixed(1) else GridCells.Adaptive(110.dp),
+            contentPadding = PaddingValues(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (AnimeLibraryOptions.continueRow.value && resume.isNotEmpty()) {
+                item(key = "continue", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Column {
+                        Text("Continue watching", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(resume, key = { it.first.id }) { (a, e) ->
+                                Column(
+                                    Modifier.width(100.dp).clickable { context.startActivity(AnimePlayerActivity.intent(context, e.id)) },
+                                ) {
+                                    AnimeCover(a.coverUrl, a.source, Modifier.fillMaxWidth())
+                                    Text(a.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        AnimeLibrary.label(e) + if (e.lastSecondSeen > 0) " · ${AnimeLibrary.formatSeconds(e.lastSecondSeen)}" else "",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            items(list, key = { it.anime.id }) { e ->
+                val a = e.anime
+                if (asList) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { navigator.push(AnimeDetailsScreen(a.id)) }.padding(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AnimeCover(a.coverUrl, a.source, Modifier.width(48.dp))
+                        Text(a.title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                        if (e.unseen > 0) Badge { Text("${e.unseen}") }
+                    }
+                } else {
+                    Column(Modifier.clickable { navigator.push(AnimeDetailsScreen(a.id)) }) {
+                        Box {
+                            AnimeCover(a.coverUrl, a.source, Modifier.fillMaxWidth())
+                            if (e.unseen > 0) Badge(Modifier.align(Alignment.TopStart).padding(4.dp)) { Text("${e.unseen}") }
+                        }
+                        Text(
+                            a.title,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** New episodes of the shows in the library, newest first and by day (as the website's Updates → Anime). */
+@Composable
+private fun UpdatesPage() {
+    val context = LocalContext.current
+    val navigator = LocalNavigator.currentOrThrow
+    val rows by rememberAnimeQuery {
+        val db = AnimeLibrary.db
+        db.library().flatMap { a -> db.episodes(a.id).filter { it.dateFetch > a.dateAdded }.map { a to it } }
+            .sortedWith(compareByDescending<Pair<eu.kanade.tachiyomi.data.anime.AnimeRec, eu.kanade.tachiyomi.data.anime.EpisodeRec>> { it.second.dateFetch }.thenBy { it.second.sourceOrder })
+            .take(500)
+    }
+    val list = rows ?: return
+    if (list.isEmpty()) {
+        Empty("No new episodes", "New episodes of the anime in your library show up here after a check (the refresh button).", null, null)
+        return
+    }
+    val fmt = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    val downloads by eu.kanade.tachiyomi.data.anime.AnimeDownloads.states.collectAsState()
+    val groups = list.groupBy { fmt.format(Date(it.second.dateFetch)) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+        groups.forEach { (day, items) ->
+            item(key = "day|$day") {
                 Text(
-                    a.title,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 4.dp),
+                    day,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
+            }
+            items(items, key = { it.second.id }) { (a, ep) ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { context.startActivity(AnimePlayerActivity.intent(context, ep.id)) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(48.dp).clickable { navigator.push(AnimeDetailsScreen(a.id)) }) {
+                        AnimeCover(a.coverUrl, a.source, Modifier.fillMaxWidth())
+                    }
+                    val dim = if (ep.seen) 0.45f else 1f
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(a.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = dim))
+                        Text(
+                            AnimeLibrary.label(ep) + if (!ep.seen && ep.lastSecondSeen > 0) " · stopped at ${AnimeLibrary.formatSeconds(ep.lastSecondSeen)}" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),
+                        )
+                    }
+                    EpisodeDownloadButton(a, ep, downloads[ep.id])
+                }
             }
         }
     }
@@ -274,18 +524,13 @@ private fun HistoryPage() {
 }
 
 @Composable
-private fun SourcesPage() {
+private fun SourcesPage(openExtensions: () -> Unit) {
     val navigator = LocalNavigator.currentOrThrow
-    val tabNavigator = LocalTabNavigator.current
     val entries by AnimeSources.entries.collectAsState()
-    val openExtensions = {
-        BrowseTab.showExtension()
-        tabNavigator.current = BrowseTab
-    }
     if (entries.isEmpty()) {
         Empty(
             "No anime extensions yet",
-            "Add an Aniyomi extension repo in Settings → Browse → Extension repos, then install anime extensions in Browse → Extensions.",
+            "Add an Aniyomi extension store under Extensions (the settings button at the top), then install anime extensions there.",
             "Extensions",
             openExtensions,
         )

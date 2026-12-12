@@ -36,7 +36,6 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabNavigator
 import eu.kanade.core.preference.asState
-import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
@@ -289,10 +288,12 @@ object HomeScreen : Screen() {
                         }
                     }
 
-                    BrowseTab::class.isInstance(tab) -> {
-                        val count by produceState(initialValue = 0) {
-                            Injekt.get<SourcePreferences>().extensionUpdatesCount.changes()
-                                .collectLatest { value = it }
+                    // Tachiyomi Web: Browse counts manga extension updates, Anime the anime ones
+                    BrowseTab::class.isInstance(tab) || tab == AnimeTab -> {
+                        val anime = tab == AnimeTab
+                        val count by produceState(initialValue = 0, anime) {
+                            Injekt.get<eu.kanade.tachiyomi.extension.ExtensionManager>().installedExtensionsFlow
+                                .collectLatest { list -> value = list.count { it.hasUpdate && it.isAnime == anime } }
                         }
                         if (count > 0) {
                             Badge {

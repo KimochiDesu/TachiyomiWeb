@@ -1,6 +1,7 @@
 // Sources from Tachiyomi/Mihon extensions that run on this site's server (the extension runner).
 // The browser talks to them through /ext/*; covers and page images are fetched by the server
 // with the extension's own HTTP client, so sites that need special headers or cookies still work.
+import { repoExtension } from '../lib/repos';
 import { createStore, errorMessage } from '../lib/store';
 import type { Filter, FilterValues, MangasPage, SChapter, SManga, Source } from './types';
 
@@ -26,6 +27,8 @@ export interface RunnerExtension {
   nsfw: boolean;
   kind?: 'manga' | 'anime';
   sources: RunnerSourceInfo[];
+  /** the repo the server installed it from (null: unknown) */
+  repoUrl?: string | null;
 }
 
 export interface RunnerState {
@@ -433,10 +436,24 @@ export interface RunnerPreference {
   dialogMessage?: string | null;
 }
 
-export function getRunnerPreferences(sourceId: string) {
-  return call<RunnerPreference[]>(`/sources/${sourceId}/preferences`);
+// anime sources keep their settings under /anime/<id>, manga ones under /sources/<id>
+const prefsPath = (sourceId: string, kind?: 'manga' | 'anime') => `/${kind === 'anime' ? 'anime' : 'sources'}/${sourceId}/preferences`;
+
+/**
+ * An installed extension's icon: from this account's repos, or else from the repo the server installed it
+ * from, so people who didn't add that repo themselves (not admins) see it too.
+ */
+export function extensionIconUrl(pkg: string) {
+  const listed = repoExtension(pkg)?.iconUrl;
+  if (listed) return listed;
+  const origin = runnerStore.get().extensions.find((e) => e.pkg === pkg)?.repoUrl;
+  return origin ? `${origin.replace(/\/[^/]*$/, '')}/icon/${pkg}.png` : undefined;
 }
 
-export function setRunnerPreference(sourceId: string, position: number, value: unknown) {
-  return call<RunnerPreference[]>(`/sources/${sourceId}/preferences`, { position, value });
+export function getRunnerPreferences(sourceId: string, kind?: 'manga' | 'anime') {
+  return call<RunnerPreference[]>(prefsPath(sourceId, kind));
+}
+
+export function setRunnerPreference(sourceId: string, position: number, value: unknown, kind?: 'manga' | 'anime') {
+  return call<RunnerPreference[]>(prefsPath(sourceId, kind), { position, value });
 }

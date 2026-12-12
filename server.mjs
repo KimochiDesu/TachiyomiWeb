@@ -12,6 +12,7 @@ import { handleAccount } from './server/account.mjs';
 import { startBackups } from './server/backups.mjs';
 import { handleSyncYomi } from './server/syncyomi.mjs';
 import { handleRecs } from './server/recs.mjs';
+import { handleSkipTimes } from './server/skiptimes.mjs';
 import { handleUpdates, startUpdater } from './server/updater.mjs';
 import { handleVersion, startVersionCheck } from './server/version.mjs';
 import { handleSocial, touchSocial } from './server/social.mjs';
@@ -66,6 +67,7 @@ http
     if (path.startsWith('/ext/')) return void handleRunner(req, res);
     if (path === '/sync' || path.startsWith('/sync/')) return void handleSync(req, res);
     if (path === '/recs') return void handleRecs(req, res);
+    if (path === '/skiptimes') return void handleSkipTimes(req, res);
     if (path === '/__social' || path.startsWith('/__social/')) return void handleSocial(req, res, path);
     if (path.startsWith('/__version') && (await handleVersion(req, res, path))) return;
     if (path.startsWith('/__account/') && (await handleUpdates(req, res, path))) return;

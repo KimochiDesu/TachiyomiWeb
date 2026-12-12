@@ -1428,6 +1428,29 @@ kbd {
   position: sticky;
   top: 64px;
 }
+.watch-episodes-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+}
+.watch-episodes-header > span:first-child {
+  flex: 1;
+}
+/* theater mode: the video fills the width, the episodes go under it */
+.watch-layout.theater {
+  flex-direction: column;
+  max-width: none;
+}
+.watch-layout.theater .watch-box {
+  max-height: calc(100vh - 128px);
+}
+.watch-layout.theater .watch-episodes {
+  width: auto;
+  max-height: 50vh;
+  position: static;
+  padding: 0 8px;
+}
 @media (max-width: 900px) {
   .watch-layout {
     flex-direction: column;
@@ -1451,4 +1474,50 @@ kbd {
   .bottom-nav .nav-item {
     font-size: 11px;
   }
+}
+
+/* the next episode's countdown, over the player */
+.watch-overlay.watch-next {
+  pointer-events: auto;
+  font-size: 16px;
+}
+
+/* anime: the shows you're in the middle of, above the library */
+.continue-row {
+  padding: 0 0 8px;
+}
+.continue-items {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding: 0 16px 8px;
+  scrollbar-width: thin;
+}
+.continue-item {
+  flex: 0 0 120px;
+  width: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.continue-item .cover {
+  width: 120px;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.continue-title {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }

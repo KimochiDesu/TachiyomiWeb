@@ -37,6 +37,9 @@ class Anilist(id: Long) : BaseTracker(id, "AniList"), DeletableTracker {
 
     private val api by lazy { AnilistApi(client, interceptor) }
 
+    /** Tachiyomi Web: the logged-in client, for anime tracking (data/anime/AnimeTracking.kt) */
+    val authorizedClient by lazy { client.newBuilder().addInterceptor(interceptor).build() }
+
     override val supportsReadingDates: Boolean = true
 
     override val supportsPrivateTracking: Boolean = true

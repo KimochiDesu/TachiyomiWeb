@@ -6,6 +6,12 @@
 //   DELETE /__social/shares/<id>
 //   GET    /__social/messages?with=<userId|everyone>
 //   POST   /__social/messages                { to: userId|'everyone', text }
+//   POST   /__social/party                   { to: [userId], series, episode: { url, name, number }, state? }  a watch party
+//   GET    /__social/party/<id>
+//   POST   /__social/party/<id>/join | leave
+//   POST   /__social/party/<id>/state        { playing, position, episode? }  play, pause, seek or a new episode
+// Watch parties live in memory only: the people in one see each other's play, pause and seek (events 'party',
+// 'party-state', 'party-invite', 'party-end').
 // Accounts are referred to by their id, which stays the same when an account is renamed.
 // Kept in <SYNC_DATA>/social.json. Needs accounts: without them there's nobody to share with.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -29,6 +35,9 @@ const streams = new Map();
 /** userId -> last time seen on the site */
 const lastSeen = new Map();
 const sent = new Map(); // userId -> recent message times
+/** id -> watch party { id, host, members: Set, invited: Set, series, episode, state: { playing, position, at, by } } */
+const parties = new Map();
+const PARTY_IDLE = 6 * 3600e3;
 
 function load() {
   if (data) return data;
@@ -138,6 +147,92 @@ function conversations(me) {
   return out.sort((a, b) => b.last.at - a.last.at);
 }
 
+function cleanEpisode(e) {
+  if (typeof e?.url !== 'string' || e.url.length > 2000) return null;
+  return { url: e.url, name: typeof e.name === 'string' ? e.name.slice(0, 300) : '', number: Number.isFinite(e.number) ? e.number : -1 };
+}
+
+function partyView(p) {
+  return { id: p.id, host: p.host, members: [...p.members], invited: [...p.invited], series: p.series, episode: p.episode, state: p.state };
+}
+
+function emitParty(p, event, except) {
+  for (const id of p.members) if (id !== except) emit(id, event);
+}
+
+function leaveParty(p, me) {
+  p.members.delete(me);
+  if (!p.members.size) {
+    parties.delete(p.id);
+    for (const id of p.invited) emit(id, { type: 'party-end', id: p.id });
+  } else {
+    if (p.host === me) p.host = [...p.members][0];
+    emitParty(p, { type: 'party', party: partyView(p) });
+  }
+}
+
+function sweepParties() {
+  const now = Date.now();
+  for (const p of parties.values()) if (now - p.touched > PARTY_IDLE) parties.delete(p.id);
+}
+
+async function handleParty(req, res, me, parts) {
+  const m = req.method;
+  sweepParties();
+  if (!parts[1] && m === 'POST') {
+    const b = await readJson(req);
+    const series = cleanSeries(b.series);
+    const episode = cleanEpisode(b.episode);
+    if (!series || !episode) return send(res, 400, { error: 'Nothing to watch' });
+    const ids = new Set(accounts().map((u) => u.id));
+    const to = [...new Set(Array.isArray(b.to) ? b.to : [])].filter((id) => typeof id === 'string' && ids.has(id) && id !== me);
+    if (!to.length) return send(res, 400, { error: 'Choose who to watch with' });
+    if ([...parties.values()].filter((p) => p.host === me).length >= 5) return send(res, 429, { error: 'Too many watch parties' });
+    const p = {
+      id: randomUUID(),
+      host: me,
+      members: new Set([me]),
+      invited: new Set(to),
+      series,
+      episode,
+      // where the host is now
+      state: { playing: !!b.state?.playing, position: Math.max(0, Number(b.state?.position) || 0), at: Date.now(), by: me },
+      touched: Date.now(),
+    };
+    parties.set(p.id, p);
+    for (const id of to) emit(id, { type: 'party-invite', party: partyView(p), from: me });
+    return send(res, 200, { party: partyView(p) });
+  }
+  const p = parties.get(parts[1]);
+  if (!p || !(p.members.has(me) || p.invited.has(me))) return send(res, 404, { error: 'This watch party has ended' });
+  p.touched = Date.now();
+  if (!parts[2] && m === 'GET') return send(res, 200, { party: partyView(p) });
+  if (parts[2] === 'join' && m === 'POST') {
+    p.members.add(me);
+    emitParty(p, { type: 'party', party: partyView(p) });
+    return send(res, 200, { party: partyView(p) });
+  }
+  if (parts[2] === 'leave' && m === 'POST') {
+    leaveParty(p, me);
+    return send(res, 200, { ok: true });
+  }
+  if (parts[2] === 'state' && m === 'POST') {
+    if (!p.members.has(me)) return send(res, 403, { error: 'Join the watch party first' });
+    const b = await readJson(req);
+    const episode = b.episode ? cleanEpisode(b.episode) : null;
+    if (episode) p.episode = episode;
+    p.state = {
+      playing: !!b.playing,
+      position: Math.max(0, Number(b.position) || 0),
+      at: Date.now(),
+      by: me,
+    };
+    emitParty(p, { type: 'party-state', id: p.id, episode: p.episode, state: p.state }, me);
+    return send(res, 200, { ok: true });
+  }
+  return send(res, 404, { error: 'Not found' });
+}
+
 export async function handleSocial(req, res, path) {
   const me = req.user?.id;
   if (!me) return send(res, 404, { error: 'Sharing and chat need accounts on this server' });
@@ -153,6 +248,8 @@ export async function handleSocial(req, res, path) {
         shares: data.shares.filter((s) => s.to === me).sort((a, b) => b.at - a.at),
         sent: data.shares.filter((s) => s.from === me).sort((a, b) => b.at - a.at).slice(0, 100),
         conversations: conversations(me),
+        // watch parties you're invited to and not in
+        invites: (sweepParties(), [...parties.values()].filter((p) => p.invited.has(me) && !p.members.has(me)).map(partyView)),
       });
     }
 
@@ -173,12 +270,20 @@ export async function handleSocial(req, res, path) {
         lastSeen.set(me, Date.now());
         save();
         // a reload closes and reopens the stream: wait a moment before telling the others
-        if (mine.size === 0) setTimeout(() => !online(me) && emitAll({ type: 'presence', id: me, online: false, lastSeen: lastSeen.get(me) }, me), 8000);
+        if (mine.size === 0)
+          setTimeout(() => {
+            if (online(me)) return;
+            emitAll({ type: 'presence', id: me, online: false, lastSeen: lastSeen.get(me) }, me);
+            // gone for good: out of any watch party
+            for (const p of [...parties.values()]) if (p.members.has(me)) leaveParty(p, me);
+          }, 8000);
       };
       req.on('close', close);
       res.on('error', close);
       return;
     }
+
+    if (parts[0] === 'party') return await handleParty(req, res, me, parts);
 
     if (parts[0] === 'share' && m === 'POST') {
       const b = await readJson(req);

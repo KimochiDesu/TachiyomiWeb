@@ -139,13 +139,16 @@ export function CategoryPickerDialog({
   initial,
   onConfirm,
   onClose,
+  anime = false,
 }: {
   title?: string;
   initial: number[];
   onConfirm: (ids: number[]) => void;
   onClose: () => void;
+  /** the anime library's categories */
+  anime?: boolean;
 }) {
-  const categories = useLiveQuery(() => db.categories.orderBy('order').toArray(), []) ?? [];
+  const categories = useLiveQuery(() => (anime ? db.animeCategories : db.categories).orderBy('order').toArray(), [anime]) ?? [];
   const [sel, setSel] = useState<number[]>(initial);
   return (
     <Dialog
@@ -155,7 +158,7 @@ export function CategoryPickerDialog({
       onClose={onClose}
       actions={
         <>
-          <Link to="/more/categories" className="btn text" style={{ marginRight: 'auto' }} onClick={onClose}>
+          <Link to={anime ? '/anime/categories' : '/more/categories'} className="btn text" style={{ marginRight: 'auto' }} onClick={onClose}>
             Edit
           </Link>
           <button className="btn text" onClick={onClose}>

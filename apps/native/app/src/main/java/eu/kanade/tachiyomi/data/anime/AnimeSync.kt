@@ -53,7 +53,7 @@ object AnimeSync {
     private const val ENSURE_TS = 1L
     private const val BATCH = 2000
     private const val MAX_CHANGES = 4000
-    private val TABLES = listOf("anime", "episodes", "animeHistory")
+    private val TABLES = listOf("anime", "episodes", "animeHistory", "animeCategories")
     private val JSON = "application/json".toMediaType()
 
     private val prefs get() = Injekt.get<SyncPreferences>()
@@ -91,6 +91,9 @@ object AnimeSync {
         .header("X-Sync-Client", clientId)
         .header("Accept", "application/json")
 
+    /** A request to this phone's Tachiyomi Web server, signed in with its account token (Social uses it too). */
+    fun signedRequest(path: String): Request.Builder = request(path)
+
     private class HttpError(val code: Int, message: String) : Exception(message)
 
     private fun post(body: JsonObject): JsonObject {
@@ -119,7 +122,8 @@ object AnimeSync {
     private fun change(t: String, id: String, op: String, ts: Long, fields: JsonObject? = null, full: Boolean = false) =
         buildJsonObject {
             put("t", t)
-            put("id", id)
+            // category ids are numbers, as on the website
+            if (t == "animeCategories" && id.toLongOrNull() != null) put("id", id.toLong()) else put("id", id)
             put("op", op)
             put("ts", ts)
             if (fields != null) put("fields", fields)
@@ -177,6 +181,7 @@ object AnimeSync {
                     b.ensure(AnimeDb.Table.ANIME, animeId, animeId?.let { db.raw(AnimeDb.Table.ANIME, it) })
                     b.ensure(AnimeDb.Table.EPISODES, p.id, db.raw(AnimeDb.Table.EPISODES, p.id))
                 }
+                AnimeDb.Table.CATEGORIES -> b.ensure(AnimeDb.Table.CATEGORIES, p.id, rec)
             }
             val fields = p.fields
             b.changes += if (fields == null) {
@@ -220,6 +225,10 @@ object AnimeSync {
                     JsonObject(listOf("seen", "bookmark", "lastSecondSeen").associateWith { e[it] ?: kotlinx.serialization.json.JsonNull }),
                 )
             }
+        }
+        for (c in db.all(AnimeDb.Table.CATEGORIES)) {
+            val id = (c["id"] as? JsonPrimitive)?.contentOrNull ?: continue
+            b.ensure(AnimeDb.Table.CATEGORIES, id, c)
         }
         for (h in history) {
             val id = h.str("episodeId") ?: continue

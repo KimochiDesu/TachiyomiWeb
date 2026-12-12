@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tachiyomi Web: the anime downloads' notification channel -->
+    <string name="tw_anime_downloads">Anime downloads</string>
+</resources>

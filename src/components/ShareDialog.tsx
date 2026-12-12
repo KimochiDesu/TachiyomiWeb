@@ -5,7 +5,18 @@ import { Avatar } from '../screens/AccountSettings';
 import { Dialog, Icon, Spinner } from './ui';
 
 /** Send series to other accounts on this server: they show up under Social → For you for them. */
-export function ShareDialog({ items, onClose, onSent }: { items: SharedSeries[]; onClose: () => void; onSent?: () => void }) {
+export function ShareDialog({
+  items,
+  onClose,
+  onSent,
+  invite,
+}: {
+  items: SharedSeries[];
+  onClose: () => void;
+  onSent?: () => void;
+  /** pick people for something else (a watch party) instead of sending the series */
+  invite?: { title: string; action: string; send: (to: string[]) => Promise<void> };
+}) {
   const s = useSocial();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [note, setNote] = useState('');
@@ -26,6 +37,11 @@ export function ShareDialog({ items, onClose, onSent }: { items: SharedSeries[];
     setBusy(true);
     setError('');
     try {
+      if (invite) {
+        await invite.send([...chosen]);
+        onClose();
+        return;
+      }
       await shareSeries([...chosen], items, note);
       const names = others.filter((p) => chosen.has(p.id)).map(personName);
       toast(`Sent ${items.length === 1 ? items[0].title : `${items.length} series`} to ${names.length === 1 ? names[0] : `${names.length} people`}`);
@@ -36,7 +52,7 @@ export function ShareDialog({ items, onClose, onSent }: { items: SharedSeries[];
       setBusy(false);
     }
   };
-  const title = items.length === 1 ? `Share “${items[0].title}”` : `Share ${items.length} series`;
+  const title = invite ? invite.title : items.length === 1 ? `Share “${items[0].title}”` : `Share ${items.length} series`;
   return (
     <Dialog
       title={title}
@@ -48,7 +64,7 @@ export function ShareDialog({ items, onClose, onSent }: { items: SharedSeries[];
             Cancel
           </button>
           <button className="btn text" disabled={busy || !chosen.size} onClick={send}>
-            Send
+            {invite ? invite.action : 'Send'}
           </button>
         </>
       }
@@ -83,7 +99,7 @@ export function ShareDialog({ items, onClose, onSent }: { items: SharedSeries[];
             ))}
           </div>
           <div style={{ padding: '8px 24px 0' }}>
-            <textarea
+            {!invite && <textarea
               className="textfield"
               rows={2}
               maxLength={500}
@@ -91,7 +107,7 @@ export function ShareDialog({ items, onClose, onSent }: { items: SharedSeries[];
               value={note}
               onChange={(e) => setNote(e.target.value)}
               style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
-            />
+            />}
             {error && <div className="error-text">{error}</div>}
           </div>
         </>

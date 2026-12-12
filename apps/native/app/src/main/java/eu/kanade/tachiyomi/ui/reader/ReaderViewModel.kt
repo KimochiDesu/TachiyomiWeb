@@ -426,6 +426,31 @@ class ReaderViewModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * TachiyomiWeb: fetches the chapter list of the chapter's entry again and returns the id of the same chapter,
+     * found by id or else by number (a source that changes its links lists it under a new one). Null if not found.
+     */
+    suspend fun refreshForChapter(chapterId: Long): Long? = withIOContext {
+        try {
+            val old = Injekt.get<tachiyomi.domain.chapter.repository.ChapterRepository>().getChapterById(chapterId)
+                ?: return@withIOContext null
+            val owner = getManga.await(old.mangaId) ?: return@withIOContext null
+            Injekt.get<mihon.domain.source.interactor.UpdateMangaFromRemote>()(owner, fetchChapters = true).getOrThrow()
+            val list = getChaptersByMangaId.await(owner.id)
+            list.firstOrNull { it.id == old.id }?.id
+                ?: if (old.chapterNumber < 0) {
+                    null
+                } else {
+                    val twins = list.filter { it.chapterNumber == old.chapterNumber }
+                    (twins.firstOrNull { it.scanlator == old.scanlator } ?: twins.firstOrNull())?.id
+                }
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            logcat(LogPriority.ERROR, e)
+            null
+        }
+    }
+
     // SY -->
     fun getChapters(): List<ReaderChapterItem> {
         val currentChapter = getCurrentChapter()

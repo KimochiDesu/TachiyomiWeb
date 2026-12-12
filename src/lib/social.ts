@@ -1,6 +1,7 @@
 // Social: series people on the same server recommended to you, who's online, and chat (server/social.mjs).
 import { useEffect } from 'react';
-import type { Manga } from '../db';
+import type { Anime, Manga } from '../db';
+import { animeSourceName } from '../sources/anime';
 import { sourceName } from '../sources';
 import { accountStore } from './account';
 import { createStore, toast } from './store';
@@ -62,6 +63,59 @@ export interface SocialState {
   threads: Record<string, Message[]>;
   /** the conversation on screen (its new messages count as read) */
   open: string | null;
+  /** watch parties you're invited to and haven't joined */
+  invites: Party[];
+}
+
+/** Watching an episode together: play, pause and seek reach everyone in it. */
+export interface PartyEpisode {
+  url: string;
+  name: string;
+  number: number;
+}
+export interface PartyState {
+  playing: boolean;
+  position: number;
+  /** server time of the change */
+  at: number;
+  by: string;
+}
+export interface Party {
+  id: string;
+  host: string;
+  members: string[];
+  invited: string[];
+  series: SharedSeries;
+  episode: PartyEpisode;
+  state: PartyState;
+}
+export type PartyEvent =
+  | { type: 'party'; party: Party }
+  | { type: 'party-state'; id: string; episode: PartyEpisode; state: PartyState }
+  | { type: 'party-end'; id: string };
+
+const partyListeners = new Set<(e: PartyEvent) => void>();
+/** The watch page follows its party's changes with this. */
+export function onPartyEvent(fn: (e: PartyEvent) => void) {
+  partyListeners.add(fn);
+  return () => void partyListeners.delete(fn);
+}
+
+export async function startParty(to: string[], series: SharedSeries, episode: PartyEpisode, state?: { playing: boolean; position: number }): Promise<Party> {
+  return (await call<{ party: Party }>('POST', '/party', { to, series, episode, state })).party;
+}
+export async function joinParty(id: string): Promise<Party> {
+  socialStore.set((p) => ({ ...p, invites: p.invites.filter((x) => x.id !== id) }));
+  return (await call<{ party: Party }>('POST', `/party/${id}/join`)).party;
+}
+export function leaveParty(id: string) {
+  return call('POST', `/party/${id}/leave`).catch(() => {});
+}
+export function sendPartyState(id: string, playing: boolean, position: number, episode?: PartyEpisode) {
+  return call('POST', `/party/${id}/state`, { playing, position, episode }).catch(() => {});
+}
+export function dismissInvite(id: string) {
+  socialStore.set((p) => ({ ...p, invites: p.invites.filter((x) => x.id !== id) }));
 }
 
 export const socialStore = createStore<SocialState>({
@@ -74,6 +128,7 @@ export const socialStore = createStore<SocialState>({
   conversations: [],
   threads: {},
   open: null,
+  invites: [],
 });
 
 async function call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
@@ -99,7 +154,7 @@ export function personById(id: string) {
 export async function loadSocial() {
   try {
     const s = await call('GET', '/state');
-    socialStore.set((prev) => ({ ...prev, ...s, available: true, loaded: true }));
+    socialStore.set((prev) => ({ ...prev, ...s, invites: s.invites ?? [], available: true, loaded: true }));
   } catch {
     socialStore.set((prev) => ({ ...prev, available: false, loaded: true }));
   }
@@ -133,6 +188,19 @@ function onEvent(e: MessageEvent) {
     }
     case 'seen':
       loadSocial();
+      break;
+    case 'party-invite': {
+      socialStore.set((p) => ({ ...p, invites: [ev.party, ...p.invites.filter((x) => x.id !== ev.party.id)] }));
+      toast(`${personName(personById(ev.from))} invited you to watch ${ev.party.series.title} together (see Social)`);
+      break;
+    }
+    case 'party-end':
+      socialStore.set((p) => ({ ...p, invites: p.invites.filter((x) => x.id !== ev.id) }));
+      partyListeners.forEach((fn) => fn(ev));
+      break;
+    case 'party':
+    case 'party-state':
+      partyListeners.forEach((fn) => fn(ev));
       break;
     case 'read':
       socialStore.set((p) => ({ ...p, conversations: p.conversations.map((c) => (c.with === ev.with ? { ...c, unread: 0 } : c)) }));
@@ -193,6 +261,19 @@ export function seriesOf(m: Manga): SharedSeries {
     thumbnailUrl: m.thumbnailUrl,
     author: m.custom?.author || m.author,
     sourceName: sourceName(m.sourceId),
+  };
+}
+
+/** An anime, shared the same way (opens in Anime for the person it's sent to). */
+export function animeSeriesOf(a: Anime): SharedSeries {
+  return {
+    sourceId: a.sourceId,
+    url: a.url,
+    title: a.title,
+    thumbnailUrl: a.thumbnailUrl,
+    author: a.author,
+    sourceName: animeSourceName(a.sourceId),
+    kind: 'anime',
   };
 }
 

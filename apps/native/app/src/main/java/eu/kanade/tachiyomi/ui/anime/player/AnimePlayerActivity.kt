@@ -32,8 +32,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -63,6 +65,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -75,7 +78,12 @@ import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.animesource.model.ChapterType
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.data.anime.AniSkip
+import eu.kanade.tachiyomi.data.anime.AnimeDownloads
+import eu.kanade.tachiyomi.data.anime.TwSocial
+import android.widget.Toast
 import eu.kanade.tachiyomi.data.anime.AnimeLibrary
+import eu.kanade.tachiyomi.data.anime.AnimePicks
 import eu.kanade.tachiyomi.data.anime.AnimeRec
 import eu.kanade.tachiyomi.data.anime.AnimeSources
 import eu.kanade.tachiyomi.data.anime.AnimeVideos
@@ -112,10 +120,132 @@ class AnimePlayerActivity : BaseActivity() {
     private val controlsVisible = mutableStateOf(true)
     private val showServers = mutableStateOf(false)
     private val position = mutableStateOf(0L)
+    private val showSpeed = mutableStateOf(false)
+    /** AniSkip's opening/ending times, for sources that give none */
+    private val aniSkip = mutableStateOf<List<eu.kanade.tachiyomi.animesource.model.TimeStamp>>(emptyList())
+    private var aniSkipFor: String? = null
+    /** seconds before the next episode starts by itself */
+    private val countdown = mutableStateOf<Int?>(null)
+    private var countdownJob: Job? = null
+    private val speed = mutableStateOf(AnimePicks.speed)
+    /** "X didn't play: trying Y", while the player moves on to another server by itself */
+    private val note = mutableStateOf<String?>(null)
+
+    // videos that didn't play for this episode (server|title|url); a video you picked yourself isn't replaced
+    private val tried = mutableSetOf<String>()
+    private var manualPick = false
+    private var currentKey: String? = null
+    private var playingOffline = false
+    private var startTimeout: Job? = null
 
     private var loadJob: Job? = null
     private var resumeAt = 0L
     private var lastSaved = 0L
+
+    // ---------- watch party: play, pause, seek and the episode reach the others in it ----------
+    private var partyId: String? = null
+    private val party = mutableStateOf<TwSocial.Party?>(null)
+    private val showInvite = mutableStateOf(false)
+    private var partyOff: (() -> Unit)? = null
+    /** changes made because of the party aren't sent back */
+    private var quietUntil = 0L
+    private var pendingParty: Pair<TwSocial.PartyState, Long>? = null
+    private var expectedUrl: String? = null
+    private var lastUrl: String? = null
+
+    private fun quiet(ms: Long = 900) {
+        quietUntil = System.currentTimeMillis() + ms
+    }
+
+    private fun joinParty(id: String) {
+        partyId = id
+        TwSocial.connect()
+        partyOff = TwSocial.onPartyEvent { ev -> runOnUiThread { onPartyEvent(ev) } }
+        lifecycleScope.launch {
+            runCatching { TwSocial.joinParty(id) }
+                .onSuccess {
+                    party.value = it
+                    followParty(it.episode, it.state, minOf(System.currentTimeMillis(), it.state.at))
+                }
+                .onFailure {
+                    Toast.makeText(this@AnimePlayerActivity, it.message ?: "Couldn't join", Toast.LENGTH_SHORT).show()
+                    endParty(leave = false)
+                }
+        }
+    }
+
+    private fun endParty(leave: Boolean) {
+        val id = partyId ?: return
+        if (leave) TwSocial.leaveParty(id)
+        partyOff?.invoke()
+        partyOff = null
+        TwSocial.disconnect()
+        partyId = null
+        party.value = null
+    }
+
+    private fun onPartyEvent(ev: TwSocial.PartyEvent) {
+        when (ev) {
+            is TwSocial.PartyEvent.Changed -> if (ev.party.id == partyId) party.value = ev.party
+            is TwSocial.PartyEvent.State -> if (ev.id == partyId) {
+                followParty(ev.episode, ev.state, System.currentTimeMillis())
+                if (ev.episode.url == episode.value?.url) {
+                    val p = ev.state.position.toLong()
+                    note.value = "${TwSocial.name(ev.state.by)} ${if (ev.state.playing) "played" else "paused"} at ${p / 60}:${"%02d".format(p % 60)}"
+                    lifecycleScope.launch {
+                        delay(2500)
+                        if (!loading.value) note.value = null
+                    }
+                }
+            }
+            is TwSocial.PartyEvent.Ended -> if (ev.id == partyId) {
+                Toast.makeText(this, "The watch party ended", Toast.LENGTH_SHORT).show()
+                endParty(leave = false)
+            }
+        }
+    }
+
+    private fun followParty(ep: TwSocial.PartyEpisode, state: TwSocial.PartyState, got: Long) {
+        val cur = episode.value
+        if (cur != null && cur.url != ep.url) {
+            val list = AnimeLibrary.db.episodes(cur.animeId)
+            val match = list.find { it.url == ep.url } ?: list.find { ep.number >= 0 && it.episodeNumber == ep.number }
+            if (match == null) {
+                Toast.makeText(this, "The watch party moved to an episode this source doesn't list", Toast.LENGTH_SHORT).show()
+                return
+            }
+            expectedUrl = match.url
+            pendingParty = state to got
+            save()
+            open(match.id)
+            return
+        }
+        applyParty(state, got)
+    }
+
+    private fun applyParty(state: TwSocial.PartyState, got: Long) {
+        if (loading.value || current.value == null || player.playbackState == Player.STATE_IDLE) {
+            pendingParty = state to got
+            return
+        }
+        pendingParty = null
+        val target = (state.position * 1000).toLong() + if (state.playing) System.currentTimeMillis() - got else 0L
+        quiet()
+        if (kotlin.math.abs(player.currentPosition - target) > 1500) player.seekTo(target)
+        player.playWhenReady = state.playing
+    }
+
+    private fun sendParty(episodeChanged: Boolean = false) {
+        val id = partyId ?: return
+        if (!episodeChanged && (System.currentTimeMillis() < quietUntil || loading.value)) return
+        val ep = episode.value ?: return
+        TwSocial.sendState(
+            id,
+            if (episodeChanged) true else player.playWhenReady,
+            if (episodeChanged) 0.0 else player.currentPosition / 1000.0,
+            if (episodeChanged) TwSocial.PartyEpisode(ep.url, ep.name, ep.episodeNumber) else null,
+        )
+    }
 
     @SuppressLint("SourceLockedOrientationActivity")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -133,6 +263,7 @@ class AnimePlayerActivity : BaseActivity() {
             .setSeekForwardIncrementMs(10_000)
             .build()
         player.addListener(listener)
+        player.setPlaybackSpeed(speed.value)
 
         playerView = PlayerView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -157,7 +288,9 @@ class AnimePlayerActivity : BaseActivity() {
             },
         )
 
+        intent.getStringExtra(EXTRA_PARTY)?.let { partyId = it }
         open(intent.getStringExtra(EXTRA_EPISODE))
+        partyId?.let(::joinParty)
         lifecycleScope.launch {
             while (isActive) {
                 delay(1000)
@@ -173,7 +306,18 @@ class AnimePlayerActivity : BaseActivity() {
         open(intent.getStringExtra(EXTRA_EPISODE))
     }
 
+    /** downloads of episodes watched here, deleted once you move on (when asked to in the anime settings) */
+    private val watchedDownloads = mutableSetOf<String>()
+
+    private fun dropWatchedDownloads(keep: String? = null) {
+        val drop = watchedDownloads.filter { it != keep }
+        if (drop.isEmpty()) return
+        watchedDownloads.removeAll(drop.toSet())
+        AnimeDownloads.delete(drop)
+    }
+
     private fun open(episodeId: String?) {
+        dropWatchedDownloads(keep = episodeId)
         val ep = episodeId?.let { AnimeLibrary.db.episode(it) }
         val a = ep?.let { AnimeLibrary.db.anime(it.animeId) }
         val s = a?.let { AnimeSources.get(it.source) }
@@ -183,7 +327,16 @@ class AnimePlayerActivity : BaseActivity() {
         servers.value = null
         current.value = null
         message.value = null
+        note.value = null
         loading.value = true
+        aniSkip.value = emptyList()
+        aniSkipFor = null
+        countdownJob?.cancel()
+        countdown.value = null
+        tried.clear()
+        manualPick = false
+        playingOffline = false
+        startTimeout?.cancel()
         player.stop()
         player.clearMediaItems()
         if (ep == null || a == null) {
@@ -194,14 +347,33 @@ class AnimePlayerActivity : BaseActivity() {
             fail("This anime's extension isn't installed")
             return
         }
-        resumeAt = if (!ep.seen && ep.lastSecondSeen > 0) (ep.lastSecondSeen * 1000).toLong() else 0L
+        // in a watch party, where the party is wins over where you stopped
+        resumeAt = if (partyId == null && !ep.seen && ep.lastSecondSeen > 0) (ep.lastSecondSeen * 1000).toLong() else 0L
+        if (partyId != null) {
+            val was = lastUrl
+            lastUrl = ep.url
+            if (was != null && was != ep.url) {
+                if (expectedUrl == ep.url) expectedUrl = null else sendParty(episodeChanged = true)
+            }
+        }
+        quiet(60_000)
         loadJob?.cancel()
+        // a downloaded episode plays from the phone (its servers are still there to pick from when online)
+        if (AnimeDownloads.isDownloaded(ep.id)) {
+            playOffline(ep.id)
+            loadJob = lifecycleScope.launch {
+                runCatching { servers.value = AnimeVideos.servers(s, AnimeLibrary.toSEpisode(ep)) }
+            }
+            return
+        }
         loadJob = lifecycleScope.launch {
             try {
                 val list = AnimeVideos.servers(s, AnimeLibrary.toSEpisode(ep))
                 servers.value = list
-                val first = list.firstOrNull { !it.videos.isNullOrEmpty() }
-                val video = first?.videos?.let { vs -> vs.firstOrNull { it.preferred } ?: vs.first() }
+                // the server and quality that worked last time for this show, else the extension's preferred video
+                val chosen = AnimePicks.choose(s, a.id, list) { servers.value = it }
+                val first = chosen?.first
+                val video = chosen?.second
                 if (first == null || video == null) {
                     if (list.any { it.lazy }) {
                         loading.value = false
@@ -224,25 +396,110 @@ class AnimePlayerActivity : BaseActivity() {
         message.value = msg
     }
 
-    private fun play(serverName: String, video: Video) {
+    private fun key(serverName: String, v: Video) = "$serverName|${v.videoTitle}|${v.videoUrl}"
+
+    private fun play(serverName: String, video: Video, manual: Boolean = false) {
         val s = source ?: return
         loading.value = true
         message.value = null
-        val keep = if (current.value != null) player.currentPosition else resumeAt
+        manualPick = manual
+        playingOffline = false
+        currentKey = key(serverName, video)
+        val keep = if (current.value != null && player.currentPosition > 1000) player.currentPosition else resumeAt
+        startTimeout?.cancel()
         lifecycleScope.launch {
             try {
                 val v = AnimeVideos.resolve(s, video)
                 current.value = v
                 currentServer.value = serverName
+                applySubtitlePreference()
                 player.setMediaSource(mediaSource(s, v))
                 player.prepare()
                 if (keep > 0) player.seekTo(keep)
-                player.playWhenReady = true
+                player.playWhenReady = partyId == null // in a watch party, the party says when to play
+                // nothing within 30 s counts as not working
+                startTimeout = lifecycleScope.launch {
+                    delay(30_000)
+                    if (loading.value) fallback("This video took too long to start.")
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                fail(e.message ?: "This video could not be loaded")
+                fallback(e.message ?: "This video could not be loaded")
             }
         }
+    }
+
+    private fun playOffline(episodeId: String) {
+        val item = AnimeDownloads.mediaSource(this, episodeId) ?: return fail("This download can't be played")
+        playingOffline = true
+        manualPick = true
+        currentKey = null
+        current.value = Video(videoUrl = "", videoTitle = "Downloaded", initialized = true)
+        currentServer.value = null
+        applySubtitlePreference()
+        player.setMediaSource(item)
+        player.prepare()
+        if (resumeAt > 0) player.seekTo(resumeAt)
+        player.playWhenReady = partyId == null
+    }
+
+    /** The video didn't play: try the next server (or quality) not tried yet, unless you picked it yourself. */
+    private fun fallback(msg: String) {
+        startTimeout?.cancel()
+        currentKey?.let(tried::add)
+        val list = servers.value
+        val s = source
+        val curServer = currentServer.value
+        if (manualPick || list.isNullOrEmpty() || s == null) {
+            note.value = null
+            fail(msg)
+            return
+        }
+        lifecycleScope.launch {
+            var all: List<AnimeVideos.Server> = list
+            val start = all.indexOfFirst { it.name == curServer }.coerceAtLeast(0)
+            var pick: Pair<AnimeVideos.Server, Video>? = null
+            // first each other server's preferred video, then any other video of them all
+            for (k in 1..all.size) {
+                val i = (start + k) % all.size
+                if (all[i].lazy && all[i].videos == null) {
+                    val loaded = AnimeVideos.load(s, all[i].hoster, all[i].name)
+                    all = all.toMutableList().also { it[i] = loaded }
+                    servers.value = all
+                }
+                val vs = all[i].videos.orEmpty()
+                val v = (listOfNotNull(vs.firstOrNull { it.preferred }) + vs).firstOrNull { key(all[i].name, it) !in tried }
+                if (v != null && i != start) {
+                    pick = all[i] to v
+                    break
+                }
+            }
+            if (pick == null) {
+                pick = all.firstNotNullOfOrNull { sv -> sv.videos.orEmpty().firstOrNull { key(sv.name, it) !in tried }?.let { sv to it } }
+            }
+            val p = pick
+            if (p == null) {
+                note.value = null
+                fail("$msg None of the other servers worked either.")
+                return@launch
+            }
+            val from = listOfNotNull(curServer, current.value?.let(AnimeVideos::label)).joinToString(" · ")
+            note.value = "$from didn't play: trying ${p.first.name} · ${AnimeVideos.label(p.second)}"
+            play(p.first.name, p.second)
+        }
+    }
+
+    /** Starts with the subtitle language picked last time for this show (none, when it was turned off). */
+    private fun applySubtitlePreference() {
+        val pick = anime?.id?.let { AnimePicks.get(it) }
+        pick?.audio?.let { a ->
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguage(a).build()
+        }
+        val lang = pick?.subtitle ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, lang.isEmpty())
+            .setPreferredTextLanguage(lang.ifEmpty { null })
+            .build()
     }
 
     private fun mediaSource(s: AnimeCatalogueSource, v: Video): MediaSource {
@@ -294,30 +551,97 @@ class AnimePlayerActivity : BaseActivity() {
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
-                Player.STATE_READY -> loading.value = false
+                Player.STATE_READY -> {
+                    loading.value = false
+                    note.value = null
+                    startTimeout?.cancel()
+                    // remember what worked, to start there next time
+                    val a = anime
+                    val v = current.value
+                    if (a != null && v != null && !playingOffline) {
+                        currentServer.value?.let { AnimePicks.save(a.id, server = it, quality = AnimeVideos.label(v)) }
+                    }
+                    loadAniSkip()
+                    quiet()
+                    pendingParty?.let { (st, got) -> applyParty(st, got) }
+                }
                 Player.STATE_BUFFERING -> Unit
                 Player.STATE_ENDED -> {
                     save(ended = true)
-                    next()?.let { open(it.id) }
+                    val n = next()
+                    if (n != null && AnimePicks.autoplay) startCountdown(n)
                 }
                 else -> Unit
             }
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) sendParty()
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) sendParty()
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             save()
-            fail("Couldn't play this video (${error.errorCodeName}). Try another server.")
+            fallback("Couldn't play this video (${error.errorCodeName}).")
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            // remember the subtitle language picked (or none) once the video is playing
+            val a = anime ?: return
+            if (loading.value) return
+            // and the audio picked, when there's a choice (a dub, say)
+            val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+            if (audio.size > 1) {
+                audio.firstOrNull { it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+                    ?.let { f -> (f.language ?: f.label)?.let { AnimePicks.save(a.id, audio = it) } }
+            }
+            val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+            if (text.isEmpty()) return
+            val selected = text.firstOrNull { it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+            AnimePicks.save(a.id, subtitle = selected?.let { it.language ?: it.label ?: "" } ?: "")
         }
     }
 
     private fun save(ended: Boolean = false) {
         val ep = episode.value ?: return
         if (current.value == null) return
+        if (loading.value && player.currentPosition < 1000) return
         val total = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         val at = if (ended) total else player.currentPosition
         if (at <= 0) return
         lastSaved = System.currentTimeMillis()
-        AnimeLibrary.saveProgress(ep, at / 1000.0, total / 1000.0)
+        val finished = AnimeLibrary.saveProgress(ep, at / 1000.0, total / 1000.0)
+        if (finished && eu.kanade.tachiyomi.data.anime.AnimeSettings.deleteAfterWatching && AnimeDownloads.isDownloaded(ep.id)) {
+            watchedDownloads += ep.id
+        }
+    }
+
+    /** AniSkip's times for this episode, when the video has none of its own. */
+    private fun loadAniSkip() {
+        val ep = episode.value ?: return
+        val a = anime ?: return
+        if (aniSkipFor == ep.id || current.value?.timestamps?.isNotEmpty() == true) return
+        aniSkipFor = ep.id
+        val length = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.div(1000.0) ?: 0.0
+        lifecycleScope.launch {
+            val list = AniSkip.times(a.title, ep.episodeNumber, length)
+            if (episode.value?.id == ep.id) aniSkip.value = list
+        }
+    }
+
+    private fun startCountdown(n: EpisodeRec) {
+        countdownJob?.cancel()
+        countdownJob = lifecycleScope.launch {
+            for (s in 5 downTo 1) {
+                countdown.value = s
+                delay(1000)
+            }
+            countdown.value = null
+            open(n.id)
+        }
     }
 
     /** The episode after this one (the source lists newest first). */
@@ -343,6 +667,8 @@ class AnimePlayerActivity : BaseActivity() {
 
     override fun onDestroy() {
         save()
+        endParty(leave = true)
+        dropWatchedDownloads()
         loadJob?.cancel()
         player.release()
         super.onDestroy()
@@ -391,8 +717,23 @@ class AnimePlayerActivity : BaseActivity() {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    TextButton(onClick = { showSpeed.value = true }) {
+                        Icon(Icons.Filled.Speed, contentDescription = "Playback speed", tint = androidx.compose.ui.graphics.Color.White)
+                        Spacer(Modifier.width(4.dp))
+                        Text("${speed.value.toString().removeSuffix(".0")}×", color = androidx.compose.ui.graphics.Color.White)
+                    }
                     IconButton(onClick = { showServers.value = true }) {
                         Icon(Icons.Filled.Dns, contentDescription = "Servers and quality", tint = androidx.compose.ui.graphics.Color.White)
+                    }
+                    if (TwSocial.enabled) {
+                        val p = party.value
+                        TextButton(onClick = { if (partyId == null) showInvite.value = true else endParty(leave = true) }) {
+                            Icon(Icons.Filled.Groups, contentDescription = if (p != null) "Leave the watch party" else "Watch together", tint = if (p != null) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.White)
+                            if (p != null) {
+                                Spacer(Modifier.width(4.dp))
+                                Text("${p.members.size}", color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                     }
                     if (next() != null) {
                         IconButton(onClick = { save(); next()?.let { open(it.id) } }) {
@@ -403,7 +744,13 @@ class AnimePlayerActivity : BaseActivity() {
             }
             SkipButton(Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 16.dp, bottom = 96.dp))
             if (busy && msg == null) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp), color = androidx.compose.ui.graphics.Color.White)
+                Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(Modifier.size(48.dp), color = androidx.compose.ui.graphics.Color.White)
+                    note.value?.let {
+                        Spacer(Modifier.size(12.dp))
+                        Text(it, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
             if (msg != null) {
                 Column(
@@ -422,13 +769,101 @@ class AnimePlayerActivity : BaseActivity() {
             }
         }
         if (showServers.value) ServersDialog()
+        if (showSpeed.value) SpeedDialog()
+        if (showInvite.value) {
+            val a = anime
+            val ep = episode.value
+            if (a != null && ep != null) {
+                eu.kanade.tachiyomi.ui.anime.SocialPeopleDialog("Watch together", "Invite", withNote = false, onDismiss = { showInvite.value = false }) { to, _ ->
+                    val p = TwSocial.startParty(
+                        to, TwSocial.seriesOf(a), TwSocial.PartyEpisode(ep.url, ep.name, ep.episodeNumber),
+                        player.playWhenReady, player.currentPosition / 1000.0,
+                    )
+                    lastUrl = ep.url
+                    joinParty(p.id)
+                    Toast.makeText(this@AnimePlayerActivity, "Invited: they'll see it under Social", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        countdown.value?.let { s ->
+            val n = next()
+            if (n != null) {
+                AlertDialog(
+                    onDismissRequest = {
+                        countdownJob?.cancel()
+                        countdown.value = null
+                    },
+                    title = { Text("Next episode in $s s") },
+                    text = { Text(AnimeLibrary.label(n)) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            countdownJob?.cancel()
+                            countdown.value = null
+                            open(n.id)
+                        }) { Text("Play now") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            countdownJob?.cancel()
+                            countdown.value = null
+                        }) { Text("Cancel") }
+                    },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun SpeedDialog() {
+        AlertDialog(
+            onDismissRequest = { showSpeed.value = false },
+            confirmButton = { TextButton(onClick = { showSpeed.value = false }) { Text("Close") } },
+            title = { Text("Playback speed") },
+            text = {
+                Column {
+                    var auto by androidx.compose.runtime.remember { mutableStateOf(AnimePicks.autoplay) }
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            auto = !auto
+                            AnimePicks.autoplay = auto
+                        }.padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Play the next episode by itself", modifier = Modifier.weight(1f))
+                        androidx.compose.material3.Switch(checked = auto, onCheckedChange = {
+                            auto = it
+                            AnimePicks.autoplay = it
+                        })
+                    }
+                    HorizontalDivider()
+                    listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { s ->
+                        val selected = speed.value == s
+                        Text(
+                            "${s.toString().removeSuffix(".0")}×",
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    speed.value = s
+                                    AnimePicks.speed = s
+                                    player.setPlaybackSpeed(s)
+                                    showSpeed.value = false
+                                }
+                                .padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            },
+        )
     }
 
     /** "Skip opening" while the extension says one is playing, otherwise 85 s forward while the controls show. */
     @Composable
     private fun SkipButton(modifier: Modifier) {
         val at by position
-        val stamp = current.value?.timestamps?.firstOrNull { at / 1000.0 >= it.start && at / 1000.0 < it.end - 1 }
+        val stamps = current.value?.timestamps?.takeIf { it.isNotEmpty() } ?: aniSkip.value
+        val stamp = stamps.firstOrNull { at / 1000.0 >= it.start && at / 1000.0 < it.end - 1 }
         if (stamp != null) {
             val name = when (stamp.type) {
                 ChapterType.Opening, ChapterType.MixedOp -> "Skip opening"
@@ -495,7 +930,8 @@ class AnimePlayerActivity : BaseActivity() {
                                     .fillMaxWidth()
                                     .clickable {
                                         showServers.value = false
-                                        play(server.name, v)
+                                        note.value = null
+                                        play(server.name, v, manual = true)
                                     }
                                     .padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
                             )
@@ -508,6 +944,7 @@ class AnimePlayerActivity : BaseActivity() {
 
     companion object {
         private const val EXTRA_EPISODE = "episode"
+        const val EXTRA_PARTY = "party"
 
         fun intent(context: Context, episodeId: String): Intent =
             Intent(context, AnimePlayerActivity::class.java).putExtra(EXTRA_EPISODE, episodeId)

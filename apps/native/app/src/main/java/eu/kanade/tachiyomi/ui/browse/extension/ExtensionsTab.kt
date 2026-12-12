@@ -45,7 +45,7 @@ fun extensionsTab(
             ),
             AppBar.OverflowAction(
                 title = stringResource(MR.strings.extensionStores),
-                onClick = { navigator.push(ExtensionStoresScreen()) },
+                onClick = { navigator.push(ExtensionStoresScreen(anime = false)) },
             ),
         ),
         content = { contentPadding, _ ->

@@ -44,6 +44,8 @@ export async function syncEpisodes(anime: Anime, list: SEpisode[]): Promise<Epis
   const seen = new Set<string>();
   const puts: Episode[] = [];
   const added: Episode[] = [];
+  // a show's first episode list isn't "new episodes" in Updates: it counts from when it joined the library
+  const first = existing.size === 0 && anime.dateAdded > 0 ? Math.min(anime.dateAdded, now) : now;
   list.forEach((s, i) => {
     const id = episodeId(anime.id, s.url);
     if (seen.has(id)) return;
@@ -57,7 +59,7 @@ export async function syncEpisodes(anime: Anime, list: SEpisode[]): Promise<Epis
       scanlator: s.scanlator,
       episodeNumber: s.episodeNumber,
       dateUpload: s.dateUpload || old?.dateUpload || 0,
-      dateFetch: old?.dateFetch ?? now,
+      dateFetch: old?.dateFetch ?? first,
       sourceOrder: i,
       seen: old?.seen ?? false,
       bookmark: old?.bookmark ?? false,
@@ -193,3 +195,55 @@ export function formatSeconds(s: number) {
 export const animePath = (id: string) => `/anime/${encodeURIComponent(id)}`;
 export const watchPath = (episode: string) => `/watch/${encodeURIComponent(episode)}`;
 export const animeSourcePath = (sourceId: string) => `/anime/source/${sourceId}`;
+
+/**
+ * Moves a show to another source (as Tachiyomi's migrate): the new entry takes its place in the library with its
+ * categories, and the episodes you watched (matched by number) keep their progress. The old one leaves the library.
+ */
+export async function migrateAnime(old: Anime, sourceId: string, s: SAnime) {
+  const target = await upsertAnime(sourceId, s);
+  if (target.id === old.id) return target;
+  await refreshAnime(target);
+  const oldEps = await db.episodes.where('animeId').equals(old.id).toArray();
+  const newEps = await db.episodes.where('animeId').equals(target.id).toArray();
+  const byNumber = new Map(newEps.filter((e) => e.episodeNumber >= 0).map((e) => [e.episodeNumber, e]));
+  const oldHistory = await db.animeHistory.where('animeId').equals(old.id).toArray();
+  await db.transaction('rw', db.anime, db.episodes, db.animeHistory, async () => {
+    for (const e of oldEps) {
+      if (!e.seen && !e.bookmark && !(e.lastSecondSeen > 0)) continue;
+      const n = byNumber.get(e.episodeNumber);
+      if (!n) continue;
+      await db.episodes.update(n.id, {
+        seen: n.seen || e.seen,
+        bookmark: n.bookmark || e.bookmark,
+        lastSecondSeen: n.seen || e.seen ? 0 : Math.max(n.lastSecondSeen ?? 0, e.lastSecondSeen ?? 0),
+      });
+      const h = oldHistory.find((x) => x.episodeId === e.id);
+      if (h) await db.animeHistory.put({ episodeId: n.id, animeId: target.id, lastWatched: h.lastWatched });
+    }
+    await db.anime.update(target.id, {
+      favorite: 1,
+      dateAdded: old.dateAdded || Date.now(),
+      categories: old.categories ?? [],
+      episodeOrder: old.episodeOrder,
+    });
+    await db.anime.update(old.id, { favorite: 0, categories: [] });
+  });
+  return target;
+}
+
+/** The episode a watch party is on, as a local episode id (adds the show and loads its episodes when needed). */
+export async function partyEpisodeId(series: { sourceId: string; url: string; title: string; thumbnailUrl?: string; author?: string }, ep: { url: string; number: number }) {
+  const a = await upsertAnime(series.sourceId, { url: series.url, title: series.title, thumbnailUrl: series.thumbnailUrl, author: series.author } as SAnime);
+  const find = async () => {
+    const list = await db.episodes.where('animeId').equals(a.id).toArray();
+    return list.find((e) => e.url === ep.url) ?? (ep.number >= 0 ? list.find((e) => e.episodeNumber === ep.number) : undefined);
+  };
+  let e = await find();
+  if (!e) {
+    await refreshAnime(a, { details: !a.initialized, episodes: true });
+    e = await find();
+  }
+  if (!e) throw new Error("This episode isn't in the source's list");
+  return e.id;
+}

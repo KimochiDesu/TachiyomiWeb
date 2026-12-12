@@ -96,7 +96,7 @@ export default function AnimeSourceBrowse() {
     return (
       <div>
         <TopBar back title={animeSourceName(sourceId)} />
-        <Empty message="This anime source isn't installed. Install its extension from Browse → Extensions." />
+        <Empty message="This anime source isn't installed. Install its extension from Anime → Extensions." />
       </div>
     );
 

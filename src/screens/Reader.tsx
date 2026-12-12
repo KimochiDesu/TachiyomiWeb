@@ -4,11 +4,12 @@ import { Icon, IconButton, RadioRow, Sheet, Spinner, Switch, Tabs } from '../com
 import { db, displayTitle, type Chapter, type Manga, type ReadingMode } from '../db';
 import { getChapterPages } from '../lib/downloads';
 import { useImageSrc } from '../lib/images';
-import { getMangaChapters, markChapters, readingOrder } from '../lib/library';
+import { getMangaChapters, markChapters, readingOrder, refreshManga } from '../lib/library';
 import { mangaPath, readerPath } from '../lib/routes';
 import { errorMessage, toast } from '../lib/store';
 import { setSettings, useSettings, type ReaderBg, type ScaleType, type Settings, type TapLayout } from '../settings';
 import { getSource } from '../sources';
+import { backTo } from '../lib/navHistory';
 import './reader.css';
 
 type Mode = Exclude<ReadingMode, 'default'>;
@@ -56,6 +57,19 @@ function zoneFor(layout: TapLayout, x: number, y: number): Zone {
   }
 }
 
+/** Fetch the entry's chapter list again and find this chapter in it: by link, else by number. */
+async function refreshChapterFor(m: Manga, ch: Chapter): Promise<Chapter | undefined> {
+  const owner = ch.mangaId === m.id ? m : await db.manga.get(ch.mangaId);
+  if (!owner || !getSource(owner.sourceId)) return undefined;
+  await refreshManga(owner, { details: false });
+  const same = await db.chapters.get(ch.id);
+  if (same) return same;
+  if (ch.chapterNumber < 0) return undefined;
+  const list = await db.chapters.where('mangaId').equals(owner.id).toArray();
+  const twins = list.filter((c) => c.chapterNumber === ch.chapterNumber);
+  return twins.find((c) => (c.scanlator ?? '') === (ch.scanlator ?? '')) ?? twins[0];
+}
+
 export default function Reader() {
   const { chapterId = '' } = useParams();
   const nav = useNavigate();
@@ -74,13 +88,28 @@ export default function Reader() {
   const zoomHintTimer = useRef<number>();
   const [startAtEnd, setStartAtEnd] = useState(false);
   const openedAt = useRef(Date.now());
+  // webtoon modes: the chapters joined one after another, as in the app; resetKey changes on a full load
+  const [segments, setSegments] = useState<Segment[]>([]);
+  const segmentsRef = useRef<Segment[]>([]);
+  segmentsRef.current = segments;
+  const [resetKey, setResetKey] = useState(0);
+  const pagedRef = useRef(false);
 
   // ---- load chapter ----
   useEffect(() => {
     let alive = true;
-    setPages(null);
     setError(undefined);
-    setZoomLevel(1);
+    // a chapter already joined below the one before it: just make it the current one
+    const joined = pagedRef.current ? undefined : segmentsRef.current.find((x) => x.chapter.id === chapterId);
+    if (joined) {
+      setChapter(joined.chapter);
+      setPages(joined.pages);
+      openedAt.current = Date.now();
+      recordHistory(joined.chapter);
+      return;
+    }
+    setPages(null);
+    setSegments([]);
     (async () => {
       const ch = await db.chapters.get(chapterId);
       if (!ch) throw new Error('Chapter not found');
@@ -92,26 +121,43 @@ export default function Reader() {
       const list = readingOrder(m, await getMangaChapters(m));
       if (!alive) return;
       setManga(m);
+      setZoomLevel(savedZoom(m.id));
       setChapter(ch);
       setOrder(list);
-      const p = await getChapterPages(m, ch);
+      let p: string[];
+      try {
+        p = await getChapterPages(m, ch);
+      } catch (e) {
+        // the source may have moved its chapters to new links ("Refresh Chapter List"): fetch the list again
+        // and open the same chapter under its new link
+        const fresh = await refreshChapterFor(m, ch).catch(() => undefined);
+        if (!alive) return;
+        if (fresh && fresh.id !== ch.id) return void nav(readerPath(fresh.id), { replace: true });
+        if (!fresh) throw e;
+        p = await getChapterPages(m, fresh);
+      }
       if (!alive) return;
       if (!p.length) throw new Error('This chapter has no pages');
       setPages(p);
+      setSegments([{ chapter: ch, pages: p }]);
+      setResetKey((k) => k + 1);
       const start = startAtEnd ? p.length - 1 : ch.read ? 0 : Math.min(ch.lastPageRead, p.length - 1);
       setStartAtEnd(false);
       setPage(start);
       openedAt.current = Date.now();
-      if (!st.incognito) {
-        const prev = await db.history.get(ch.id);
-        await db.history.put({ chapterId: ch.id, mangaId: ch.mangaId, lastRead: Date.now(), timeRead: prev?.timeRead ?? 0 });
-      }
+      await recordHistory(ch);
     })().catch((e) => alive && setError(errorMessage(e)));
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapterId]);
+
+  async function recordHistory(ch: Chapter) {
+    if (st.incognito) return;
+    const prev = await db.history.get(ch.id);
+    await db.history.put({ chapterId: ch.id, mangaId: ch.mangaId, lastRead: Date.now(), timeRead: prev?.timeRead ?? 0 });
+  }
 
   // ---- reading time ----
   useEffect(() => {
@@ -146,15 +192,17 @@ export default function Reader() {
 
   const mode: Mode = manga?.readingMode && manga.readingMode !== 'default' ? manga.readingMode : st.readingMode;
   const paged = mode === 'ltr' || mode === 'rtl' || mode === 'vertical';
-  const idx = chapter ? order.findIndex((c) => c.id === chapter.id) : -1;
-  const pickNext = (dir: 1 | -1) => {
-    for (let i = idx + dir; i >= 0 && i < order.length; i += dir) {
+  pagedRef.current = paged;
+  const neighbour = (c: Chapter | undefined, dir: 1 | -1) => {
+    const i0 = c ? order.findIndex((x) => x.id === c.id) : -1;
+    if (i0 < 0) return undefined;
+    for (let i = i0 + dir; i >= 0 && i < order.length; i += dir) {
       if (!st.skipRead || !order[i].read || dir === -1) return order[i];
     }
     return undefined;
   };
-  const nextCh = idx >= 0 ? pickNext(1) : undefined;
-  const prevCh = idx >= 0 ? pickNext(-1) : undefined;
+  const nextCh = neighbour(chapter, 1);
+  const prevCh = neighbour(chapter, -1);
 
   // ---- progress saving ----
   const saveTimer = useRef<number>();
@@ -175,7 +223,13 @@ export default function Reader() {
   const goChapter = useCallback(
     (c: Chapter | undefined, atEnd = false) => {
       if (!c) return toast(atEnd ? 'There is no previous chapter' : 'There is no next chapter');
-      setStartAtEnd(atEnd);
+      const joined = !pagedRef.current && segmentsRef.current.find((x) => x.chapter.id === c.id);
+      if (joined) {
+        // already shown in the joined view: scroll there
+        const p = atEnd ? joined.pages.length - 1 : 0;
+        setPage(p);
+        document.getElementById(`wt-page-${c.id}-${p}`)?.scrollIntoView();
+      } else setStartAtEnd(atEnd);
       nav(readerPath(c.id), { replace: true });
     },
     [nav],
@@ -234,13 +288,14 @@ export default function Reader() {
           const frac = (el.scrollTop + window.innerHeight / 2) / el.scrollHeight;
           requestAnimationFrame(() => requestAnimationFrame(() => (el.scrollTop = frac * el.scrollHeight - window.innerHeight / 2)));
         }
+        if (manga) localStorage.setItem(ZOOM_KEY + manga.id, String(v));
         return v;
       });
       setZoomHint(true);
       clearTimeout(zoomHintTimer.current);
       zoomHintTimer.current = window.setTimeout(() => setZoomHint(false), 1000);
     },
-    [paged],
+    [paged, manga],
   );
   // Ctrl + wheel (and trackpad pinch, which browsers report the same way) zooms the pages, not the site
   useEffect(() => {
@@ -253,13 +308,50 @@ export default function Reader() {
     return () => window.removeEventListener('wheel', onWheel);
   }, [setZoom, sheet]);
 
+  // ---- joined chapters (webtoon modes) ----
+  const lastSeg = segments[segments.length - 1];
+  const tailNext = neighbour(lastSeg?.chapter, 1);
+  const headPrev = neighbour(segments[0]?.chapter, -1);
+  const joining = useRef<string>();
+  useEffect(() => {
+    if (paged || !manga || !pages || !chapter || !tailNext || !lastSeg || lastSeg.chapter.id !== chapter.id) return;
+    if (page < pages.length - 4 || joining.current === tailNext.id) return;
+    joining.current = tailNext.id;
+    getChapterPages(manga, tailNext)
+      .then((p) => {
+        if (!p.length || segmentsRef.current[segmentsRef.current.length - 1]?.chapter.id !== lastSeg.chapter.id) return;
+        setSegments((s) => [...s, { chapter: tailNext, pages: p }]);
+      })
+      .catch(() => {}); // the "Next chapter" button stays as before
+  }, [paged, manga, pages, chapter, page, tailNext, lastSeg]);
+
+  const onWebtoonPage = useCallback(
+    (id: string, p: number) => {
+      const cur = chapter;
+      if (!cur || id === cur.id) return setPage(p);
+      const segs = segmentsRef.current;
+      const from = segs.findIndex((x) => x.chapter.id === cur.id);
+      const to = segs.findIndex((x) => x.chapter.id === id);
+      if (to < 0) return;
+      // scrolled past the end of a chapter into the next one: that one is read
+      if (to > from && from >= 0 && !st.incognito) {
+        const done = segs[from];
+        db.chapters.update(done.chapter.id, { lastPageRead: done.pages.length - 1 });
+        if (!done.chapter.read) markChapters([done.chapter.id], { read: true });
+      }
+      setPage(p);
+      nav(readerPath(id), { replace: true });
+    },
+    [chapter, nav, st.incognito],
+  );
+
   // ---- keyboard ----
   const webtoonRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (sheet || (e.target as HTMLElement)?.tagName === 'INPUT' || document.querySelector('.scrim')) return;
       const k = e.key;
-      if (k === 'Escape') return menu ? setMenu(false) : nav(manga ? mangaPath(manga.id) : '/library');
+      if (k === 'Escape') return menu ? setMenu(false) : backTo(nav, manga ? mangaPath(manga.id) : '/library');
       if (k === 'm' || k === 'Enter') return setMenu((v) => !v);
       if (k === 'n') return goChapter(nextCh);
       if (k === 'p') return goChapter(prevCh, true);
@@ -333,9 +425,11 @@ export default function Reader() {
                 Open in browser
               </a>
             )}
-            <button className="btn text" onClick={() => setMenu(true)}>
-              Menu
-            </button>
+            {manga && (
+              <button className="btn text" onClick={() => backTo(nav, mangaPath(manga.id))}>
+                Chapters
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -388,20 +482,19 @@ export default function Reader() {
       {pages && !paged && (
         <Webtoon
           ref={webtoonRef}
-          pages={pages}
+          segments={segments.length ? segments : chapter ? [{ chapter, pages }] : []}
           gap={mode === 'continuous' || st.webtoonGap}
           padding={st.webtoonPadding}
           zoom={zoom}
           filter={filter}
           startPage={page}
-          chapterId={chapterId}
-          onPage={setPage}
+          resetKey={resetKey}
+          onPage={onWebtoonPage}
           onTap={onTap}
-          next={nextCh}
-          current={chapter}
+          next={tailNext}
           autoNext={st.autoNextChapter}
-          onNext={() => goChapter(nextCh)}
-          onPrev={prevCh ? () => goChapter(prevCh, true) : undefined}
+          onNext={() => goChapter(tailNext)}
+          onPrev={headPrev ? () => goChapter(headPrev, true) : undefined}
         />
       )}
 
@@ -414,7 +507,7 @@ export default function Reader() {
       {menu && (
         <>
           <div className="reader-top">
-            <IconButton icon="arrow_back" label="Back" onClick={() => nav(manga ? mangaPath(manga.id) : '/library', { replace: true })} />
+            <IconButton icon="arrow_back" label="Back" onClick={() => backTo(nav, manga ? mangaPath(manga.id) : '/library')} />
             <div className="title" style={{ flex: 1, minWidth: 0 }}>
               <div className="ellipsis" style={{ fontSize: 16 }}>
                 {title}
@@ -449,7 +542,7 @@ export default function Reader() {
                   onChange={(e) => {
                     const p = Number(e.target.value);
                     setPage(p);
-                    if (!paged) document.getElementById(`wt-page-${p}`)?.scrollIntoView();
+                    if (!paged && chapter) document.getElementById(`wt-page-${chapter.id}-${p}`)?.scrollIntoView();
                   }}
                 />
                 <span>{total}</span>
@@ -559,34 +652,48 @@ function Transition({ current, next, onGo }: { current?: Chapter; next?: Chapter
   );
 }
 
+interface Segment {
+  chapter: Chapter;
+  pages: string[];
+}
+
+const ZOOM_KEY = 'readerZoom:';
+/** The zoom last used for this entry, so the next chapter opens the same */
+function savedZoom(mangaId: string) {
+  const v = Number(localStorage.getItem(ZOOM_KEY + mangaId));
+  return v > 0 ? v : 1;
+}
+
 const Webtoon = forwardRef<
   HTMLDivElement,
   {
-    pages: string[];
+    segments: Segment[];
     gap: boolean;
     padding: number;
     zoom: number;
     filter: string;
     startPage: number;
-    chapterId: string;
-    onPage: (p: number) => void;
+    resetKey: number;
+    onPage: (chapterId: string, p: number) => void;
     onTap: (e: React.MouseEvent) => void;
-    current?: Chapter;
     next?: Chapter;
     autoNext: boolean;
     onNext: () => void;
     onPrev?: () => void;
   }
->(function Webtoon({ pages, gap, padding, zoom, filter, startPage, chapterId, onPage, onTap, current, next, autoNext, onNext, onPrev }, ref) {
+>(function Webtoon({ segments, gap, padding, zoom, filter, startPage, resetKey, onPage, onTap, next, autoNext, onNext, onPrev }, ref) {
   const container = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const first = segments[0];
+  const last = segments[segments.length - 1];
 
-  // restore position
+  // restore position (only on a full load: joining the next chapter keeps the scroll)
   useEffect(() => {
     window.scrollTo(0, 0);
-    if (startPage > 0) requestAnimationFrame(() => document.getElementById(`wt-page-${startPage}`)?.scrollIntoView());
+    if (startPage > 0 && first)
+      requestAnimationFrame(() => document.getElementById(`wt-page-${first.chapter.id}-${startPage}`)?.scrollIntoView());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chapterId]);
+  }, [resetKey]);
 
   // current page = the one crossing the middle of the screen
   useEffect(() => {
@@ -594,23 +701,27 @@ const Webtoon = forwardRef<
     if (!els) return;
     const io = new IntersectionObserver(
       (entries) => {
-        for (const e of entries) if (e.isIntersecting) onPage(Number((e.target as HTMLElement).dataset.page));
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          const d = (e.target as HTMLElement).dataset;
+          onPage(d.chapter!, Number(d.page));
+        }
       },
       { rootMargin: '-50% 0px -50% 0px' },
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [pages, onPage]);
+  }, [segments, onPage]);
 
   // reaching the end
   useEffect(() => {
     const el = endRef.current;
-    if (!el) return;
+    if (!el || !last) return;
     let timer: number | undefined;
     const io = new IntersectionObserver(
       (e) => {
         if (e[0].isIntersecting) {
-          onPage(pages.length - 1);
+          onPage(last.chapter.id, last.pages.length - 1);
           if (autoNext && next) timer = window.setTimeout(onNext, 1200);
         } else clearTimeout(timer);
       },
@@ -621,7 +732,7 @@ const Webtoon = forwardRef<
       io.disconnect();
       clearTimeout(timer);
     };
-  }, [pages, autoNext, next, onNext, onPage]);
+  }, [last, autoNext, next, onNext, onPage]);
 
   return (
     <div ref={ref} onClick={onTap}>
@@ -637,14 +748,24 @@ const Webtoon = forwardRef<
             </button>
           </div>
         )}
-        {pages.map((p, i) => (
-          <div key={p} id={`wt-page-${i}`} data-page={i}>
-            <ReaderImage src={p} index={i} />
+        {segments.map((seg, si) => (
+          <div key={seg.chapter.id} id={`wt-seg-${seg.chapter.id}`}>
+            {si > 0 && (
+              <div className="chapter-join">
+                <span>Finished: {segments[si - 1].chapter.name}</span>
+                <span>Next: {seg.chapter.name}</span>
+              </div>
+            )}
+            {seg.pages.map((p, i) => (
+              <div key={p} id={`wt-page-${seg.chapter.id}-${i}`} data-chapter={seg.chapter.id} data-page={i}>
+                <ReaderImage src={p} index={i} />
+              </div>
+            ))}
           </div>
         ))}
       </div>
       <div ref={endRef}>
-        <Transition current={current} next={next} onGo={onNext} />
+        <Transition current={last?.chapter} next={next} onGo={onNext} />
       </div>
     </div>
   );

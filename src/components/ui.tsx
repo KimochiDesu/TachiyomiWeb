@@ -40,13 +40,13 @@ export function IconButton({
   );
 }
 
-export function BackButton({ to }: { to?: string }) {
+export function BackButton({ to, onBack }: { to?: string; onBack?: () => void }) {
   const nav = useNavigate();
   return (
     <IconButton
       icon="arrow_back"
       label="Back"
-      onClick={() => (to ? nav(to) : window.history.length > 1 ? nav(-1) : nav('/'))}
+      onClick={() => (onBack ? onBack() : to ? nav(to) : window.history.length > 1 ? nav(-1) : nav('/'))}
     />
   );
 }
@@ -56,6 +56,7 @@ export function TopBar({
   subtitle,
   back,
   backTo,
+  onBack,
   actions,
   children,
   raised,
@@ -65,6 +66,8 @@ export function TopBar({
   subtitle?: ReactNode;
   back?: boolean;
   backTo?: string;
+  /** what Back does, instead of going back in the history (or to backTo) */
+  onBack?: () => void;
   actions?: ReactNode;
   children?: ReactNode;
   raised?: boolean;
@@ -72,7 +75,7 @@ export function TopBar({
 }) {
   return (
     <header className={`topbar${raised ? ' raised' : ''}${className ? ` ${className}` : ''}`}>
-      {back && <BackButton to={backTo} />}
+      {back && <BackButton to={backTo} onBack={onBack} />}
       {children ?? (
         <div className="title" style={back ? { paddingLeft: 4 } : undefined}>
           {title}

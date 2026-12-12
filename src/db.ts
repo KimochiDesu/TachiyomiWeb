@@ -232,6 +232,8 @@ class TachiyomiDB extends Dexie {
   anime!: Table<Anime, string>;
   episodes!: Table<Episode, string>;
   animeHistory!: Table<AnimeHistory, string>;
+  /** the anime library's own categories (as Aniyomi keeps them apart from manga ones); ids are big random numbers */
+  animeCategories!: Table<Category, number>;
 
   constructor() {
     super('tachiyomi-web');
@@ -253,6 +255,7 @@ class TachiyomiDB extends Dexie {
       episodes: 'id, animeId, dateFetch, dateUpload',
       animeHistory: 'episodeId, animeId, lastWatched',
     });
+    this.version(4).stores({ animeCategories: 'id, order' });
   }
 }
 

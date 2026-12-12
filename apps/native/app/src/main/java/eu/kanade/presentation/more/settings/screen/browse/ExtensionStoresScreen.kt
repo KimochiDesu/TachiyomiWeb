@@ -17,8 +17,10 @@ import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import tachiyomi.presentation.core.screens.LoadingScreen
 
+/** Tachiyomi Web: [anime] true lists anime extension stores, false manga ones, null (Settings) all of them. */
 class ExtensionStoresScreen(
     private val url: String? = null,
+    private val anime: Boolean? = null,
 ) : Screen() {
 
     @Composable
@@ -26,7 +28,7 @@ class ExtensionStoresScreen(
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
 
-        val screenModel = rememberScreenModel { ExtensionStoresScreenModel() }
+        val screenModel = rememberScreenModel { ExtensionStoresScreenModel(anime) }
         val state by screenModel.state.collectAsState()
 
         LaunchedEffect(url) {
@@ -42,6 +44,23 @@ class ExtensionStoresScreen(
 
         ExtensionStoresScreen(
             state = successState,
+            title = when (anime) {
+                true -> "Anime extension stores"
+                false -> "Manga extension stores"
+                null -> null
+            },
+            // only where both kinds are listed (Settings)
+            kindLabel = { store ->
+                if (anime != null) {
+                    null
+                } else {
+                    when (successState.kinds[store.indexUrl]) {
+                        true -> "Anime"
+                        false -> "Manga"
+                        null -> null
+                    }
+                }
+            },
             onClickCreate = { screenModel.showDialog(ExtensionStoreDialog.Create()) },
             onCopy = { context.copyToClipboard(it.indexUrl, it.indexUrl) },
             onOpenWebsite = { it.contact.website.let(context::openInBrowser) },

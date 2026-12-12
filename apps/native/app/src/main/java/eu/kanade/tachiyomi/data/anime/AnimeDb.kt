@@ -32,6 +32,7 @@ class AnimeDb(context: Context) : SQLiteOpenHelper(context, "anime.db", null, 1)
         ANIME("anime"),
         EPISODES("episodes"),
         HISTORY("animeHistory"),
+        CATEGORIES("animeCategories"),
         ;
 
         companion object {
@@ -104,6 +105,9 @@ class AnimeDb(context: Context) : SQLiteOpenHelper(context, "anime.db", null, 1)
             arrayOf(animeId),
         ).use { it.moveToFirst() }
 
+    fun categories(): List<AnimeCategoryRec> =
+        list("SELECT d FROM rec WHERE t = 'animeCategories' ORDER BY ord", emptyArray()).mapNotNull { it.decode<AnimeCategoryRec>() }
+
     fun all(t: Table): List<JsonObject> = list("SELECT d FROM rec WHERE t = ?", arrayOf(t.key))
 
     // ---------- writing ----------
@@ -117,6 +121,7 @@ class AnimeDb(context: Context) : SQLiteOpenHelper(context, "anime.db", null, 1)
                 put("parent", str("animeId"))
                 put("ord", (d["lastWatched"] as? JsonPrimitive)?.longOrNull ?: 0L)
             }
+            Table.CATEGORIES -> put("ord", (d["order"] as? JsonPrimitive)?.longOrNull ?: 0L)
         }
     }
 

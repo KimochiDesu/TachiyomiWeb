@@ -34,12 +34,17 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlin.time.Duration.Companion.seconds
 
+/**
+ * Tachiyomi Web: [anime] picks which extensions it lists, manga ones (Browse → Extensions) or Aniyomi anime
+ * ones (Anime → Extensions); everything else about them is shared.
+ */
 class ExtensionsScreenModel(
+    private val anime: Boolean = false,
     preferences: SourcePreferences = Injekt.get(),
     basePreferences: BasePreferences = Injekt.get(),
     private val extensionManager: ExtensionManager = Injekt.get(),
     private val getExtensions: GetExtensionsByType = Injekt.get(),
-) : StateScreenModel<ExtensionsScreenModel.State>(State()) {
+) : StateScreenModel<ExtensionsScreenModel.State>(State(anime = anime)) {
 
     private val currentDownloads = MutableStateFlow<Map<String, InstallStep>>(hashMapOf())
 
@@ -60,19 +65,22 @@ class ExtensionsScreenModel(
                 currentDownloads,
                 getExtensions.subscribe(),
             ) { predicate, downloads, (_updates, _installed, _available, _untrusted) ->
-                buildMap {
-                    val updates = _updates.filter(predicate).map(extensionMapper(downloads))
+                val ofKind: (Extension) -> Boolean = { it.isAnime == anime }
+                val updateCount = _updates.count(ofKind)
+                updateCount to buildMap {
+                    val updates = _updates.filter(ofKind).filter(predicate).map(extensionMapper(downloads))
                     if (updates.isNotEmpty()) {
                         put(ExtensionUiModel.Header.Resource(MR.strings.ext_updates_pending), updates)
                     }
 
-                    val installed = _installed.filter(predicate).map(extensionMapper(downloads))
-                    val untrusted = _untrusted.filter(predicate).map(extensionMapper(downloads))
+                    val installed = _installed.filter(ofKind).filter(predicate).map(extensionMapper(downloads))
+                    val untrusted = _untrusted.filter(ofKind).filter(predicate).map(extensionMapper(downloads))
                     if (installed.isNotEmpty() || untrusted.isNotEmpty()) {
                         put(ExtensionUiModel.Header.Resource(MR.strings.ext_installed), installed + untrusted)
                     }
 
                     val languagesWithExtensions = _available
+                        .filter(ofKind)
                         .filter(predicate)
                         .groupBy { it.lang }
                         .toSortedMap(LocaleHelper.comparator)
@@ -85,21 +93,18 @@ class ExtensionsScreenModel(
                     }
                 }
             }
-                .collectLatest { items ->
+                .collectLatest { (updates, items) ->
                     mutableState.update { state ->
                         state.copy(
                             isLoading = false,
                             items = items,
+                            updates = updates,
                         )
                     }
                 }
         }
 
         screenModelScope.launchIO { findAvailableExtensions() }
-
-        preferences.extensionUpdatesCount.changes()
-            .onEach { mutableState.update { state -> state.copy(updates = it) } }
-            .launchIn(screenModelScope)
 
         basePreferences.extensionInstaller.changes()
             .onEach { mutableState.update { state -> state.copy(installer = it) } }
@@ -215,6 +220,7 @@ class ExtensionsScreenModel(
         val updates: Int = 0,
         val installer: BasePreferences.ExtensionInstaller? = null,
         val searchQuery: String? = null,
+        val anime: Boolean = false,
     ) {
         val isEmpty = items.isEmpty()
     }

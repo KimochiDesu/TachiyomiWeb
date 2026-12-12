@@ -30,7 +30,8 @@ data class AnimeRec(
     val lastUpdate: Long = 0,
     val lastFetched: Long = 0,
     val initialized: Boolean = false,
-    val categories: List<Int> = emptyList(),
+    // the website's category ids are big random numbers (src/lib/sync.ts randomId)
+    val categories: List<Long> = emptyList(),
     /** 'desc' newest first, 'asc' oldest first */
     val episodeOrder: String? = null,
 ) {
@@ -95,3 +96,12 @@ internal val animeJson = Json {
     encodeDefaults = true
     explicitNulls = false
 }
+
+/** A category of the anime library (the website's animeCategories table; Aniyomi keeps them apart from manga ones). */
+@Serializable
+data class AnimeCategoryRec(
+    val id: Long,
+    val name: String,
+    val order: Int = 0,
+    val hidden: Boolean = false,
+)

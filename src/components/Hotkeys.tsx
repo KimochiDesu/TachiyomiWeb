@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { recordLocation } from '../lib/navHistory';
 import { Dialog } from './ui';
 
 // Keyboard shortcuts for the whole site. The reader has its own (listed here too), and dialogs, menus and
@@ -54,6 +55,8 @@ export function Hotkeys() {
   const nav = useNavigate();
   const location = useLocation();
   const [help, setHelp] = useState(false);
+
+  useEffect(() => recordLocation(location.pathname), [location.key, location.pathname]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

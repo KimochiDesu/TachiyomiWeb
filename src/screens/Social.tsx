@@ -4,10 +4,13 @@ import { Cover } from '../components/manga';
 import { Empty, Icon, IconButton, Spinner, Tabs, TopBar } from '../components/ui';
 import { upsertNetworkManga } from '../lib/library';
 import { mangaPath } from '../lib/routes';
+import { animePath, partyEpisodeId, upsertAnime, watchPath } from '../lib/anime';
 import { errorMessage, toast } from '../lib/store';
 import {
   closeThread,
+  dismissInvite,
   dismissShare,
+  joinParty,
   EVERYONE,
   lastSeenText,
   markSharesSeen,
@@ -17,6 +20,7 @@ import {
   sendMessage,
   useLoadSocial,
   useSocial,
+  type Party,
   type Person,
   type Share,
 } from '../lib/social';
@@ -70,12 +74,55 @@ export default function Social() {
       ) : !s.available ? (
         <Empty message="Recommendations and chat need accounts on this server." />
       ) : tab === 'foryou' ? (
-        <ShareList shares={s.shares} incoming />
+        <>
+          {s.invites.length > 0 && <Invites invites={s.invites} />}
+          <ShareList shares={s.shares} incoming />
+        </>
       ) : tab === 'sent' ? (
         <ShareList shares={s.sent} />
       ) : (
         <Chat />
       )}
+    </div>
+  );
+}
+
+/** Watch parties you're invited to: join one to watch the episode together. */
+function Invites({ invites }: { invites: Party[] }) {
+  const nav = useNavigate();
+  const [busy, setBusy] = useState('');
+  const join = async (p: Party) => {
+    setBusy(p.id);
+    try {
+      const id = await partyEpisodeId(p.series, p.episode);
+      await joinParty(p.id);
+      nav(`${watchPath(id)}?party=${encodeURIComponent(p.id)}`);
+    } catch (e) {
+      toast(errorMessage(e));
+      setBusy('');
+    }
+  };
+  return (
+    <div className="list container" style={{ maxWidth: 820 }}>
+      <div className="list-header">Watch parties</div>
+      {invites.map((p) => (
+        <div key={p.id} className="row share-row unseen">
+          <Cover src={p.series.thumbnailUrl} className="cover share-cover" />
+          <div className="body">
+            <div className="primary-text" style={{ whiteSpace: 'normal' }}>
+              {p.series.title}
+            </div>
+            <div className="secondary-text small-text">
+              {personName(personById(p.host))} invited you · {p.episode.name || (p.episode.number >= 0 ? `Episode ${p.episode.number}` : 'Episode')} ·{' '}
+              {p.members.length} watching
+            </div>
+          </div>
+          <button className="btn filled" disabled={busy === p.id} onClick={() => join(p)}>
+            {busy === p.id ? 'Joining…' : 'Join'}
+          </button>
+          <IconButton icon="close" label="Not now" onClick={() => dismissInvite(p.id)} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -90,6 +137,16 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
   }, [incoming, shares]);
   const open = async (sh: Share) => {
     try {
+      if (sh.series.kind === 'anime') {
+        const a = await upsertAnime(sh.series.sourceId, {
+          url: sh.series.url,
+          title: sh.series.title,
+          thumbnailUrl: sh.series.thumbnailUrl,
+          author: sh.series.author,
+        } as any);
+        nav(animePath(a.id));
+        return;
+      }
       const m = await upsertNetworkManga(sh.series.sourceId, {
         url: sh.series.url,
         title: sh.series.title,
@@ -103,9 +160,9 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
   };
   if (!shares.length) {
     return incoming ? (
-      <Empty message="Nothing yet. When someone on this server shares a series with you, it shows up here." face="(・_・)" />
+      <Empty message="Nothing yet. When someone on this server shares a series or an anime with you, it shows up here." face="(・_・)" />
     ) : (
-      <Empty message="You haven't shared anything yet. Open a series (or select some in your library) and press Share." />
+      <Empty message="You haven't shared anything yet. Open a series or an anime (or select some in your library) and press Share." />
     );
   }
   return (
@@ -126,7 +183,9 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
                 </span>
               </div>
               {sh.note && <div className="share-note">“{sh.note}”</div>}
-              {sh.series.sourceName && <div className="secondary-text small-text">{sh.series.sourceName}</div>}
+              {(sh.series.sourceName || sh.series.kind === 'anime') && (
+                <div className="secondary-text small-text">{[sh.series.kind === 'anime' ? 'Anime' : '', sh.series.sourceName].filter(Boolean).join(' · ')}</div>
+              )}
             </div>
             <IconButton
               icon="close"

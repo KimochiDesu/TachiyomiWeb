@@ -33,9 +33,22 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RemoveDone
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.collectAsState
+import eu.kanade.tachiyomi.data.anime.AnimeDownloads
+import eu.kanade.tachiyomi.data.anime.AnimeRec
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -99,6 +112,11 @@ class AnimeDetailsScreen(private val animeId: String) : Screen() {
         var webUrl by remember { mutableStateOf<String?>(null) }
         var expanded by remember { mutableStateOf(false) }
         var selected by remember { mutableStateOf(setOf<String>()) }
+        var picking by remember { mutableStateOf<String?>(null) } // "add" or "set"
+        var tracking by remember { mutableStateOf(false) }
+        var sharing by remember { mutableStateOf(false) }
+        val downloads by AnimeDownloads.states.collectAsState()
+        LaunchedEffect(Unit) { AnimeDownloads.start() }
         val fmt = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
 
         fun refresh() {
@@ -158,16 +176,65 @@ class AnimeDetailsScreen(private val animeId: String) : Screen() {
                                 AnimeLibrary.markEpisodes(selected, bookmark = !all)
                                 selected = emptySet()
                             }) { Icon(Icons.Outlined.BookmarkBorder, contentDescription = "Bookmark") }
+                            if (anime != null) {
+                                val chosen = episodes.filter { it.id in selected }
+                                if (chosen.any { downloads[it.id] != null && downloads[it.id] !is AnimeDownloads.State.Failed }) {
+                                    IconButton(onClick = {
+                                        AnimeDownloads.delete(chosen.filter { downloads[it.id] != null }.map { it.id })
+                                        selected = emptySet()
+                                    }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete downloads") }
+                                }
+                                if (chosen.any { downloads[it.id] == null || downloads[it.id] is AnimeDownloads.State.Failed }) {
+                                    IconButton(onClick = {
+                                        AnimeDownloads.enqueue(anime, chosen)
+                                        selected = emptySet()
+                                    }) { Icon(Icons.Outlined.Download, contentDescription = "Download") }
+                                }
+                            }
                         } else if (anime != null) {
-                            IconButton(onClick = {
-                                val order = if (anime.episodeOrder == "asc") "desc" else "asc"
-                                AnimeLibrary.db.put(AnimeDb.Table.ANIME, anime.id, buildJsonObject { put("episodeOrder", JsonPrimitive(order)) })
-                            }) { Icon(Icons.Outlined.SwapVert, contentDescription = "Episode order") }
-                            val web = webUrl
-                            if (web != null) {
-                                IconButton(onClick = {
-                                    context.startActivity(WebViewActivity.newIntent(context, web, anime.source, anime.title))
-                                }) { Icon(Icons.Outlined.Public, contentDescription = "Open in WebView") }
+                            if (anime.favorite == 1) {
+                                IconButton(onClick = { picking = "set" }) { Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = "Set categories") }
+                                IconButton(onClick = { tracking = true }) { Icon(Icons.Outlined.Sync, contentDescription = "Tracking") }
+                            }
+                            if (eu.kanade.tachiyomi.data.anime.TwSocial.enabled) {
+                                IconButton(onClick = { sharing = true }) { Icon(Icons.Outlined.Share, contentDescription = "Share") }
+                            }
+                            // the rest in a menu, so the bar fits a phone
+                            var menu by remember { mutableStateOf(false) }
+                            Box {
+                                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More options") }
+                                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(if (anime.episodeOrder == "asc") "Newest episodes first" else "Oldest episodes first") },
+                                        leadingIcon = { Icon(Icons.Outlined.SwapVert, contentDescription = null) },
+                                        onClick = {
+                                            menu = false
+                                            val order = if (anime.episodeOrder == "asc") "desc" else "asc"
+                                            AnimeLibrary.db.put(AnimeDb.Table.ANIME, anime.id, buildJsonObject { put("episodeOrder", JsonPrimitive(order)) })
+                                        },
+                                    )
+                                    if (anime.favorite == 1) {
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text("Migrate to another source") },
+                                            leadingIcon = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
+                                            onClick = {
+                                                menu = false
+                                                navigator.push(AnimeGlobalSearchScreen(migrateId = anime.id))
+                                            },
+                                        )
+                                    }
+                                    val web = webUrl
+                                    if (web != null) {
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text("Open in WebView") },
+                                            leadingIcon = { Icon(Icons.Outlined.Public, contentDescription = null) },
+                                            onClick = {
+                                                menu = false
+                                                context.startActivity(WebViewActivity.newIntent(context, web, anime.source, anime.title))
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     },
@@ -211,7 +278,14 @@ class AnimeDetailsScreen(private val animeId: String) : Screen() {
                     item(key = "actions") {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val fav = anime.favorite == 1
-                            OutlinedButton(onClick = { scope.launch { AnimeLibrary.setFavorite(anime, !fav) } }) {
+                            OutlinedButton(onClick = {
+                                // with categories, adding asks which ones (as Tachiyomi does)
+                                if (!fav && AnimeLibrary.db.categories().isNotEmpty()) {
+                                    picking = "add"
+                                } else {
+                                    scope.launch { AnimeLibrary.setFavorite(anime, !fav) }
+                                }
+                            }) {
                                 Icon(if (fav) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (fav) "In library" else "Add to library")
@@ -278,6 +352,7 @@ class AnimeDetailsScreen(private val animeId: String) : Screen() {
                                     }
                                 },
                                 onLongClick = { selected = if (ep.id in selected) selected - ep.id else selected + ep.id },
+                                trailing = { if (selected.isEmpty()) EpisodeDownloadButton(anime, ep, downloads[ep.id]) },
                             )
                         }
                         if (episodes.isEmpty() && !refreshing && error == null) {
@@ -290,6 +365,27 @@ class AnimeDetailsScreen(private val animeId: String) : Screen() {
                             }
                         }
                     }
+                }
+            }
+        }
+        val a = anime
+        if (tracking && a != null) AnimeTrackingDialog(a) { tracking = false }
+        if (sharing && a != null) {
+            SocialPeopleDialog("Share “${a.title}”", "Send", withNote = true, onDismiss = { sharing = false }) { to, note ->
+                eu.kanade.tachiyomi.data.anime.TwSocial.share(to, eu.kanade.tachiyomi.data.anime.TwSocial.seriesOf(a), note)
+                android.widget.Toast.makeText(context, "Sent", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        if (picking != null && a != null) {
+            AnimeCategoryPicker(
+                selected = a.categories,
+                onEdit = { navigator.push(AnimeCategoriesScreen()) },
+                onDismiss = { picking = null },
+            ) { ids ->
+                val adding = picking == "add"
+                scope.launch {
+                    if (adding) AnimeLibrary.setFavorite(a, true)
+                    AnimeLibrary.setCategories(a.id, ids)
                 }
             }
         }
@@ -309,15 +405,17 @@ private fun SectionTitle(text: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodeRow(ep: EpisodeRec, date: String?, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun EpisodeRow(ep: EpisodeRec, date: String?, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, trailing: @Composable () -> Unit = {}) {
     val dim = ep.seen && !selected
     Column(
         Modifier
             .fillMaxWidth()
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
     ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+       Column(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (ep.bookmark) {
                 Icon(Icons.Filled.Bookmark, contentDescription = "Bookmarked", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
@@ -352,6 +450,41 @@ private fun EpisodeRow(ep: EpisodeRec, date: String?, selected: Boolean, onClick
                 progress = { (ep.lastSecondSeen / ep.totalSeconds).toFloat().coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(3.dp),
             )
+        }
+       }
+       trailing()
+      }
+    }
+}
+
+/** An episode's download: start it, see it going, or delete it. */
+@Composable
+fun EpisodeDownloadButton(anime: AnimeRec, ep: EpisodeRec, state: AnimeDownloads.State?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    when (state) {
+        null -> IconButton(onClick = { AnimeDownloads.enqueue(anime, listOf(ep)) }) {
+            Icon(Icons.Outlined.Download, contentDescription = "Download", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        AnimeDownloads.State.Preparing, AnimeDownloads.State.Queued -> IconButton(onClick = { AnimeDownloads.delete(listOf(ep.id)) }) {
+            Icon(Icons.Outlined.Schedule, contentDescription = "Waiting to download (tap to cancel)", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        is AnimeDownloads.State.Downloading -> IconButton(onClick = { AnimeDownloads.delete(listOf(ep.id)) }) {
+            if (state.percent > 0f) {
+                CircularProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+            } else {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+            }
+        }
+        AnimeDownloads.State.Paused -> IconButton(onClick = { AnimeDownloads.resume(ep.id) }) {
+            Icon(Icons.Outlined.Schedule, contentDescription = "Download paused (tap to resume)", tint = MaterialTheme.colorScheme.outline)
+        }
+        AnimeDownloads.State.Done -> IconButton(onClick = {
+            Toast.makeText(context, "Downloaded: long-press the episode to delete it", Toast.LENGTH_SHORT).show()
+        }) {
+            Icon(Icons.Outlined.CheckCircle, contentDescription = "Downloaded", tint = MaterialTheme.colorScheme.primary)
+        }
+        is AnimeDownloads.State.Failed -> IconButton(onClick = { AnimeDownloads.enqueue(anime, listOf(ep)) }) {
+            Icon(Icons.Outlined.ErrorOutline, contentDescription = "Download failed (tap to retry)", tint = MaterialTheme.colorScheme.error)
         }
     }
 }

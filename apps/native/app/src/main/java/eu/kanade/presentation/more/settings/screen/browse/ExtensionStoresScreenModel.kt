@@ -5,6 +5,7 @@ import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.domain.extension.interactor.AddExtensionStore
@@ -17,6 +18,9 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 class ExtensionStoresScreenModel(
+    // Tachiyomi Web: true lists anime stores, false manga ones, null all; a store whose kind isn't known yet
+    // (nothing listed from it) shows with both
+    private val anime: Boolean? = null,
     private val getExtensionStores: GetExtensionStores = Injekt.get(),
     private val addExtensionStore: AddExtensionStore = Injekt.get(),
     private val removeExtensionStore: RemoveExtensionStore = Injekt.get(),
@@ -37,12 +41,18 @@ class ExtensionStoresScreenModel(
 
     init {
         screenModelScope.launchIO {
-            getExtensionStores.subscribe()
-                .collectLatest { stores ->
+            combine(getExtensionStores.subscribe(), extensionManager.availableExtensionsFlow) { all, available ->
+                // a store is anime when everything it lists is anime, manga when nothing is
+                val kinds = available.groupBy { it.store.indexUrl }
+                    .mapValues { (_, exts) -> exts.map { it.isAnime }.distinct().singleOrNull() }
+                val stores = if (anime == null) all else all.filter { (kinds[it.indexUrl] ?: anime) == anime }
+                stores to kinds
+            }
+                .collectLatest { (stores, kinds) ->
                     mutableState.update {
                         when (it) {
-                            ExtensionStoreScreenState.Loading -> ExtensionStoreScreenState.Success(stores = stores)
-                            is ExtensionStoreScreenState.Success -> it.copy(stores = stores)
+                            ExtensionStoreScreenState.Loading -> ExtensionStoreScreenState.Success(stores = stores, kinds = kinds)
+                            is ExtensionStoreScreenState.Success -> it.copy(stores = stores, kinds = kinds)
                         }
                     }
                 }
@@ -157,6 +167,8 @@ sealed class ExtensionStoreScreenState {
     data class Success(
         val stores: List<ExtensionStore>,
         val dialog: ExtensionStoreDialog? = null,
+        /** store index URL → true for anime, false for manga, null when mixed */
+        val kinds: Map<String, Boolean?> = emptyMap(),
     ) : ExtensionStoreScreenState() {
 
         val isEmpty: Boolean

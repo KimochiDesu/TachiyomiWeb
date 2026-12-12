@@ -185,6 +185,14 @@ export async function serverExtensions() {
   }));
 }
 
+// the runner's full extension list (with sources), each with the repo it came from
+async function listWithOrigins() {
+  const res = await fetch(`http://127.0.0.1:${PORT}/extensions`, { headers: { 'x-runner-token': TOKEN } });
+  if (!res.ok) throw new Error(`Extension runner error: HTTP ${res.status}`);
+  const origins = readOrigins();
+  return (await res.json()).map((e) => ({ ...e, repoUrl: origins[e.pkg] ?? null }));
+}
+
 /** A source's filter list as the runner describes it (src/sources/runner.ts RFilter[]), or null if it can't say. */
 const filterCache = new Map(); // sourceId -> { at, list }
 export async function sourceFilters(sourceId) {
@@ -270,6 +278,16 @@ export async function handleRunner(req, res) {
     const admin = req.user ? req.user.admin : isLoopback(req.socket.remoteAddress);
     if (path.startsWith('/extensions/') && !admin) {
       return sendJson(res, 403, { error: 'Only an admin can install or remove extensions.' });
+    }
+    if (path === '/extensions' && req.method === 'GET') {
+      // the installed extensions with the repo each came from, so every account sees their icons (even without
+      // that repo in its own list)
+      try {
+        if (!(await whenReady(15_000))) throw new Error(state.error || 'The extension runner is not running');
+        return sendJson(res, 200, await listWithOrigins());
+      } catch (e) {
+        return sendJson(res, 502, { error: e.message });
+      }
     }
     if (path === '/extensions/origins' && req.method === 'POST') {
       // { pkg: repoUrl } for extensions whose repository isn't known yet; known ones stay as they are

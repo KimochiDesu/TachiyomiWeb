@@ -3,12 +3,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { SourceCarousel, SourceIcon } from '../components/SourceResults';
 import { CheckRow, Dialog, Empty, Icon, IconButton, Menu, RadioRow, SearchBar, Spinner, Switch, Tabs, TopBar, useLongPress } from '../components/ui';
-import { repoExtension, repoStore, WEB_IMPLEMENTATIONS, type RepoExtension } from '../lib/repos';
+import { repoExtension, reposOfKind, repoStore, WEB_IMPLEMENTATIONS, type ExtensionKind, type RepoExtension } from '../lib/repos';
 import { db, type FeedItem, type SavedSearch } from '../db';
 import { mangaPath, sourcePath, globalSearchPath } from '../lib/routes';
 import { errorMessage, toast } from '../lib/store';
 import { accountStore } from '../lib/account';
 import {
+  extensionIconUrl,
   getRunnerPreferences,
   installRunnerExtension,
   reportRunnerExtensionOrigins,
@@ -278,7 +279,9 @@ function AddFeedDialog({ onClose, count }: { onClose: () => void; count: number 
   );
 }
 
-function ExtensionsTab({ query }: { query: string }) {
+/** Installed and available extensions of one kind: manga here in Browse, anime in the Anime section. */
+export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?: ExtensionKind }) {
+  const anime = kind === 'anime';
   const st = useSettings();
   const nav = useNavigate();
   const repos = repoStore.use();
@@ -290,12 +293,13 @@ function ExtensionsTab({ query }: { query: string }) {
   const [unavailable, setUnavailable] = useState<RepoExtension | null>(null);
   const [limit, setLimit] = useState(150);
   const q = query.toLowerCase();
-  const list = EXTENSIONS.filter((e) => !q || e.name.toLowerCase().includes(q));
+  const list = anime ? [] : EXTENSIONS.filter((e) => !q || e.name.toLowerCase().includes(q));
   const installed = list.filter((e) => st.installedExtensions.includes(e.id));
   const available = list.filter((e) => !st.installedExtensions.includes(e.id));
   const toggle = (id: string, on: boolean) =>
     setSettings({ installedExtensions: on ? [...st.installedExtensions, id] : st.installedExtensions.filter((x) => x !== id) });
-  const runnerInstalled = runner.extensions.filter((e) => !q || e.name.toLowerCase().includes(q) || e.pkg.includes(q));
+  const runnerInstalled = runner.extensions.filter((e) => (e.kind ?? 'manga') === kind && (!q || e.name.toLowerCase().includes(q) || e.pkg.includes(q)));
+  const kindRepos = reposOfKind(st.extensionRepos, repos.repos, kind);
   const runnerPkgs = new Set(runner.extensions.map((e) => e.pkg));
 
   // Tell the server which repo its extensions came from (for ones installed before it kept track), so the
@@ -336,6 +340,7 @@ function ExtensionsTab({ query }: { query: string }) {
       for (const e of repos.repos[url]?.extensions ?? []) {
         if (seen.has(e.pkg)) continue;
         seen.add(e.pkg);
+        if ((e.kind ?? 'manga') !== kind) continue;
         if (runnerPkgs.has(e.pkg)) continue; // shown under Installed
         const web = WEB_IMPLEMENTATIONS[e.pkg];
         if (web && st.installedExtensions.includes(web)) continue; // shown under Installed
@@ -353,7 +358,7 @@ function ExtensionsTab({ query }: { query: string }) {
         a.name.localeCompare(b.name),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repos.repos, st.extensionRepos, st.installedExtensions, st.enabledLanguages, st.showNsfwExtensions, q, runner.extensions]);
+  }, [repos.repos, st.extensionRepos, st.installedExtensions, st.enabledLanguages, st.showNsfwExtensions, q, runner.extensions, kind]);
   const repoName = (url: string) => repos.repos[url]?.shortName ?? repos.repos[url]?.name ?? '';
 
   const row = (e: (typeof EXTENSIONS)[number], isInstalled: boolean) => (
@@ -379,15 +384,19 @@ function ExtensionsTab({ query }: { query: string }) {
   let lastLang = '';
   return (
     <div className="list">
-      <div className="row" onClick={() => nav('/browse/repos')}>
+      <div className="row" onClick={() => nav(anime ? '/anime/repos' : '/browse/repos')}>
         <Icon name="dns" className="lead" style={{ color: 'var(--primary)' }} />
         <div className="body">
-          <div className="primary-text">Extension repos</div>
+          <div className="primary-text">{anime ? 'Anime extension repos' : 'Extension repos'}</div>
           <div className="secondary-text">
-            {st.extensionRepos.length ? `${st.extensionRepos.length} repo${st.extensionRepos.length === 1 ? '' : 's'}` : 'None yet: add the URL of an extension repo to see its extensions'}
-            {Object.values(repos.repos).length ? ` · ${Object.values(repos.repos).reduce((n, r) => n + r.extensions.length, 0)} extensions` : ''}
+            {kindRepos.length
+              ? `${kindRepos.length} repo${kindRepos.length === 1 ? '' : 's'}`
+              : anime
+                ? 'None yet: add the URL of an Aniyomi extension repo to see its extensions'
+                : 'None yet: add the URL of an extension repo to see its extensions'}
+            {kindRepos.length ? ` · ${kindRepos.reduce((n, url) => n + (repos.repos[url]?.extensions.filter((e) => (e.kind ?? 'manga') === kind).length ?? 0), 0)} extensions` : ''}
             {repos.loading ? ' · refreshing…' : ''}
-            {Object.keys(repos.errors).length ? ` · ${Object.keys(repos.errors).length} failed to load` : ''}
+            {kindRepos.some((url) => repos.errors[url]) ? ` · ${kindRepos.filter((url) => repos.errors[url]).length} failed to load` : ''}
           </div>
         </div>
         <Icon name="chevron_right" />
@@ -400,8 +409,8 @@ function ExtensionsTab({ query }: { query: string }) {
         const busy = runner.busy[e.pkg];
         return (
           <div className="row" key={e.pkg} style={{ cursor: 'default' }}>
-            {listing?.iconUrl ? (
-              <img src={listing.iconUrl} alt="" width={40} height={40} loading="lazy" style={{ borderRadius: 10, flexShrink: 0 }} />
+            {extensionIconUrl(e.pkg) ? (
+              <img src={extensionIconUrl(e.pkg)} alt="" width={40} height={40} loading="lazy" style={{ borderRadius: 10, flexShrink: 0 }} />
             ) : (
               <div className="source-icon" style={{ background: '#607D8B' }}>{e.name.slice(0, 2)}</div>
             )}
@@ -409,7 +418,6 @@ function ExtensionsTab({ query }: { query: string }) {
               <div className="primary-text">{e.name}</div>
               <div className="secondary-text">
                 {e.lang === 'all' ? 'Multi' : e.lang} · {e.versionName} · Server
-                {e.kind === 'anime' && ' · Anime'}
                 {e.nsfw && <span className="error-text"> · 18+</span>}
                 {update && <span style={{ color: 'var(--primary)' }}> · update {update.version}</span>}
               </div>
@@ -429,7 +437,7 @@ function ExtensionsTab({ query }: { query: string }) {
           </div>
         );
       })}
-      {(!q || 'local source'.includes(q)) && (
+      {!anime && (!q || 'local source'.includes(q)) && (
         <div className="row" style={{ cursor: 'default' }}>
           <SourceIcon source={localSource} />
           <div className="body">
@@ -458,7 +466,6 @@ function ExtensionsTab({ query }: { query: string }) {
                 <div className="primary-text">{e.name}</div>
                 <div className="secondary-text">
                   {e.lang === 'all' ? 'Multi' : e.lang} · {e.version} · {repoName(e.repoUrl)}
-                  {e.kind === 'anime' && ' · Anime'}
                   {e.nsfw && <span className="error-text"> · 18+</span>}
                 </div>
               </div>
@@ -527,9 +534,9 @@ function ExtensionsTab({ query }: { query: string }) {
 }
 
 /** An extension's own settings screen, read from and saved on the server. */
-function RunnerExtensionSettings({ extension, onClose }: { extension: RunnerExtension; onClose: () => void }) {
+export function RunnerExtensionSettings({ extension, source: openSource, onClose }: { extension: RunnerExtension; source?: string; onClose: () => void }) {
   const configurable = extension.sources.filter((s) => s.configurable);
-  const [sourceId, setSourceId] = useState(configurable.length === 1 ? configurable[0].id : null);
+  const [sourceId, setSourceId] = useState(openSource ?? (configurable.length === 1 ? configurable[0].id : null));
   const [prefs, setPrefs] = useState<RunnerPreference[] | null>(null);
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<{ position: number; draft: any } | null>(null);
@@ -538,14 +545,14 @@ function RunnerExtensionSettings({ extension, onClose }: { extension: RunnerExte
     if (!sourceId) return;
     setPrefs(null);
     setError(undefined);
-    getRunnerPreferences(sourceId)
+    getRunnerPreferences(sourceId, extension.kind)
       .then(setPrefs)
       .catch((e) => setError(errorMessage(e)));
   }, [sourceId]);
 
   const save = async (position: number, value: unknown) => {
     try {
-      setPrefs(await setRunnerPreference(sourceId!, position, value));
+      setPrefs(await setRunnerPreference(sourceId!, position, value, extension.kind));
     } catch (e) {
       toast(`Couldn't save: ${errorMessage(e)}`);
     }

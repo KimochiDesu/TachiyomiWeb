@@ -165,6 +165,19 @@ export async function fetchRepo(url: string): Promise<RepoIndex> {
   return parsePb(bytes, url);
 }
 
+export type ExtensionKind = 'manga' | 'anime';
+
+/** What a repo holds: manga or anime (Aniyomi), or null while it's unknown or mixed (then it's listed with both). */
+export function repoKind(index: RepoIndex | undefined): ExtensionKind | null {
+  const kinds = new Set((index?.extensions ?? []).map((e) => e.kind ?? 'manga'));
+  return kinds.size === 1 ? [...kinds][0] : null;
+}
+
+/** The added repos shown with one kind of extension (Browse for manga, Anime for anime). */
+export function reposOfKind(urls: string[], repos: Record<string, RepoIndex>, kind: ExtensionKind) {
+  return urls.filter((url) => (repoKind(repos[url]) ?? kind) === kind);
+}
+
 // ---------- state ----------
 export interface RepoState {
   repos: Record<string, RepoIndex>;

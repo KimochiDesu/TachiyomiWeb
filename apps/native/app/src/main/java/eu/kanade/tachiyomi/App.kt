@@ -138,6 +138,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         LogcatLogger.loggers += XLogLogcatLogger() // SY Redirect Logcat to XLog
 
         setupNotificationChannels()
+        // Tachiyomi Web: the anime library's background check for new episodes
+        runCatching { eu.kanade.tachiyomi.data.anime.AnimeUpdateJob.setup(this) }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 

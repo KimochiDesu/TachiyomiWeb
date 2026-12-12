@@ -25,6 +25,8 @@ import tachiyomi.presentation.core.util.plus
 @Composable
 fun ExtensionStoresScreen(
     state: ExtensionStoreScreenState.Success,
+    title: String?,
+    kindLabel: (ExtensionStore) -> String?,
     onClickCreate: () -> Unit,
     onCopy: (ExtensionStore) -> Unit,
     onOpenWebsite: (ExtensionStore) -> Unit,
@@ -38,7 +40,7 @@ fun ExtensionStoresScreen(
         topBar = { scrollBehavior ->
             AppBar(
                 navigateUp = navigateUp,
-                title = stringResource(MR.strings.extensionStores),
+                title = title ?: stringResource(MR.strings.extensionStores),
                 scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(onClick = onClickRefresh) {
@@ -67,6 +69,7 @@ fun ExtensionStoresScreen(
 
         ExtensionStoresContent(
             repos = state.stores,
+            kindLabel = kindLabel,
             lazyListState = lazyListState,
             paddingValues = paddingValues + topSmallPaddingValues +
                 PaddingValues(horizontal = MaterialTheme.padding.medium),

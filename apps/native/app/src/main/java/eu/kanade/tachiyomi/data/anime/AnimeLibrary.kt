@@ -123,6 +123,8 @@ object AnimeLibrary {
         val existing = db.episodes(anime.id).associateBy { it.id }
         val seen = HashSet<String>()
         val added = ArrayList<EpisodeRec>()
+        // a show's first episode list isn't "new episodes" in Updates: it counts from when it joined the library
+        val first = if (existing.isEmpty() && anime.dateAdded > 0) minOf(anime.dateAdded, now) else now
         db.batch {
             list.forEachIndexed { i, s ->
                 val id = AnimeIds.episode(anime.id, s.url)
@@ -137,7 +139,7 @@ object AnimeLibrary {
                     scanlator = s.scanlator,
                     episodeNumber = s.episode_number.toDouble(),
                     dateUpload = s.date_upload.takeIf { it > 0 } ?: old?.dateUpload ?: 0,
-                    dateFetch = old?.dateFetch ?: now,
+                    dateFetch = old?.dateFetch ?: first,
                     sourceOrder = i,
                     seen = old?.seen ?: false,
                     bookmark = old?.bookmark ?: false,
@@ -208,7 +210,13 @@ object AnimeLibrary {
             Refreshed(db.anime(anime.id) ?: anime, seasons, web)
         }
 
-    class UpdateResult(val found: Int, val failed: List<String>, val total: Int)
+    class UpdateResult(
+        val found: Int,
+        val failed: List<String>,
+        val total: Int,
+        /** each show that got new episodes, with them */
+        val fresh: List<Pair<AnimeRec, List<EpisodeRec>>> = emptyList(),
+    )
 
     /** Checks every anime in the library for new episodes, a few at a time. */
     suspend fun updateLibrary(onProgress: (Int, Int) -> Unit = { _, _ -> }): UpdateResult = coroutineScope {
@@ -216,13 +224,16 @@ object AnimeLibrary {
         val gate = Semaphore(3)
         var done = 0
         val failed = java.util.Collections.synchronizedList(ArrayList<String>())
+        val fresh = java.util.Collections.synchronizedList(ArrayList<Pair<AnimeRec, List<EpisodeRec>>>())
         val found = list.map { a ->
             async(Dispatchers.IO) {
                 gate.withPermit {
                     val n = runCatching {
                         val source: AnimeCatalogueSource = AnimeSources.get(a.source)!!
                         val eps = source.getAnimeEpisodeUpdate(toSAnime(a), emptyList(), false, true).episodes
-                        syncEpisodes(a, eps).size
+                        val added = syncEpisodes(a, eps)
+                        if (added.isNotEmpty()) fresh += a to added
+                        added.size
                     }.getOrElse {
                         failed += a.title
                         0
@@ -232,7 +243,7 @@ object AnimeLibrary {
                 }
             }
         }.awaitAll().sum()
-        UpdateResult(found, failed.toList(), list.size)
+        UpdateResult(found, failed.toList(), list.size, fresh.toList())
     }
 
     suspend fun setFavorite(anime: AnimeRec, favorite: Boolean) {
@@ -240,7 +251,85 @@ object AnimeLibrary {
             db.put(AnimeDb.Table.ANIME, anime.id, obj("favorite" to 1, "dateAdded" to System.currentTimeMillis()))
             if (!anime.initialized || db.episodes(anime.id).isEmpty()) runCatching { refresh(db.anime(anime.id) ?: anime) }
         } else {
-            db.put(AnimeDb.Table.ANIME, anime.id, obj("favorite" to 0, "categories" to emptyList<Int>()))
+            db.put(AnimeDb.Table.ANIME, anime.id, obj("favorite" to 0, "categories" to emptyList<Long>()))
+        }
+    }
+
+    /**
+     * Moves a show to another source (as Tachiyomi's migrate): the new entry takes its place in the library with
+     * its categories, and watched episodes (matched by number) keep their progress. The old one leaves the library.
+     */
+    suspend fun migrate(old: AnimeRec, sourceId: Long, s: SAnime): AnimeRec {
+        val target = withContext(Dispatchers.IO) { upsert(sourceId, s) }
+        if (target.id == old.id) return target
+        refresh(target)
+        val oldEps = db.episodes(old.id)
+        val byNumber = db.episodes(target.id).filter { it.episodeNumber >= 0 }.associateBy { it.episodeNumber }
+        val oldHistory = db.historyOf(old.id).associateBy { it.episodeId }
+        db.batch {
+            for (e in oldEps) {
+                if (!e.seen && !e.bookmark && e.lastSecondSeen <= 0) continue
+                val n = byNumber[e.episodeNumber] ?: continue
+                val seen = n.seen || e.seen
+                db.put(
+                    AnimeDb.Table.EPISODES,
+                    n.id,
+                    obj(
+                        "seen" to seen,
+                        "bookmark" to (n.bookmark || e.bookmark),
+                        "lastSecondSeen" to if (seen) 0 else maxOf(n.lastSecondSeen, e.lastSecondSeen).toLong(),
+                    ),
+                )
+                oldHistory[e.id]?.let { h ->
+                    val moved = AnimeHistoryRec(n.id, target.id, h.lastWatched)
+                    db.put(AnimeDb.Table.HISTORY, n.id, animeJson.encodeToJsonElement(moved).jsonObject)
+                }
+            }
+            db.put(
+                AnimeDb.Table.ANIME,
+                target.id,
+                obj(
+                    "favorite" to 1,
+                    "dateAdded" to (old.dateAdded.takeIf { it > 0 } ?: System.currentTimeMillis()),
+                    "categories" to old.categories,
+                    "episodeOrder" to old.episodeOrder,
+                ),
+            )
+            db.put(AnimeDb.Table.ANIME, old.id, obj("favorite" to 0, "categories" to emptyList<Long>()))
+        }
+        return db.anime(target.id) ?: target
+    }
+
+    // ---------- categories (synced with the website's anime categories) ----------
+
+    fun setCategories(animeId: String, ids: List<Long>) {
+        db.put(AnimeDb.Table.ANIME, animeId, obj("categories" to ids))
+    }
+
+    fun addCategory(name: String) {
+        // big random ids, as the website makes them, so two devices never pick the same
+        val id = (1L shl 31) + (Math.random() * ((1L shl 52) - (1L shl 31))).toLong()
+        val order = (db.categories().maxOfOrNull { it.order } ?: 0) + 1
+        db.put(AnimeDb.Table.CATEGORIES, id.toString(), obj("id" to id, "name" to name.trim(), "order" to order))
+    }
+
+    fun renameCategory(id: Long, name: String) {
+        db.put(AnimeDb.Table.CATEGORIES, id.toString(), obj("name" to name.trim()))
+    }
+
+    fun moveCategory(id: Long, by: Int) {
+        val list = db.categories().toMutableList()
+        val i = list.indexOfFirst { it.id == id }
+        val j = i + by
+        if (i < 0 || j !in list.indices) return
+        list.add(j, list.removeAt(i))
+        db.batch { list.forEachIndexed { k, c -> if (c.order != k + 1) db.put(AnimeDb.Table.CATEGORIES, c.id.toString(), obj("order" to k + 1)) } }
+    }
+
+    fun deleteCategory(id: Long) {
+        db.batch {
+            db.delete(AnimeDb.Table.CATEGORIES, id.toString())
+            for (a in db.library()) if (id in a.categories) setCategories(a.id, a.categories - id)
         }
     }
 
@@ -270,6 +359,8 @@ object AnimeLibrary {
             val h = AnimeHistoryRec(ep.id, ep.animeId, System.currentTimeMillis())
             db.put(AnimeDb.Table.HISTORY, ep.id, animeJson.encodeToJsonElement(h).jsonObject)
         }
+        // AniList / MyAnimeList, when the show is linked there
+        if (finished) AnimeTracking.onWatched(ep)
         return finished
     }
 

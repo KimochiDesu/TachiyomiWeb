@@ -2,21 +2,23 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState, type ReactNode } from 'react';
 import { db, mangaId } from '../db';
 import { upsertNetworkManga } from '../lib/library';
-import { repoExtension, repoStore } from '../lib/repos';
+import { repoStore } from '../lib/repos';
 import { errorMessage } from '../lib/store';
 import type { MangasPage, SManga, Source } from '../sources/types';
 import { MangaCard } from './manga';
 import { Icon, IconButton, Spinner } from './ui';
+import { extensionIconUrl, runnerStore } from '../sources/runner';
 
 export function SourceIcon({ source }: { source: Pick<Source, 'extensionId' | 'name'> }) {
   repoStore.use();
+  runnerStore.use();
   if (source.extensionId === 'local')
     return (
       <div className="source-icon" style={{ background: 'var(--secondary-container)', color: 'var(--on-secondary-container)' }}>
         <Icon name="folder" />
       </div>
     );
-  const icon =source.extensionId.startsWith('runner:') ? repoExtension(source.extensionId.slice(7))?.iconUrl : undefined;
+  const icon = source.extensionId.startsWith('runner:') ? extensionIconUrl(source.extensionId.slice(7)) : undefined;
   if (icon) return <img src={icon} alt="" width={40} height={40} loading="lazy" style={{ borderRadius: 10, flexShrink: 0 }} />;
   const colors: Record<string, string> = {};
   return (

@@ -8,6 +8,7 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.GetApp
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
@@ -69,6 +70,7 @@ fun MoreScreen(
     syncMe: TachiyomiWebAccountApi.Me?,
     syncNewExtensions: Int,
     onClickAccount: () -> Unit,
+    onClickSocial: () -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
 
@@ -124,6 +126,17 @@ fun MoreScreen(
                         subtitle = "Sync your library with your server",
                         icon = Icons.Outlined.AccountCircle,
                         onPreferenceClick = onClickAccount,
+                    )
+                }
+            }
+            // Tachiyomi Web: what people on your server shared with you, and watch party invites
+            if (syncAccount.isNotEmpty()) {
+                item {
+                    TextPreferenceWidget(
+                        title = "Social",
+                        subtitle = "Shares and watch parties from people on your server",
+                        icon = Icons.Outlined.Groups,
+                        onPreferenceClick = onClickSocial,
                     )
                 }
             }

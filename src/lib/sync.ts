@@ -10,8 +10,8 @@ import { db, type Category, type FeedItem, type SavedSearch } from '../db';
 import { getSettings, setSettings } from '../settings';
 import { createStore, errorMessage } from './store';
 
-type TableName = 'manga' | 'chapters' | 'history' | 'categories' | 'savedSearches' | 'feed' | 'anime' | 'episodes' | 'animeHistory';
-const TABLES: TableName[] = ['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed', 'anime', 'episodes', 'animeHistory'];
+type TableName = 'manga' | 'chapters' | 'history' | 'categories' | 'savedSearches' | 'feed' | 'anime' | 'episodes' | 'animeHistory' | 'animeCategories';
+const TABLES: TableName[] = ['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed', 'anime', 'episodes', 'animeHistory', 'animeCategories'];
 const PK: Record<TableName, string> = {
   manga: 'id',
   chapters: 'id',
@@ -22,6 +22,7 @@ const PK: Record<TableName, string> = {
   anime: 'id',
   episodes: 'id',
   animeHistory: 'episodeId',
+  animeCategories: 'id',
 };
 const AUTO_ID = new Set<TableName>(['categories', 'savedSearches', 'feed']);
 const LOCAL_ONLY = Symbol.for('tachiyomi-web.local-only');
@@ -134,7 +135,7 @@ export function markLocalOnly() {
 }
 
 /** Big random ids, so categories etc. made on different devices never collide. */
-const randomId = () => 2 ** 31 + Math.floor(Math.random() * (2 ** 52 - 2 ** 31));
+export const randomId = () => 2 ** 31 + Math.floor(Math.random() * (2 ** 52 - 2 ** 31));
 
 for (const t of TABLES) {
   const table = db.table(t);
@@ -421,6 +422,7 @@ async function join() {
     changes.push({ t: 'animeHistory', id: h.episodeId, op: 'put', ts: h.lastWatched || ENSURE_TS, full: true, fields: { ...h } });
   }
   for (const c of await db.categories.toArray()) ensure('categories', c);
+  for (const c of await db.animeCategories.toArray()) ensure('animeCategories', c);
   for (const s of await db.savedSearches.toArray()) ensure('savedSearches', s);
   for (const f of await db.feed.toArray()) ensure('feed', f);
   for (let i = 0; i < changes.length; i += BATCH) {

@@ -134,6 +134,10 @@ export async function syncChapters(manga: Manga, list: SChapter[]): Promise<Chap
   const seen = new Set<string>();
   const toPut: Chapter[] = [];
   const added: Chapter[] = [];
+  // chapters the source no longer lists: a source that changes its chapter links lists them again under new ones
+  const listed = new Set(list.map((sc) => sc.url));
+  const gone = existing.filter((c) => !listed.has(c.url));
+  const moved = new Map<string, string>(); // old chapter id -> new chapter id
   list.forEach((sc, i) => {
     if (seen.has(sc.url)) return;
     seen.add(sc.url);
@@ -155,12 +159,19 @@ export async function syncChapters(manga: Manga, list: SChapter[]): Promise<Chap
       lastPageRead: old?.lastPageRead ?? 0,
       externalUrl: sc.externalUrl,
     };
-    // A re-uploaded chapter with the same number keeps its read state (Tachiyomi behaviour).
+    // A re-uploaded chapter, or one whose link changed, keeps its read state, bookmark and page (Tachiyomi keeps read)
     if (!old && ch.chapterNumber >= 0) {
-      const twin = existing.find((c) => c.chapterNumber === ch.chapterNumber && c.read && !seen.has(c.url));
-      if (twin) ch.read = true;
+      const same = gone.filter((c) => c.chapterNumber === ch.chapterNumber && !moved.has(c.id));
+      const twin = same.find((c) => (c.scanlator ?? '') === (ch.scanlator ?? '')) ?? same[0];
+      if (twin) {
+        moved.set(twin.id, ch.id);
+        ch.read = twin.read;
+        ch.bookmark = twin.bookmark;
+        ch.lastPageRead = twin.lastPageRead;
+        ch.dateFetch = twin.dateFetch;
+      }
     }
-    if (!old) added.push(ch);
+    if (!old && ![...moved.values()].includes(ch.id)) added.push(ch);
     if (
       !old ||
       old.name !== ch.name ||
@@ -172,9 +183,16 @@ export async function syncChapters(manga: Manga, list: SChapter[]): Promise<Chap
       toPut.push(ch);
   });
   const removed = existing.filter((c) => !seen.has(c.url)).map((c) => c.id);
-  await db.transaction('rw', db.chapters, async () => {
+  await db.transaction('rw', db.chapters, db.history, async () => {
     if (toPut.length) await db.chapters.bulkPut(toPut);
     if (removed.length) await db.chapters.bulkDelete(removed);
+    // reading history follows a chapter to its new link
+    for (const [from, to] of moved) {
+      const h = await db.history.get(from);
+      if (!h) continue;
+      await db.history.delete(from);
+      await db.history.put({ ...h, chapterId: to });
+    }
   });
   return added;
 }

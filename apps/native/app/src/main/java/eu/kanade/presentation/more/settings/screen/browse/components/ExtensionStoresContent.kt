@@ -30,6 +30,7 @@ import tachiyomi.presentation.core.icons.Discord
 @Composable
 fun ExtensionStoresContent(
     repos: List<ExtensionStore>,
+    kindLabel: (ExtensionStore) -> String?,
     lazyListState: LazyListState,
     paddingValues: PaddingValues,
     onCopy: (ExtensionStore) -> Unit,
@@ -49,6 +50,7 @@ fun ExtensionStoresContent(
                 ExtensionStoresListItem(
                     modifier = Modifier.animateItem(),
                     store = it,
+                    kindLabel = kindLabel(it),
                     onOpenWebsite = { onOpenWebsite(it) },
                     onOpenDiscord = { onOpenDiscord(it) },
                     onCopy = { onCopy(it) },
@@ -62,6 +64,7 @@ fun ExtensionStoresContent(
 @Composable
 private fun ExtensionStoresListItem(
     store: ExtensionStore,
+    kindLabel: String?,
     onOpenWebsite: () -> Unit,
     onOpenDiscord: () -> Unit,
     onCopy: () -> Unit,
@@ -84,9 +87,16 @@ private fun ExtensionStoresListItem(
             Icon(imageVector = Icons.AutoMirrored.Outlined.Label, contentDescription = null)
             Text(
                 text = store.name,
-                modifier = Modifier.padding(start = MaterialTheme.padding.medium),
+                modifier = Modifier.padding(start = MaterialTheme.padding.medium).weight(1f),
                 style = MaterialTheme.typography.titleMedium,
             )
+            if (kindLabel != null) {
+                Text(
+                    text = kindLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
 
         Row(

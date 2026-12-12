@@ -251,6 +251,16 @@
             android:name=".data.notification.NotificationReceiver"
             android:exported="false" />
 
+        <!-- Tachiyomi Web: anime episode downloads (Media3) -->
+        <service
+            android:name=".data.anime.AnimeDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync">
+            <intent-filter>
+                <action android:name="androidx.media3.exoplayer.downloadService.action.RESTART" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
         <service
             android:name=".extension.util.ExtensionInstallService"
             android:exported="false"

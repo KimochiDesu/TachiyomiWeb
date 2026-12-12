@@ -132,6 +132,8 @@ class ReaderActivity : BaseActivity() {
 
     companion object {
 
+        private const val EXTRA_REFRESHED = "chapterListRefreshed"
+
         fun newIntent(
             context: Context,
             mangaId: Long?,
@@ -226,8 +228,22 @@ class ReaderActivity : BaseActivity() {
                 val initResult = viewModel.init(manga, chapter/* SY --> */, page/* SY <-- */)
                 if (!initResult.getOrDefault(false)) {
                     val exception = initResult.exceptionOrNull() ?: IllegalStateException("Unknown err")
+                    // TachiyomiWeb: the source may have moved its chapters to new links ("Refresh Chapter List"):
+                    // fetch the chapter list again and open the same chapter, once
+                    val fresh = if (initResult.isFailure && !intent.getBooleanExtra(EXTRA_REFRESHED, false)) {
+                        viewModel.refreshForChapter(chapter)
+                    } else {
+                        null
+                    }
                     withUIContext {
-                        setInitialChapterError(exception)
+                        if (fresh != null) {
+                            startActivity(
+                                newIntent(this@ReaderActivity, manga, fresh, page).putExtra(EXTRA_REFRESHED, true),
+                            )
+                            finish()
+                        } else {
+                            setInitialChapterError(exception)
+                        }
                     }
                 }
             }

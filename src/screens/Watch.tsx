@@ -1,13 +1,35 @@
-import { useLiveQuery } from 'dexie-react-hooks';
-import type Hls from 'hls.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Empty, Icon, IconButton, Spinner, TopBar } from '../components/ui';
-import { db, type Episode } from '../db';
-import { animePath, episodeLabel, formatSeconds, saveWatchProgress, sortEpisodes, watchPath } from '../lib/anime';
-import { errorMessage } from '../lib/store';
-import { useSettings } from '../settings';
-import { animeSource, type HosterInfo, type PlayInfo, type VideoOption } from '../sources/anime';
+import { useLiveQuery } from "dexie-react-hooks";
+import type Hls from "hls.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Empty, Icon, IconButton, Spinner, TopBar } from "../components/ui";
+import { db, type Episode } from "../db";
+import {
+  animePath,
+  episodeLabel,
+  formatSeconds,
+  saveWatchProgress,
+  sortEpisodes,
+  watchPath,
+} from "../lib/anime";
+import { errorMessage, toast } from "../lib/store";
+import { accountStore } from "../lib/account";
+import {
+  animeSeriesOf,
+  leaveParty,
+  personById,
+  personName,
+  startParty,
+} from "../lib/social";
+import { useWatchParty } from "../lib/watchParty";
+import { ShareDialog } from "../components/ShareDialog";
+import { useSettings } from "../settings";
+import {
+  animeSource,
+  type HosterInfo,
+  type PlayInfo,
+  type VideoOption,
+} from "../sources/anime";
 
 /** Where a video came from: a hoster (server) and one of its videos (a quality). */
 interface Choice {
@@ -17,25 +39,70 @@ interface Choice {
 
 /** The anime player, as Aniyomi's: servers and qualities from the extension, subtitles, skip intro, resume. */
 export default function Watch() {
-  const { episodeId: raw = '' } = useParams();
+  const { episodeId: raw = "" } = useParams();
   const episodeId = decodeURIComponent(raw);
   const nav = useNavigate();
   const { incognito } = useSettings();
   const episode = useLiveQuery(() => db.episodes.get(episodeId), [episodeId]);
-  const anime = useLiveQuery(() => (episode ? db.anime.get(episode.animeId) : undefined), [episode?.animeId]);
-  const episodes = useLiveQuery(() => (episode ? db.episodes.where('animeId').equals(episode.animeId).toArray() : []), [episode?.animeId]) ?? [];
+  const anime = useLiveQuery(
+    () => (episode ? db.anime.get(episode.animeId) : undefined),
+    [episode?.animeId],
+  );
+  const episodes =
+    useLiveQuery(
+      () =>
+        episode
+          ? db.episodes.where("animeId").equals(episode.animeId).toArray()
+          : [],
+      [episode?.animeId],
+    ) ?? [];
   const source = anime ? animeSource(anime.sourceId) : undefined;
 
   const [hosters, setHosters] = useState<HosterInfo[] | null>(null);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [play, setPlay] = useState<PlayInfo | null>(null);
   const [error, setError] = useState<string>();
-  const [loading, setLoading] = useState('');
-  const [panel, setPanel] = useState<'servers' | 'subtitles' | 'audio' | null>(null);
+  const [loading, setLoading] = useState("");
+  const [panel, setPanel] = useState<
+    "servers" | "subtitles" | "audio" | "speed" | null
+  >(null);
+  // a server that doesn't play makes the player try the next one, unless you picked that video yourself
+  const [note, setNote] = useState("");
+  // AniSkip's opening/ending times, for sources that don't give any
+  const [aniSkip, setAniSkip] = useState<PlayInfo["timestamps"]>([]);
+  // the next episode starts by itself after a short countdown (can be turned off)
+  const [autoplay, setAutoplay] = useState(
+    () => localStorage.getItem("watchAutoplay") !== "0",
+  );
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const tried = useRef(new Set<string>());
+  const manual = useRef(false);
+  const hostersRef = useRef<HosterInfo[] | null>(null);
+  hostersRef.current = hosters;
+  const choiceRef = useRef<Choice | null>(null);
+  choiceRef.current = choice;
+  // playback speed, for every show (this browser)
+  const [speed, setSpeed] = useState(
+    () => Number(localStorage.getItem("watchSpeed")) || 1,
+  );
+  // theater mode: the video as wide as the window, the episodes under it (remembered in this browser)
+  const [theater, setTheater] = useState(
+    () => localStorage.getItem("watchTheater") === "1",
+  );
+  const toggleTheater = () =>
+    setTheater((t) => {
+      localStorage.setItem("watchTheater", t ? "0" : "1");
+      return !t;
+    });
+  const currentRow = useRef<HTMLDivElement>(null);
   const [subtitle, setSubtitle] = useState(-1);
-  const [levels, setLevels] = useState<{ height: number; bitrate: number }[]>([]);
+  const [levels, setLevels] = useState<{ height: number; bitrate: number }[]>(
+    [],
+  );
   const [level, setLevel] = useState(-1);
-  const [hlsAudio, setHlsAudio] = useState<{ name: string; lang?: string }[]>([]);
+  const [hlsAudio, setHlsAudio] = useState<{ name: string; lang?: string }[]>(
+    [],
+  );
   const [audioTrack, setAudioTrack] = useState(0);
   const [now, setNow] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -44,13 +111,26 @@ export default function Watch() {
   const lastSave = useRef(0);
   const resumeAt = useRef(0);
   const epRef = useRef<Episode | undefined>(undefined);
+  // a watch party (?party=<id>): play, pause and seek reach the others in it
+  const partyLocation = useLocation();
+  const partyId = new URLSearchParams(partyLocation.search).get("party");
+  const goEpisode = (id: string) =>
+    nav(`${watchPath(id)}${partyId ? `?party=${encodeURIComponent(partyId)}` : ""}`, { replace: true });
+  const party = useWatchParty(partyId, videoRef, episode, episodes, goEpisode, () =>
+    nav(watchPath(episodeId), { replace: true }),
+  );
+  const accounts = accountStore.use();
+  const [inviting, setInviting] = useState(false);
+  const partyRef = useRef(partyId);
+  partyRef.current = partyId;
   epRef.current = episode;
 
   // oldest first, to know the previous and next episodes
-  const ordered = useMemo(() => sortEpisodes(episodes, 'asc'), [episodes]);
+  const ordered = useMemo(() => sortEpisodes(episodes, "asc"), [episodes]);
   const index = ordered.findIndex((e) => e.id === episodeId);
   const prev = index > 0 ? ordered[index - 1] : undefined;
-  const next = index >= 0 && index < ordered.length - 1 ? ordered[index + 1] : undefined;
+  const next =
+    index >= 0 && index < ordered.length - 1 ? ordered[index + 1] : undefined;
 
   // 1. the episode's servers
   useEffect(() => {
@@ -60,31 +140,63 @@ export default function Watch() {
     setChoice(null);
     setPlay(null);
     setError(undefined);
-    setLoading('Finding videos…');
-    resumeAt.current = episode.seen ? 0 : episode.lastSecondSeen;
+    setNote("");
+    tried.current = new Set();
+    manual.current = false;
+    setLoading("Finding videos…");
+    const remembered = rememberedPick(episode.animeId);
+    // in a watch party, where the party is wins over where you stopped
+    resumeAt.current = episode.seen || partyId ? 0 : episode.lastSecondSeen;
     source
       .getHosters(episode)
       .then(async (list) => {
         if (stop) return;
         setHosters(list);
-        // the extension's preferred video, otherwise the first that is there; lazy servers list theirs when asked
-        const pick = firstChoice(list);
+        // the server and quality used last time for this show, if it has them
+        const lazyRemembered = remembered
+          ? list.findIndex((h) => h.lazy && h.name === remembered.server)
+          : -1;
+        if (lazyRemembered >= 0) {
+          const loaded = await source
+            .loadHoster(list[lazyRemembered].token)
+            .catch(() => null);
+          if (stop) return;
+          if (loaded)
+            list = list.map((x, i) =>
+              i === lazyRemembered ? { ...x, ...loaded, lazy: false } : x,
+            );
+          setHosters(list);
+        }
+        // otherwise the extension's preferred video, or the first that is there; lazy servers list theirs when asked
+        const pick = rememberedChoice(list, remembered) ?? firstChoice(list);
         if (pick) return setChoice(pick);
         for (let h = 0; h < list.length; h++) {
           if (!list[h].lazy) continue;
-          const loaded = await source.loadHoster(list[h].token).catch(() => null);
+          const loaded = await source
+            .loadHoster(list[h].token)
+            .catch(() => null);
           if (stop) return;
           if (!loaded) continue;
-          list = list.map((x, i) => (i === h ? { ...x, ...loaded, lazy: false } : x));
+          list = list.map((x, i) =>
+            i === h ? { ...x, ...loaded, lazy: false } : x,
+          );
           setHosters(list);
-          if (loaded.videos?.length) return setChoice({ hoster: h, video: preferredIndex(loaded.videos) });
+          if (loaded.videos?.length)
+            return setChoice({
+              hoster: h,
+              video: preferredIndex(loaded.videos),
+            });
         }
-        setLoading('');
-        setError(list.length ? 'None of the servers have a video for this episode.' : 'No videos found for this episode.');
+        setLoading("");
+        setError(
+          list.length
+            ? "None of the servers have a video for this episode."
+            : "No videos found for this episode.",
+        );
       })
       .catch((e) => {
         if (stop) return;
-        setLoading('');
+        setLoading("");
         setError(errorMessage(e));
       });
     return () => {
@@ -94,27 +206,35 @@ export default function Watch() {
   }, [source, episode?.id]);
 
   // 2. the chosen video's address
-  const video: VideoOption | undefined = choice && hosters ? hosters[choice.hoster]?.videos?.[choice.video] : undefined;
+  const video: VideoOption | undefined =
+    choice && hosters
+      ? hosters[choice.hoster]?.videos?.[choice.video]
+      : undefined;
   useEffect(() => {
     if (!source || !video) return;
     let stop = false;
-    setLoading('Loading video…');
+    setLoading("Loading video…");
     setError(undefined);
     source
       .play(video.token)
       .then((p) => {
         if (stop) return;
         setPlay(p);
-        setSubtitle(defaultSubtitle(p));
+        setSubtitle(
+          defaultSubtitle(
+            p,
+            episode ? rememberedPick(episode.animeId)?.subtitle : undefined,
+          ),
+        );
       })
       .catch((e) => {
         if (stop) return;
-        setLoading('');
-        setError(errorMessage(e));
+        fallback(errorMessage(e));
       });
     return () => {
       stop = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, video]);
 
   // 3. play it
@@ -128,36 +248,76 @@ export default function Watch() {
     setHlsAudio([]);
     const start = () => {
       if (keepAt > 0) el.currentTime = keepAt;
-      el.play().catch(() => {});
+      el.playbackRate = speedRef.current;
+      // in a watch party, the party says when to play
+      if (!partyRef.current) el.play().catch(() => {});
+    };
+    // nothing within 30 s counts as not working
+    const slow = window.setTimeout(
+      () => fail("This video took too long to start."),
+      30_000,
+    );
+    const ok = () => {
+      window.clearTimeout(slow);
+      setLoading("");
+      setNote("");
+      el.playbackRate = speedRef.current;
+      rememberWorking();
     };
     const fail = (msg: string) => {
+      window.clearTimeout(slow);
       if (stop) return;
-      setLoading('');
-      setError(msg);
+      stop = true;
+      fallback(msg);
     };
     el.onloadedmetadata = () => {
-      setLoading('');
+      ok();
       start();
     };
-    el.onerror = () => fail("This video couldn't be played. Try another server or quality.");
-    if (play.type === 'hls' && !el.canPlayType('application/vnd.apple.mpegurl')) {
-      import('hls.js').then(({ default: HlsJs }) => {
+    el.onerror = () =>
+      fail("This video couldn't be played. Try another server or quality.");
+    if (
+      play.type === "hls" &&
+      !el.canPlayType("application/vnd.apple.mpegurl")
+    ) {
+      import("hls.js").then(({ default: HlsJs }) => {
         if (stop) return;
-        if (!HlsJs.isSupported()) return fail("This browser can't play this kind of video.");
-        const hls = new HlsJs({ maxBufferLength: 60, startPosition: keepAt > 0 ? keepAt : -1 });
+        if (!HlsJs.isSupported())
+          return fail("This browser can't play this kind of video.");
+        const hls = new HlsJs({
+          maxBufferLength: 60,
+          startPosition: keepAt > 0 ? keepAt : -1,
+        });
         hlsRef.current = hls;
         hls.on(HlsJs.Events.MANIFEST_PARSED, (_e, d) => {
-          setLevels(d.levels.map((l) => ({ height: l.height, bitrate: l.bitrate })));
-          setLoading('');
-          el.play().catch(() => {});
+          setLevels(
+            d.levels.map((l) => ({ height: l.height, bitrate: l.bitrate })),
+          );
+          setLoading("");
+          el.playbackRate = speedRef.current;
+          if (!partyRef.current) el.play().catch(() => {});
         });
-        hls.on(HlsJs.Events.AUDIO_TRACKS_UPDATED, (_e, d) => setHlsAudio(d.audioTracks.map((t) => ({ name: t.name, lang: t.lang }))));
+        hls.on(HlsJs.Events.AUDIO_TRACKS_UPDATED, (_e, d) => {
+          setHlsAudio(
+            d.audioTracks.map((t) => ({ name: t.name, lang: t.lang })),
+          );
+          // the audio picked last time for this show (a dub, say)
+          const want = epRef.current && rememberedPick(epRef.current.animeId)?.audio;
+          const i = want
+            ? d.audioTracks.findIndex((t) => (t.lang || t.name) === want)
+            : -1;
+          if (i >= 0 && hls.audioTrack !== i) hls.audioTrack = i;
+          setAudioTrack(i >= 0 ? i : hls.audioTrack >= 0 ? hls.audioTrack : 0);
+        });
         hls.on(HlsJs.Events.ERROR, (_e, d) => {
           if (!d.fatal) return;
           if (d.type === HlsJs.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
-          else fail(`The video stopped loading (${d.details}). Try another server or quality.`);
+          else
+            fail(
+              `The video stopped loading (${d.details}). Try another server or quality.`,
+            );
         });
-        el.onloadedmetadata = () => setLoading('');
+        el.onloadedmetadata = ok;
         hls.loadSource(play.url);
         hls.attachMedia(el);
       });
@@ -167,9 +327,10 @@ export default function Watch() {
     }
     return () => {
       stop = true;
+      window.clearTimeout(slow);
       hlsRef.current?.destroy();
       hlsRef.current = null;
-      el.removeAttribute('src');
+      el.removeAttribute("src");
       el.load();
     };
   }, [play]);
@@ -177,15 +338,115 @@ export default function Watch() {
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
-    for (let i = 0; i < el.textTracks.length; i++) el.textTracks[i].mode = i === subtitle ? 'showing' : 'disabled';
+    for (let i = 0; i < el.textTracks.length; i++)
+      el.textTracks[i].mode = i === subtitle ? "showing" : "disabled";
   }, [subtitle, play]);
+
+  // a new episode starts without the last one's AniSkip times or countdown
+  useEffect(() => {
+    setAniSkip([]);
+    setCountdown(null);
+  }, [episodeId]);
+  useEffect(() => {
+    if (countdown === null || !next) return;
+    if (countdown <= 0) {
+      goEpisode(next.id);
+      return;
+    }
+    const t = window.setTimeout(() => setCountdown((c) => (c === null ? c : c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [countdown, next, nav]);
+
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.playbackRate = speed;
+    localStorage.setItem("watchSpeed", String(speed));
+  }, [speed]);
+
+  /** Remembers this show's working server and quality (and subtitle language), to start with them next time. */
+  const rememberWorking = () => {
+    const ep = epRef.current;
+    const list = hostersRef.current;
+    const c = choiceRef.current;
+    const v = c && list?.[c.hoster]?.videos?.[c.video];
+    if (!ep || !c || !list || !v) return;
+    savePick(ep.animeId, {
+      server: list[c.hoster].name ?? "",
+      quality: qualityName(v),
+    });
+  };
+
+  /** The video didn't play: try the next server (or quality) nobody tried yet, or say so. */
+  const fallback = async (msg: string) => {
+    const list = hostersRef.current;
+    const cur = choiceRef.current;
+    const curVideo = cur && list?.[cur.hoster]?.videos?.[cur.video];
+    if (curVideo) tried.current.add(curVideo.token);
+    if (!list || !cur || manual.current || !source) {
+      setLoading("");
+      setNote("");
+      setError(msg);
+      return;
+    }
+    const n = list.length;
+    let all = list;
+    const load = async (h: number) => {
+      if (!all[h].lazy) return;
+      const loaded = await source.loadHoster(all[h].token).catch(() => null);
+      all = all.map((x, i) =>
+        i === h ? { ...x, ...(loaded ?? {}), lazy: false } : x,
+      );
+      setHosters(all);
+    };
+    let pick: Choice | null = null;
+    // first each other server's preferred video, then any other video
+    for (let k = 1; k <= n && !pick; k++) {
+      const h = (cur.hoster + k) % n;
+      await load(h);
+      const vids = all[h].videos ?? [];
+      const order = [preferredIndex(vids), ...vids.keys()];
+      const v = order.find((i) => vids[i] && !tried.current.has(vids[i].token));
+      if (v !== undefined && h !== cur.hoster) pick = { hoster: h, video: v };
+    }
+    if (!pick) {
+      const vids = all[cur.hoster].videos ?? [];
+      const v = [...vids.keys()].find((i) => !tried.current.has(vids[i].token));
+      if (v !== undefined) pick = { hoster: cur.hoster, video: v };
+    }
+    if (!pick) {
+      setLoading("");
+      setNote("");
+      setError(`${msg} None of the other servers worked either.`);
+      return;
+    }
+    const from = serverLabel(
+      list[cur.hoster].name,
+      curVideo ? qualityName(curVideo) : "",
+    );
+    const to = serverLabel(
+      all[pick.hoster].name,
+      qualityName(all[pick.hoster].videos![pick.video]),
+    );
+    setNote(`${from} didn't play: trying ${to}`);
+    setPlay(null);
+    setChoice(pick);
+  };
 
   // progress: every 10 s, on pause and when leaving
   const save = useCallback(
     (force = false) => {
       const el = videoRef.current;
       const ep = epRef.current;
-      if (!el || !ep || incognito || !el.duration || !isFinite(el.duration) || el.currentTime < 1) return;
+      if (
+        !el ||
+        !ep ||
+        incognito ||
+        !el.duration ||
+        !isFinite(el.duration) ||
+        el.currentTime < 1
+      )
+        return;
       const t = Date.now();
       if (!force && t - lastSave.current < 10_000) return;
       lastSave.current = t;
@@ -195,9 +456,9 @@ export default function Watch() {
   );
   useEffect(() => {
     const leave = () => save(true);
-    window.addEventListener('pagehide', leave);
+    window.addEventListener("pagehide", leave);
     return () => {
-      window.removeEventListener('pagehide', leave);
+      window.removeEventListener("pagehide", leave);
       leave();
     };
   }, [save, episodeId]);
@@ -211,22 +472,47 @@ export default function Watch() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = videoRef.current;
-      if (!el || (e.target as HTMLElement)?.closest('input, textarea, select')) return;
-      if (e.key === ' ' || e.key === 'k') (el.paused ? el.play() : el.pause(), e.preventDefault());
-      else if (e.key === 'ArrowRight' || e.key === 'l') el.currentTime += e.key === 'l' ? 10 : 5;
-      else if (e.key === 'ArrowLeft' || e.key === 'j') el.currentTime -= e.key === 'j' ? 10 : 5;
-      else if (e.key === 'f') toggleFullscreen();
-      else if (e.key === 'm') el.muted = !el.muted;
-      else if (e.key === 'N' && next) nav(watchPath(next.id), { replace: true });
-      else if (e.key === 'P' && prev) nav(watchPath(prev.id), { replace: true });
+      if (!el || (e.target as HTMLElement)?.closest("input, textarea, select"))
+        return;
+      if (e.key === " " || e.key === "k")
+        (el.paused ? el.play() : el.pause(), e.preventDefault());
+      else if (e.key === "ArrowRight" || e.key === "l")
+        el.currentTime += e.key === "l" ? 10 : 5;
+      else if (e.key === "ArrowLeft" || e.key === "j")
+        el.currentTime -= e.key === "j" ? 10 : 5;
+      else if (e.key === "f") toggleFullscreen();
+      else if (e.key === "m") el.muted = !el.muted;
+      else if (e.key === "t") toggleTheater();
+      else if (e.key === "N" && next)
+        goEpisode(next.id);
+      else if (e.key === "P" && prev)
+        goEpisode(prev.id);
       else return;
       e.preventDefault();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [next, prev, nav]);
 
-  if (episode === undefined || (episode && anime === undefined)) return <Spinner />;
+  // Back returns to the page that opened the player (the anime's page, a history list); opened from a link or a
+  // reload, it goes to the anime's page in place of the player
+  const location = useLocation();
+  const goBack = () =>
+    location.key !== "default"
+      ? nav(-1)
+      : anime && nav(animePath(anime.id), { replace: true });
+
+  // keep the playing episode in view in the episode list
+  const listOrder = anime?.episodeOrder;
+  useEffect(() => {
+    const row = currentRow.current;
+    const box = row?.parentElement;
+    if (row && box && box.scrollHeight > box.clientHeight)
+      box.scrollTop = row.offsetTop - box.clientHeight / 3;
+  }, [episodeId, listOrder, episodes.length, theater]);
+
+  if (episode === undefined || (episode && anime === undefined))
+    return <Spinner />;
   if (!episode || !anime)
     return (
       <div>
@@ -235,13 +521,43 @@ export default function Watch() {
       </div>
     );
 
-  const skip = play?.timestamps.find((s) => now >= s.start && now < s.end - 1);
-  const qualityName = (v: VideoOption) => v.title || (v.resolution ? `${v.resolution}p` : 'Video');
+  // the same order as the anime's page (its sort button changes both, and syncs)
+  const order = anime.episodeOrder ?? "desc";
+  const listed = order === "asc" ? ordered : [...ordered].reverse();
+
+  const timestamps = play?.timestamps.length ? play.timestamps : aniSkip;
+  const skip = timestamps.find((s) => now >= s.start && now < s.end - 1);
 
   return (
     <div className="watch-page">
-      <TopBar back backTo={animePath(anime.id)} title={anime.title} subtitle={episodeLabel(episode)} />
-      <div className="watch-layout">
+      <TopBar
+        back
+        onBack={goBack}
+        title={anime.title}
+        subtitle={episodeLabel(episode)}
+      />
+      {inviting && (
+        <ShareDialog
+          items={[animeSeriesOf(anime)]}
+          onClose={() => setInviting(false)}
+          invite={{
+            title: "Watch together",
+            action: "Invite",
+            send: async (to) => {
+              const el = videoRef.current;
+              const p = await startParty(
+                to,
+                animeSeriesOf(anime),
+                { url: episode.url, name: episode.name, number: episode.episodeNumber },
+                el ? { playing: !el.paused, position: el.currentTime } : undefined,
+              );
+              nav(`${watchPath(episode.id)}?party=${encodeURIComponent(p.id)}`, { replace: true });
+              toast("Invited: they'll see it under Social");
+            },
+          }}
+        />
+      )}
+      <div className={`watch-layout${theater ? " theater" : ""}`}>
         <div className="watch-main">
           <div className="watch-box" ref={boxRef}>
             <video
@@ -256,11 +572,33 @@ export default function Watch() {
               onPause={() => save(true)}
               onEnded={() => {
                 save(true);
-                if (next) nav(watchPath(next.id), { replace: true });
+                if (next && autoplay) setCountdown(5);
+              }}
+              onPlay={() => setCountdown(null)}
+              onLoadedMetadata={(e) => {
+                // AniSkip, when the source has no times (by the show's title and the episode number)
+                const len = e.currentTarget.duration;
+                if (play?.timestamps.length || !(episode.episodeNumber > 0)) return;
+                const q = new URLSearchParams({
+                  title: anime.title,
+                  episode: String(episode.episodeNumber),
+                  length: String(Math.round(len || 0)),
+                });
+                fetch(`/skiptimes?${q}`)
+                  .then((r) => (r.ok ? r.json() : { times: [] }))
+                  .then((d) => setAniSkip(Array.isArray(d.times) ? d.times : []))
+                  .catch(() => {});
               }}
               onDoubleClick={toggleFullscreen}
             >
-              {play?.subtitles.map((s, i) => <track key={s.url} kind="subtitles" src={s.url} label={s.lang || `Subtitles ${i + 1}`} />)}
+              {play?.subtitles.map((s, i) => (
+                <track
+                  key={s.url}
+                  kind="subtitles"
+                  src={s.url}
+                  label={s.lang || `Subtitles ${i + 1}`}
+                />
+              ))}
             </video>
             {(loading || error) && (
               <div className="watch-overlay">
@@ -269,7 +607,10 @@ export default function Watch() {
                     <Icon name="error" />
                     <div>{error}</div>
                     {hosters && hosters.length > 0 && (
-                      <button className="btn tonal" onClick={() => setPanel('servers')}>
+                      <button
+                        className="btn tonal"
+                        onClick={() => setPanel("servers")}
+                      >
                         Choose another server
                       </button>
                     )}
@@ -278,64 +619,212 @@ export default function Watch() {
                   <>
                     <Spinner />
                     <div className="small-text">{loading}</div>
+                    {note && <div className="small-text">{note}</div>}
                   </>
                 )}
               </div>
             )}
+            {countdown !== null && next && (
+              <div className="watch-overlay watch-next">
+                <div>Next: {episodeLabel(next)}</div>
+                <div className="small-text">Starting in {countdown} s</div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button className="btn text" onClick={() => setCountdown(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    className="btn filled"
+                    onClick={() => goEpisode(next.id)}
+                  >
+                    Play now
+                  </button>
+                </div>
+              </div>
+            )}
             {skip && (
-              <button className="btn filled watch-skip" onClick={() => videoRef.current && (videoRef.current.currentTime = skip.end)}>
-                Skip {skip.name || skip.type.toLowerCase()} <Icon name="fast_forward" />
+              <button
+                className="btn filled watch-skip"
+                onClick={() =>
+                  videoRef.current && (videoRef.current.currentTime = skip.end)
+                }
+              >
+                Skip {skip.name || skip.type.toLowerCase()}{" "}
+                <Icon name="fast_forward" />
               </button>
             )}
           </div>
 
           <div className="watch-controls">
-            <IconButton icon="skip_previous" label="Previous episode" disabled={!prev} onClick={() => prev && nav(watchPath(prev.id), { replace: true })} />
-            <IconButton icon="replay_10" label="Back 10 seconds" onClick={() => videoRef.current && (videoRef.current.currentTime -= 10)} />
-            <IconButton icon="forward_10" label="Forward 10 seconds" onClick={() => videoRef.current && (videoRef.current.currentTime += 10)} />
-            <IconButton icon="skip_next" label="Next episode" disabled={!next} onClick={() => next && nav(watchPath(next.id), { replace: true })} />
+            <IconButton
+              icon="skip_previous"
+              label="Previous episode"
+              disabled={!prev}
+              onClick={() => prev && goEpisode(prev.id)}
+            />
+            <IconButton
+              icon="replay_10"
+              label="Back 10 seconds"
+              onClick={() =>
+                videoRef.current && (videoRef.current.currentTime -= 10)
+              }
+            />
+            <IconButton
+              icon="forward_10"
+              label="Forward 10 seconds"
+              onClick={() =>
+                videoRef.current && (videoRef.current.currentTime += 10)
+              }
+            />
+            <IconButton
+              icon="skip_next"
+              label="Next episode"
+              disabled={!next}
+              onClick={() => next && goEpisode(next.id)}
+            />
             <div style={{ flex: 1 }} />
-            <button className={`chip${panel === 'servers' ? ' selected' : ''}`} onClick={() => setPanel(panel === 'servers' ? null : 'servers')}>
-              <Icon name="dns" /> <span className="label">{video ? serverLabel(hosters?.[choice!.hoster]?.name, qualityName(video)) : 'Servers'}</span>
+            <button
+              className={`chip${panel === "servers" ? " selected" : ""}`}
+              onClick={() => setPanel(panel === "servers" ? null : "servers")}
+            >
+              <Icon name="dns" />{" "}
+              <span className="label">
+                {video
+                  ? serverLabel(
+                      hosters?.[choice!.hoster]?.name,
+                      qualityName(video),
+                    )
+                  : "Servers"}
+              </span>
             </button>
             {levels.length > 1 && (
-              <select className="textfield watch-select" value={level} onChange={(e) => (setLevel(Number(e.target.value)), hlsRef.current && (hlsRef.current.currentLevel = Number(e.target.value)))} aria-label="Quality">
+              <select
+                className="textfield watch-select"
+                value={level}
+                onChange={(e) => (
+                  setLevel(Number(e.target.value)),
+                  hlsRef.current &&
+                    (hlsRef.current.currentLevel = Number(e.target.value))
+                )}
+                aria-label="Quality"
+              >
                 <option value={-1}>Auto</option>
                 {levels.map((l, i) => (
                   <option key={i} value={i}>
-                    {l.height ? `${l.height}p` : `${Math.round(l.bitrate / 1000)} kbps`}
+                    {l.height
+                      ? `${l.height}p`
+                      : `${Math.round(l.bitrate / 1000)} kbps`}
                   </option>
                 ))}
               </select>
             )}
             {(play?.subtitles.length ?? 0) > 0 && (
-              <button className={`chip${panel === 'subtitles' ? ' selected' : ''}`} onClick={() => setPanel(panel === 'subtitles' ? null : 'subtitles')}>
-                <Icon name="subtitles" /> {subtitle >= 0 ? play!.subtitles[subtitle]?.lang || 'On' : 'Off'}
+              <button
+                className={`chip${panel === "subtitles" ? " selected" : ""}`}
+                onClick={() =>
+                  setPanel(panel === "subtitles" ? null : "subtitles")
+                }
+              >
+                <Icon name="subtitles" />{" "}
+                {subtitle >= 0
+                  ? play!.subtitles[subtitle]?.lang || "On"
+                  : "Off"}
               </button>
             )}
             {hlsAudio.length > 1 && (
-              <button className={`chip${panel === 'audio' ? ' selected' : ''}`} onClick={() => setPanel(panel === 'audio' ? null : 'audio')}>
-                <Icon name="audiotrack" /> {hlsAudio[audioTrack]?.name ?? 'Audio'}
+              <button
+                className={`chip${panel === "audio" ? " selected" : ""}`}
+                onClick={() => setPanel(panel === "audio" ? null : "audio")}
+              >
+                <Icon name="audiotrack" />{" "}
+                {hlsAudio[audioTrack]?.name ?? "Audio"}
               </button>
             )}
-            <IconButton icon="fullscreen" label="Full screen" onClick={toggleFullscreen} />
+            {accounts.me && (
+              <button
+                className={`chip${partyId ? " selected" : ""}`}
+                title={
+                  party
+                    ? `Watching with ${party.members.map((m) => personName(personById(m))).join(", ")}`
+                    : "Watch this together with others on this server"
+                }
+                onClick={() => {
+                  if (!partyId) return setInviting(true);
+                  leaveParty(partyId);
+                  nav(watchPath(episodeId), { replace: true });
+                }}
+              >
+                <Icon name="groups" />{" "}
+                {partyId ? `Watch party · ${party?.members.length ?? 1} (leave)` : "Watch together"}
+              </button>
+            )}
+            <button
+              className={`chip${autoplay ? " selected" : ""}`}
+              title="Start the next episode by itself"
+              onClick={() => {
+                localStorage.setItem("watchAutoplay", autoplay ? "0" : "1");
+                setAutoplay(!autoplay);
+              }}
+            >
+              <Icon name="autoplay" /> Autoplay {autoplay ? "on" : "off"}
+            </button>
+            <button
+              className={`chip${panel === "speed" ? " selected" : ""}`}
+              onClick={() => setPanel(panel === "speed" ? null : "speed")}
+              title="Playback speed"
+            >
+              <Icon name="speed" /> {speed}×
+            </button>
+            <IconButton
+              icon={theater ? "fit_screen" : "theaters"}
+              label={theater ? "Default view (T)" : "Theater mode (T)"}
+              active={theater}
+              onClick={toggleTheater}
+            />
+            <IconButton
+              icon="fullscreen"
+              label="Full screen"
+              onClick={toggleFullscreen}
+            />
           </div>
 
-          {panel === 'servers' && hosters && (
+          {panel === "servers" && hosters && (
             <div className="watch-panel">
               {hosters.map((h, hi) => (
                 <div key={h.token}>
-                  <div className="list-header" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {h.name || 'Videos'}
+                  <div
+                    className="list-header"
+                    style={{ display: "flex", alignItems: "center", gap: 8 }}
+                  >
+                    {h.name || "Videos"}
                     {h.lazy && (
                       <button
                         className="btn small text"
                         onClick={async () => {
                           try {
                             const loaded = await source!.loadHoster(h.token);
-                            setHosters((list) => list && list.map((x, i) => (i === hi ? { ...x, ...loaded, lazy: false } : x)));
+                            setHosters(
+                              (list) =>
+                                list &&
+                                list.map((x, i) =>
+                                  i === hi
+                                    ? { ...x, ...loaded, lazy: false }
+                                    : x,
+                                ),
+                            );
                           } catch (e) {
-                            setHosters((list) => list && list.map((x, i) => (i === hi ? { ...x, lazy: false, error: errorMessage(e) } : x)));
+                            setHosters(
+                              (list) =>
+                                list &&
+                                list.map((x, i) =>
+                                  i === hi
+                                    ? {
+                                        ...x,
+                                        lazy: false,
+                                        error: errorMessage(e),
+                                      }
+                                    : x,
+                                ),
+                            );
                           }
                         }}
                       >
@@ -343,14 +832,29 @@ export default function Watch() {
                       </button>
                     )}
                   </div>
-                  {h.error && <div className="small-text error-text" style={{ padding: '0 16px 8px' }}>{h.error}</div>}
-                  {!h.lazy && !h.error && !h.videos?.length && <div className="small-text muted" style={{ padding: '0 16px 8px' }}>No videos</div>}
+                  {h.error && (
+                    <div
+                      className="small-text error-text"
+                      style={{ padding: "0 16px 8px" }}
+                    >
+                      {h.error}
+                    </div>
+                  )}
+                  {!h.lazy && !h.error && !h.videos?.length && (
+                    <div
+                      className="small-text muted"
+                      style={{ padding: "0 16px 8px" }}
+                    >
+                      No videos
+                    </div>
+                  )}
                   <div className="chip-row" style={{ paddingTop: 0 }}>
                     {h.videos?.map((v, vi) => (
                       <button
                         key={v.token}
-                        className={`chip${choice?.hoster === hi && choice.video === vi ? ' selected' : ''}`}
+                        className={`chip${choice?.hoster === hi && choice.video === vi ? " selected" : ""}`}
                         onClick={() => {
+                          manual.current = true;
                           setChoice({ hoster: hi, video: vi });
                           setPanel(null);
                         }}
@@ -363,27 +867,56 @@ export default function Watch() {
               ))}
             </div>
           )}
-          {panel === 'subtitles' && play && (
+          {panel === "subtitles" && play && (
             <div className="watch-panel chip-row">
-              <button className={`chip${subtitle < 0 ? ' selected' : ''}`} onClick={() => (setSubtitle(-1), setPanel(null))}>
+              <button
+                className={`chip${subtitle < 0 ? " selected" : ""}`}
+                onClick={() => (
+                  setSubtitle(-1),
+                  setPanel(null),
+                  savePick(episode.animeId, { subtitle: "" })
+                )}
+              >
                 Off
               </button>
               {play.subtitles.map((s, i) => (
-                <button key={s.url} className={`chip${subtitle === i ? ' selected' : ''}`} onClick={() => (setSubtitle(i), setPanel(null))}>
+                <button
+                  key={s.url}
+                  className={`chip${subtitle === i ? " selected" : ""}`}
+                  onClick={() => (
+                    setSubtitle(i),
+                    setPanel(null),
+                    episode && savePick(episode.animeId, { subtitle: s.lang })
+                  )}
+                >
                   {s.lang || `Subtitles ${i + 1}`}
                 </button>
               ))}
             </div>
           )}
-          {panel === 'audio' && (
+          {panel === "speed" && (
+            <div className="watch-panel chip-row">
+              {SPEEDS.map((s) => (
+                <button
+                  key={s}
+                  className={`chip${speed === s ? " selected" : ""}`}
+                  onClick={() => (setSpeed(s), setPanel(null))}
+                >
+                  {s}×
+                </button>
+              ))}
+            </div>
+          )}
+          {panel === "audio" && (
             <div className="watch-panel chip-row">
               {hlsAudio.map((a, i) => (
                 <button
                   key={i}
-                  className={`chip${audioTrack === i ? ' selected' : ''}`}
+                  className={`chip${audioTrack === i ? " selected" : ""}`}
                   onClick={() => {
                     setAudioTrack(i);
                     if (hlsRef.current) hlsRef.current.audioTrack = i;
+                    savePick(episode.animeId, { audio: a.lang || a.name });
                     setPanel(null);
                   }}
                 >
@@ -392,22 +925,53 @@ export default function Watch() {
               ))}
             </div>
           )}
-          {episode.summary && <p className="muted container" style={{ whiteSpace: 'pre-line' }}>{episode.summary}</p>}
+          {episode.summary && (
+            <p className="muted container" style={{ whiteSpace: "pre-line" }}>
+              {episode.summary}
+            </p>
+          )}
         </div>
 
         <div className="watch-episodes">
-          <div className="list-header">Episodes</div>
-          {[...ordered].reverse().map((e) => (
+          <div className="list-header watch-episodes-header">
+            <span>Episodes</span>
+            <IconButton
+              icon="swap_vert"
+              label={
+                order === "desc"
+                  ? "Newest first: show oldest first"
+                  : "Oldest first: show newest first"
+              }
+              onClick={() =>
+                db.anime.update(anime.id, {
+                  episodeOrder: order === "desc" ? "asc" : "desc",
+                })
+              }
+            />
+            <span className="small-text muted">
+              {order === "desc" ? "Newest first" : "Oldest first"}
+            </span>
+          </div>
+          {listed.map((e) => (
             <div
               key={e.id}
-              className={`row${e.id === episodeId ? ' selected' : ''}${e.seen && e.id !== episodeId ? ' dim' : ''}`}
-              onClick={() => e.id !== episodeId && nav(watchPath(e.id), { replace: true })}
+              ref={e.id === episodeId ? currentRow : undefined}
+              className={`row${e.id === episodeId ? " selected" : ""}${e.seen && e.id !== episodeId ? " dim" : ""}`}
+              onClick={() =>
+                e.id !== episodeId && goEpisode(e.id)
+              }
             >
               <div className="body">
                 <div className="primary-text">{episodeLabel(e)}</div>
-                {!e.seen && e.lastSecondSeen > 0 && <div className="secondary-text">Stopped at {formatSeconds(e.lastSecondSeen)}</div>}
+                {!e.seen && e.lastSecondSeen > 0 && (
+                  <div className="secondary-text">
+                    Stopped at {formatSeconds(e.lastSecondSeen)}
+                  </div>
+                )}
               </div>
-              {e.id === episodeId && <Icon name="equalizer" style={{ color: 'var(--primary)' }} />}
+              {e.id === episodeId && (
+                <Icon name="equalizer" style={{ color: "var(--primary)" }} />
+              )}
             </div>
           ))}
         </div>
@@ -416,9 +980,46 @@ export default function Watch() {
   );
 }
 
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+
+const qualityName = (v: VideoOption) =>
+  v.title || (v.resolution ? `${v.resolution}p` : "Video");
+
+/** What worked last time for a show: its server and quality, and the subtitle language picked (this browser). */
+interface Pick {
+  server?: string;
+  quality?: string;
+  subtitle?: string;
+  audio?: string;
+}
+function rememberedPick(animeId: string): Pick | null {
+  try {
+    return JSON.parse(localStorage.getItem(`animePick:${animeId}`) ?? "null");
+  } catch {
+    return null;
+  }
+}
+function savePick(animeId: string, p: Pick) {
+  localStorage.setItem(
+    `animePick:${animeId}`,
+    JSON.stringify({ ...rememberedPick(animeId), ...p }),
+  );
+}
+function rememberedChoice(list: HosterInfo[], r: Pick | null): Choice | null {
+  if (!r?.server && r?.server !== "") return null;
+  const h = list.findIndex(
+    (x) => (x.name ?? "") === r.server && x.videos?.length,
+  );
+  if (h < 0) return null;
+  const vids = list[h].videos!;
+  const same = vids.findIndex((v) => qualityName(v) === r.quality);
+  return { hoster: h, video: same >= 0 ? same : preferredIndex(vids) };
+}
+
 /** "Server · quality", without the server's name twice when the video's title already has it */
 function serverLabel(server: string | undefined, quality: string) {
-  if (!server || quality.toLowerCase().includes(server.toLowerCase())) return quality;
+  if (!server || quality.toLowerCase().includes(server.toLowerCase()))
+    return quality;
   return `${server} · ${quality}`;
 }
 
@@ -432,13 +1033,19 @@ function firstChoice(list: HosterInfo[]): Choice | null {
     const vi = list[h].videos?.findIndex((v) => v.preferred) ?? -1;
     if (vi >= 0) return { hoster: h, video: vi };
   }
-  for (let h = 0; h < list.length; h++) if (list[h].videos?.length) return { hoster: h, video: 0 };
+  for (let h = 0; h < list.length; h++)
+    if (list[h].videos?.length) return { hoster: h, video: 0 };
   return null;
 }
 
-/** English subtitles when there are some, as most anime sites put them first anyway. */
-function defaultSubtitle(p: PlayInfo) {
+/** The language picked last time for the show, else English subtitles when there are some, as most anime sites put them first anyway. */
+function defaultSubtitle(p: PlayInfo, remembered?: string) {
   if (!p.subtitles.length) return -1;
+  if (remembered === "") return -1;
+  if (remembered) {
+    const same = p.subtitles.findIndex((s) => s.lang === remembered);
+    if (same >= 0) return same;
+  }
   const en = p.subtitles.findIndex((s) => /^(en|eng|english)\b/i.test(s.lang));
   return en >= 0 ? en : 0;
 }
