@@ -12,6 +12,7 @@ import { startBackups } from './server/backups.mjs';
 import { handleSyncYomi } from './server/syncyomi.mjs';
 import { handleRecs } from './server/recs.mjs';
 import { handleUpdates, startUpdater } from './server/updater.mjs';
+import { handleVersion, startVersionCheck } from './server/version.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const DIST = resolve('dist');
@@ -51,6 +52,7 @@ http
     if (path.startsWith('/ext/')) return void handleRunner(req, res);
     if (path === '/sync' || path.startsWith('/sync/')) return void handleSync(req, res);
     if (path === '/recs') return void handleRecs(req, res);
+    if (path.startsWith('/__version') && (await handleVersion(req, res, path))) return;
     if (path.startsWith('/__account/') && (await handleUpdates(req, res, path))) return;
     if (path === '/__account' || path.startsWith('/__account/')) return void handleAccount(req, res);
     const file = normalize(join(DIST, path));
@@ -66,6 +68,7 @@ http
     startRunner();
     startBackups();
     startUpdater();
+    startVersionCheck();
     if (!accountsEnabled())
       console.log('Warning: no accounts yet, so anyone who can reach this port can use the site. Add one: node server/users.mjs add <name>');
   });

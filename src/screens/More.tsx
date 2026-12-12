@@ -4,6 +4,7 @@ import { Icon, Switch } from '../components/ui';
 import { db } from '../db';
 import { setSettings, useSettings } from '../settings';
 import { accountStore } from '../lib/account';
+import { useVersionInfo } from '../lib/version';
 import { Avatar } from './AccountSettings';
 
 export function LogoHeader() {
@@ -19,6 +20,7 @@ export default function More() {
   const nav = useNavigate();
   const st = useSettings();
   const { me } = accountStore.use();
+  const [version] = useVersionInfo();
   const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading', 'error').count(), []) ?? 0;
   const item = (icon: string, label: string, to: string, sub?: string) => (
     <div className="row" onClick={() => nav(to)}>
@@ -44,6 +46,18 @@ export default function More() {
           </div>
           <Icon name="chevron_right" className="muted" />
         </div>
+      )}
+      {version?.admin && version.newer && version.url && (
+        <a className="row" href={version.url} target="_blank" rel="noopener">
+          <Icon name="new_releases" className="lead" style={{ color: 'var(--primary)' }} />
+          <div className="body">
+            <div className="primary-text">Update available</div>
+            <div className="secondary-text wrap">
+              Tachiyomi Web {version.latest} is out (this server has {version.version}). Tap to see what's new.
+            </div>
+          </div>
+          <Icon name="open_in_new" className="muted" />
+        </a>
       )}
       <div className="divider" />
       <div className="row" onClick={() => setSettings({ downloadedOnly: !st.downloadedOnly })}>
