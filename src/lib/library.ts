@@ -358,8 +358,17 @@ async function runLibraryUpdate(categoryId: number | undefined, quiet = false) {
       counts.set(c.mangaId, v);
     }
   }
+  // smart update: series not read (nor added) in the last N months aren't checked, to spare the sources and this
+  // server; their page still refreshes when opened
+  let recent: Set<string> | undefined;
+  if (st.updateReadWithinMonths > 0) {
+    const since = Date.now() - st.updateReadWithinMonths * 30 * 864e5;
+    recent = new Set(list.filter((m) => m.dateAdded >= since).map((m) => m.id));
+    await db.history.where('lastRead').aboveOrEqual(since).each((h) => void recent!.add(h.mangaId));
+  }
   list = list.filter((m) => {
     if (!getSource(m.sourceId) || m.sourceId === '0') return m.sourceId === '0';
+    if (recent && !recent.has(m.id)) return false;
     if (st.updateSkipCompleted && (m.custom?.status ?? m.status) === MangaStatus.Completed) return false;
     const c = counts.get(m.id);
     if (st.updateSkipUnread && c && c.unread > 0) return false;

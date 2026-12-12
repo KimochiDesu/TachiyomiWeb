@@ -47,6 +47,7 @@ export interface Settings {
   updateSkipCompleted: boolean;
   updateSkipUnread: boolean;
   updateSkipNotStarted: boolean;
+  updateReadWithinMonths: number; // only update series read (or added) in the last N months; 0 = all
   updateCategories: number[]; // empty = all
   lastLibraryUpdate: number;
   // Reader
@@ -115,6 +116,7 @@ export const DEFAULT_SETTINGS: Settings = {
   updateSkipCompleted: true,
   updateSkipUnread: false,
   updateSkipNotStarted: false,
+  updateReadWithinMonths: 3,
   updateCategories: [],
   lastLibraryUpdate: 0,
   readingMode: 'rtl',

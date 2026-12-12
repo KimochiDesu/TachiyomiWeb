@@ -235,6 +235,19 @@ function LibrarySettings() {
         }
         onClick={() => setCatDialog(true)}
       />
+      <ListPref
+        title="Only update series read in the last"
+        value={st.updateReadWithinMonths}
+        onChange={(v) => setSettings({ updateReadWithinMonths: v })}
+        options={[
+          [1, 'Month'],
+          [3, '3 months'],
+          [6, '6 months'],
+          [12, 'Year'],
+          [0, 'Any time (update all)'],
+        ]}
+      />
+      <Pref title="Series you haven't read (or added) in that time aren't checked for new chapters, which keeps updates quick and light on the sources. Opening one still gets its new chapters." />
       <SwitchRow label='Skip entries with "Completed" status' value={st.updateSkipCompleted} onChange={(v) => setSettings({ updateSkipCompleted: v })} />
       <SwitchRow label="Skip entries with unread chapters" value={st.updateSkipUnread} onChange={(v) => setSettings({ updateSkipUnread: v })} />
       <SwitchRow label="Skip entries that haven't been started" value={st.updateSkipNotStarted} onChange={(v) => setSettings({ updateSkipNotStarted: v })} />
