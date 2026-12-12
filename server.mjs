@@ -38,6 +38,8 @@ function serveFile(res, file) {
 
 http
   .createServer(async (req, res) => {
+    // a private server: its sign-in page and everything else stay out of search engines
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     // the Android app syncs with its own token (server/syncyomi.mjs), not the sign-in cookie
     if (req.url.startsWith('/api/sync/')) return void handleSyncYomi(req, res);
     try {

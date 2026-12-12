@@ -8,6 +8,7 @@
 - **Source health** (Browse → Migrate): checks every source and lists the broken and slow ones first, with how many library series each has; tapping a broken one offers to migrate them.
 - **Series in your library twice** (Browse → Migrate): finds the same title added from more than one source and merges each set into one entry, keeping the one you've read most.
 - **Update notices.** Your server checks GitHub once a day for a new release and tells admins on the More tab; About shows the real version and has "Check for updates". (Set `UPDATE_CHECK=0` to turn the daily check off.)
+- **Your server stays out of search engines.** Every page it serves, sign-in included, asks search engines not to index it.
 - **Covers are shared between accounts and kept when a site fails.** One copy of each cover serves every account on the server, and an older copy is shown when the site can't be reached.
 
 ## Android app

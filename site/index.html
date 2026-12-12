@@ -3,11 +3,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tachiyomi Web: your manga library on your own server</title>
-<meta name="description" content="Read manga in any browser and in the Android app, with one library on your own server. Tachiyomi extensions, accounts, sync, offline reading.">
-<meta property="og:title" content="Tachiyomi Web">
-<meta property="og:description" content="Your manga library on your own server: read in any browser, or in the Android app.">
-<meta property="og:image" content="images/desktop-library.jpg">
+<title>Tachiyomi Web: self-hosted manga reader for the browser and Android</title>
+<meta name="description" content="A free, self-hosted manga reader: a web version of Tachiyomi that runs Tachiyomi and Mihon extensions on your own server, with an Android app that syncs the same library. Accounts, new chapter notifications, offline reading.">
+<link rel="canonical" href="https://kimochidesu.github.io/TachiyomiWeb/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tachiyomi Web">
+<meta property="og:url" content="https://kimochidesu.github.io/TachiyomiWeb/">
+<meta property="og:title" content="Tachiyomi Web: self-hosted manga reader">
+<meta property="og:description" content="Your manga library on your own server: read in any browser, or in the Android app. Runs Tachiyomi and Mihon extensions.">
+<meta property="og:image" content="https://kimochidesu.github.io/TachiyomiWeb/images/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Tachiyomi Web: your manga library on your own server">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Tachiyomi Web",
+  "alternateName": "TachiyomiWeb",
+  "description": "A free, open source, self-hosted manga reader: a web version of Tachiyomi that runs Tachiyomi and Mihon extensions on your own server, with an Android app that syncs the same library.",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Web, Android, Windows, Linux, Docker",
+  "url": "https://kimochidesu.github.io/TachiyomiWeb/",
+  "downloadUrl": "https://github.com/KimochiDesu/TachiyomiWeb/releases/latest",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "image": "https://kimochidesu.github.io/TachiyomiWeb/images/social.png",
+  "screenshot": "https://kimochidesu.github.io/TachiyomiWeb/images/desktop-library.jpg",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
 <meta name="theme-color" content="#141b26">
 <link rel="icon" href="images/icon.svg" type="image/svg+xml">
 <style>
@@ -99,7 +124,7 @@
   .wide img { border-radius: 12px; border: 1px solid var(--line); }
 
   .steps { counter-reset: step; display: grid; gap: 14px; max-width: 820px; }
-  .step { display: grid; grid-template-columns: 44px 1fr; gap: 16px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
+  .step { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 16px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
   .step::before {
     counter-increment: step; content: counter(step);
     width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
@@ -124,7 +149,7 @@
     header.top .wrap { gap: 12px; }
     .gallery { grid-template-columns: repeat(2, 1fr); }
     .wide { grid-template-columns: 1fr; }
-    .showcase .phone { width: 22%; right: -4px; bottom: -24px; border-width: 4px; border-radius: 16px; }
+    .showcase .phone { width: 22%; right: 0; bottom: -24px; border-width: 4px; border-radius: 16px; }
   }
 </style>
 </head>
@@ -144,7 +169,8 @@
 <main>
   <div class="wrap hero">
     <h1>Your manga library,<br><span>on your own server.</span></h1>
-    <p class="lead">Read in any browser or in the Android app, with one library everywhere: what you read on your phone is
+    <p class="lead">A self-hosted manga reader: a web version of Tachiyomi that runs Tachiyomi and Mihon extensions on
+      your server. Read in any browser or in the Android app, with one library everywhere: what you read on your phone is
       read on your laptop. Free and open source.</p>
     <div class="buttons">
       <a class="btn primary" href="https://github.com/KimochiDesu/TachiyomiWeb/releases/latest">
@@ -170,7 +196,8 @@
         <div class="feature">
           <div class="icon"><svg viewBox="0 0 24 24"><path d="M4 21q-.825 0-1.412-.587Q2 19.825 2 19V8h2v11h13v2Zm4-4q-.825 0-1.412-.587Q6 15.825 6 15V4q0-.825.588-1.413Q7.175 2 8 2h12q.825 0 1.413.587Q22 3.175 22 4v11q0 .825-.587 1.413Q20.825 17 20 17Zm0-2h12V4h-2v7l-2.5-1.5L13 11V4H8Z"/></svg></div>
           <h3>Library, updates, history</h3>
-          <p>Categories, filters, unread counts, new chapters and a reading history, in every browser.</p>
+          <p>Categories, filters, unread counts and a reading history in every browser. Your server checks for new chapters
+            on its own and can notify you.</p>
         </div>
         <div class="feature">
           <div class="icon"><svg viewBox="0 0 24 24"><path d="M20.5 11H19V7q0-.825-.587-1.412Q17.825 5 17 5h-4V3.5q0-1.05-.725-1.775Q11.55 1 10.5 1t-1.775.725Q8 2.45 8 3.5V5H4q-.825 0-1.412.588Q2 6.175 2 7v3.8h1.5q1.125 0 1.913.787Q6.2 12.375 6.2 13.5t-.787 1.913q-.788.787-1.913.787H2V20q0 .825.588 1.413Q3.175 22 4 22h3.8v-1.5q0-1.125.787-1.913.788-.787 1.913-.787t1.913.787q.787.788.787 1.913V22H17q.825 0 1.413-.587Q19 20.825 19 20v-4h1.5q1.05 0 1.775-.725Q23 14.55 23 13.5t-.725-1.775Q21.55 11 20.5 11Z"/></svg></div>
@@ -266,6 +293,25 @@ docker exec -it tachiyomi-web node server/users.mjs add yourname</pre>
         <summary>Is it safe to put it on the internet?</summary>
         <p>Add an account first: with accounts, nothing can be seen without signing in, and password guessing is slowed
           down. Use HTTPS in front of it (a reverse proxy or a tunnel).</p>
+      </details>
+      <details>
+        <summary>Is this a web version of Tachiyomi or Mihon?</summary>
+        <p>Yes, in spirit: the website looks and works like Tachiyomi, and its server runs the same extensions (from
+          Keiyoushi or any repository you add), so you can read in a browser on any computer or phone. The Android app is
+          TachiyomiSY, a Tachiyomi fork, with your server as its sync. It's a separate project, not made by the Mihon or
+          Tachiyomi teams.</p>
+      </details>
+      <details>
+        <summary>How is it different from Suwayomi?</summary>
+        <p>Both run Tachiyomi extensions on a server. Tachiyomi Web is built around a Tachiyomi-style website, accounts
+          with a library for each person, and its own Android app that syncs both ways within seconds. Its extension runner
+          borrows Suwayomi's Android compatibility layer, with thanks.</p>
+      </details>
+      <details>
+        <summary>Does it notify me about new chapters?</summary>
+        <p>Yes. The server checks your library on its own (every 12 hours by default, only series you've read recently),
+          and the website can send a notification to each device you turn it on for. The Android app gets the chapters
+          with its next sync.</p>
       </details>
       <details>
         <summary>Is there an iPhone app?</summary>

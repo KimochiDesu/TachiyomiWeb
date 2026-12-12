@@ -5,7 +5,8 @@
 <h1 align="center">Tachiyomi Web</h1>
 
 <p align="center">
-  Your manga library on your own server: read in any browser, or in the Android app, with one library everywhere.
+  A free, self-hosted manga reader: a web version of Tachiyomi that runs Tachiyomi and Mihon extensions on your own
+  server. Read in any browser, or in the Android app, with one library everywhere.
   <br>
   <a href="https://github.com/KimochiDesu/TachiyomiWeb/releases/latest"><b>Download</b></a> ·
   <a href="https://kimochidesu.github.io/TachiyomiWeb/">Website</a> ·
@@ -25,6 +26,9 @@
 
 ## What it is
 
+Tachiyomi Web is a manga reader you host yourself, for when you want Tachiyomi (or Mihon) on more than your phone: in a
+browser on any computer, on a tablet, or for your family, each with their own library.
+
 - **A website** in the style of Tachiyomi: library, updates, history, a paged and webtoon reader (with zoom and keyboard
   shortcuts), downloads, categories, saved searches, a feed, and **See recommendations** (from AniList, MangaUpdates
   and MyAnimeList, as in the app). It installs as an app from the browser too.
@@ -35,6 +39,10 @@
 - **Accounts**: everyone on the server has their own library; admins add people.
 - **Your data stays with you**: everything lives in one folder on your server, backed up every night.
 - Backups are compatible with Mihon and Tachiyomi (`.tachibk`), so you can bring your library along.
+- **New chapters, found for you**: the server checks everyone's library on its own and can send notifications.
+
+It doesn't include or host any manga: it reads what the extensions you choose find on the sites they're made for.
+Not affiliated with Mihon, Tachiyomi or any of those sites.
 
 ## Quick start
 
@@ -86,6 +94,9 @@ Then open `http://<server>:8080` on any device.
 | `COVER_CACHE` | `./data/cover-cache` | The server's copy of covers, shrunk to card size (400 px wide), so each is fetched from its site once |
 | `COVER_CACHE_MB` | `1024` | How much that may hold; the least recently used covers go first |
 | `COVER_CACHE_DAYS` | `30` | A cover older than this is fetched again |
+| `SERVER_UPDATES` | `1` | The server checks every account's library for new chapters (interval and months are set per account in Settings → Library); `0` turns it off |
+| `PUSH_CONTACT` | the repo's address | Contact (`mailto:` or `https:`) sent to browser push services with new chapter notifications |
+| `UPDATE_CHECK` | `1` | Checks GitHub once a day for a new release of Tachiyomi Web and tells admins; `0` turns it off |
 | `SYNC_DEBUG` | `0` | `1` logs every sync of the Android app (whole or only the changes, and its size) |
 | `FLARESOLVERR_URL` | none | A [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) endpoint (e.g. `http://127.0.0.1:8191/v1`) for sites behind Cloudflare's browser check |
 
