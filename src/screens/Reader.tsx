@@ -352,10 +352,11 @@ export default function Reader() {
       if (sheet || (e.target as HTMLElement)?.tagName === 'INPUT' || document.querySelector('.scrim')) return;
       const k = e.key;
       if (k === 'Escape') return menu ? setMenu(false) : backTo(nav, manga ? mangaPath(manga.id) : '/library');
+      // browser shortcuts (Ctrl+P prints, Ctrl+N opens a window) stay the browser's
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === 'm' || k === 'Enter') return setMenu((v) => !v);
       if (k === 'n') return goChapter(nextCh);
       if (k === 'p') return goChapter(prevCh, true);
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === '+' || k === '=') return setZoom((z) => z * 1.25);
       if (k === '-' || k === '_') return setZoom((z) => z / 1.25);
       if (k === '0') return setZoom(1);
@@ -777,7 +778,7 @@ function ReaderSheet({ st, mangaMode, onMode, onClose }: { st: Settings; mangaMo
   const row = (label: string, value: boolean, key: keyof Settings) => (
     <div className="row" onClick={() => set({ [key]: !value } as Partial<Settings>)}>
       <div className="body">{label}</div>
-      <Switch checked={value} onChange={(v) => set({ [key]: v } as Partial<Settings>)} />
+      <Switch label={label} checked={value} onChange={(v) => set({ [key]: v } as Partial<Settings>)} />
     </div>
   );
   return (

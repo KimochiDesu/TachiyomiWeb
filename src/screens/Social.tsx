@@ -292,6 +292,18 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
   }, [messages?.length]);
+  // Escape closes the conversation (the first one, while typing, only leaves the message box)
+  const back = useRef(onBack);
+  back.current = onBack;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== 'Escape' || e.defaultPrevented || t?.closest?.('input, textarea, select') || document.querySelector('.scrim, .menu-backdrop')) return;
+      back.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const send = async () => {
     const t = text.trim();
     if (!t) return;

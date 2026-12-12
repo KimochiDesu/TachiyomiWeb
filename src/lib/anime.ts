@@ -243,6 +243,9 @@ export async function partyEpisodeId(series: { sourceId: string; url: string; ti
   if (!e) {
     await refreshAnime(a, { details: !a.initialized, episodes: true });
     e = await find();
+  } else {
+    // this browser may know only the episodes synced with progress: the rest load meanwhile (next, previous)
+    void refreshAnime(a, { details: !a.initialized, episodes: true }).catch(() => {});
   }
   if (!e) throw new Error("This episode isn't in the source's list");
   return e.id;

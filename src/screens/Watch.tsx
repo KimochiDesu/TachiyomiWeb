@@ -351,6 +351,8 @@ export default function Watch() {
   useEffect(() => {
     if (countdown === null || !next) return;
     if (countdown <= 0) {
+      // cleared first: the next episode's render must not see a finished countdown and move on again
+      setCountdown(null);
       goEpisode(next.id);
       return;
     }
@@ -473,10 +475,12 @@ export default function Watch() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = videoRef.current;
-      if (!el || (e.target as HTMLElement)?.closest("input, textarea, select"))
+      const t = e.target as HTMLElement | null;
+      // browser shortcuts (Ctrl+F, Ctrl+L, ...) stay the browser's
+      if (!el || e.ctrlKey || e.metaKey || e.altKey || t?.closest?.("input, textarea, select") || t?.isContentEditable)
         return;
       if (e.key === " " || e.key === "k")
-        (el.paused ? el.play() : el.pause(), e.preventDefault());
+        (el.paused ? el.play().catch(() => {}) : el.pause(), e.preventDefault());
       else if (e.key === "ArrowRight" || e.key === "l")
         el.currentTime += e.key === "l" ? 10 : 5;
       else if (e.key === "ArrowLeft" || e.key === "j")

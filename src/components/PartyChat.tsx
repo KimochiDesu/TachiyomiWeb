@@ -64,8 +64,11 @@ export function PartyChat({ partyId }: { partyId: string }) {
           maxLength={2000}
           placeholder="Message the watch party"
           aria-label="Message the watch party"
-          // the player's keys (space, arrows, F) mustn't fire while typing
-          onKeyDown={(e) => e.stopPropagation()}
+          // the player's keys (space, arrows, F) mustn't fire while typing; Escape leaves the box
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') e.currentTarget.blur();
+          }}
           onChange={(e) => setText(e.target.value)}
         />
         <IconButton icon="send" label="Send" disabled={!text.trim() || busy} onClick={send} />

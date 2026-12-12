@@ -6,15 +6,16 @@ import { Dialog } from './ui';
 // Keyboard shortcuts for the whole site. The reader has its own (listed here too), and dialogs, menus and
 // sheets close on Escape themselves.
 
-const TAB_KEYS: Record<string, string> = { '1': '/library', '2': '/updates', '3': '/history', '4': '/browse', '5': '/more' };
-const TOP_LEVEL = ['/library', '/updates', '/history', '/browse', '/more'];
+// the tabs in the order of the navigation bar
+const TOP_LEVEL = ['/library', '/updates', '/history', '/browse', '/anime', '/social', '/more'];
+const TAB_KEYS: Record<string, string> = Object.fromEntries(TOP_LEVEL.map((p, i) => [String(i + 1), p]));
 
 export const HOTKEYS: { group: string; keys: [string, string][] }[] = [
   {
     group: 'Everywhere',
     keys: [
       ['Esc', 'Back (or close a dialog, menu or search)'],
-      ['1 – 5', 'Library, Updates, History, Browse, More'],
+      ['1 – 7', 'Library, Updates, History, Browse, Anime, Social, More'],
       ['/', 'Search'],
       ['Ctrl + / Ctrl −', 'Zoom the page in or out (Ctrl 0 resets)'],
       ['?', 'This list'],
@@ -46,6 +47,7 @@ const overlayOpen = () => !!document.querySelector('.scrim, .menu-backdrop');
 /** Where "back" goes when there's no page to go back to in this tab. */
 function parentOf(path: string) {
   if (path.startsWith('/browse/')) return '/browse';
+  if (path.startsWith('/anime/') || path.startsWith('/watch/')) return '/anime';
   if (path.startsWith('/more/settings/')) return '/more/settings';
   if (path.startsWith('/more/')) return '/more';
   return '/library';

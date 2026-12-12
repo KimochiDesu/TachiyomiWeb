@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { Episode } from '../db';
+import { db, type Episode } from '../db';
+import { refreshAnime } from './anime';
 import { toast } from './store';
 import { joinParty, leaveParty, onPartyEvent, personById, personName, sendPartyState, type Party, type PartyEpisode, type PartyState } from './social';
 
@@ -48,12 +49,22 @@ export function useWatchParty(
   const follow = (ep: PartyEpisode, state: PartyState, got: number) => {
     const cur = live.current.episode;
     if (cur && cur.url !== ep.url) {
-      const match = live.current.episodes.find((e) => e.url === ep.url) ?? (ep.number >= 0 ? live.current.episodes.find((e) => e.episodeNumber === ep.number) : undefined);
-      if (match) {
+      const find = (list: Episode[]) => list.find((e) => e.url === ep.url) ?? (ep.number >= 0 ? list.find((e) => e.episodeNumber === ep.number) : undefined);
+      const go = (match: Episode) => {
         expected.current = match.url;
         pending.current = { state, got };
         live.current.goEpisode(match.id);
-      } else toast("The watch party moved to an episode this source doesn't list");
+      };
+      const match = find(live.current.episodes);
+      if (match) return go(match);
+      // this browser may know only some of the show's episodes (the ones synced with progress): load its list
+      void (async () => {
+        const anime = await db.anime.get(cur.animeId);
+        if (anime) await refreshAnime(anime, { episodes: true }).catch(() => {});
+        const loaded = find(await db.episodes.where('animeId').equals(cur.animeId).toArray());
+        if (loaded) go(loaded);
+        else toast("The watch party moved to an episode this source doesn't list");
+      })();
       return;
     }
     apply(state, got);

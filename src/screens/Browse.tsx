@@ -611,7 +611,7 @@ export function RunnerExtensionSettings({ extension, source: openSource, onClose
                 <div>{p.title}</div>
                 {p.summary && <div className="secondary-text wrap">{p.summary}</div>}
               </div>
-              <Switch checked={!!p.value} onChange={(v) => save(i, v)} />
+              <Switch label={p.title ?? undefined} checked={!!p.value} onChange={(v) => save(i, v)} />
             </div>
           );
         return (

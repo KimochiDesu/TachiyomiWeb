@@ -66,7 +66,7 @@ export default function More() {
           <div className="primary-text">Downloaded only</div>
           <div className="secondary-text wrap">Filters all entries in your library</div>
         </div>
-        <Switch checked={st.downloadedOnly} onChange={(v) => setSettings({ downloadedOnly: v })} />
+        <Switch label="Downloaded only" checked={st.downloadedOnly} onChange={(v) => setSettings({ downloadedOnly: v })} />
       </div>
       <div className="row" onClick={() => setSettings({ incognito: !st.incognito })}>
         <Icon name="visibility_off" className="lead" style={{ color: 'var(--primary)' }} />
@@ -74,7 +74,7 @@ export default function More() {
           <div className="primary-text">Incognito mode</div>
           <div className="secondary-text wrap">Pauses reading history</div>
         </div>
-        <Switch checked={st.incognito} onChange={(v) => setSettings({ incognito: v })} />
+        <Switch label="Incognito mode" checked={st.incognito} onChange={(v) => setSettings({ incognito: v })} />
       </div>
       <div className="divider" />
       {item('download', 'Download queue', '/more/downloads', queued ? `${queued} remaining` : undefined)}
