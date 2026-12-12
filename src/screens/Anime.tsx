@@ -1,7 +1,8 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Cover, MangaCard, MangaGrid } from "../components/manga";
+import { useProgressive } from "../lib/useProgressive";
 import {
   CheckRow,
   Dialog,
@@ -391,8 +392,12 @@ function AnimeLibrary({ q }: { q: string }) {
           tabs={tabs}
         />
       )}
-      <MangaGrid mode={mode} columns={st.columns}>
-        {items.map((a) => {
+      <AnimeGrid
+        items={items}
+        mode={mode}
+        columns={st.columns}
+        reset={`${cat}|${q}|${mode}|${p.sort}|${p.desc}`}
+        render={(a) => {
           const n = data.unseen.get(a.id) ?? 0;
           return (
             <MangaCard
@@ -404,8 +409,8 @@ function AnimeLibrary({ q }: { q: string }) {
               onClick={() => nav(animePath(a.id))}
             />
           );
-        })}
-      </MangaGrid>
+        }}
+      />
     </>
   );
 }
@@ -540,5 +545,30 @@ function AnimeSources() {
         />
       )}
     </div>
+  );
+}
+
+/** The library grid, drawn a screenful at a time as it scrolls (see useProgressive). */
+function AnimeGrid({
+  items,
+  mode,
+  columns,
+  reset,
+  render,
+}: {
+  items: AnimeEntry[];
+  mode: DisplayMode;
+  columns?: number;
+  reset: string;
+  render: (a: AnimeEntry) => ReactNode;
+}) {
+  const { shown, sentinel } = useProgressive(items.length, reset);
+  return (
+    <>
+      <MangaGrid mode={mode} columns={columns}>
+        {items.slice(0, shown).map(render)}
+      </MangaGrid>
+      <div ref={sentinel} />
+    </>
   );
 }

@@ -23,6 +23,7 @@ import {
 } from "../lib/social";
 import { useWatchParty } from "../lib/watchParty";
 import { ShareDialog } from "../components/ShareDialog";
+import { PartyChat } from "../components/PartyChat";
 import { useSettings } from "../settings";
 import {
   animeSource,
@@ -786,6 +787,8 @@ export default function Watch() {
               onClick={toggleFullscreen}
             />
           </div>
+
+          {partyId && <PartyChat partyId={partyId} />}
 
           {panel === "servers" && hosters && (
             <div className="watch-panel">

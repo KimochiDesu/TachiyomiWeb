@@ -92,7 +92,8 @@ export interface Party {
 export type PartyEvent =
   | { type: 'party'; party: Party }
   | { type: 'party-state'; id: string; episode: PartyEpisode; state: PartyState }
-  | { type: 'party-end'; id: string };
+  | { type: 'party-end'; id: string }
+  | { type: 'party-chat'; id: string; message: Message };
 
 const partyListeners = new Set<(e: PartyEvent) => void>();
 /** The watch page follows its party's changes with this. */
@@ -113,6 +114,9 @@ export function leaveParty(id: string) {
 }
 export function sendPartyState(id: string, playing: boolean, position: number, episode?: PartyEpisode) {
   return call('POST', `/party/${id}/state`, { playing, position, episode }).catch(() => {});
+}
+export async function sendPartyChat(id: string, text: string): Promise<Message> {
+  return (await call<{ message: Message }>('POST', `/party/${id}/chat`, { text })).message;
 }
 export function dismissInvite(id: string) {
   socialStore.set((p) => ({ ...p, invites: p.invites.filter((x) => x.id !== id) }));
@@ -200,6 +204,7 @@ function onEvent(e: MessageEvent) {
       break;
     case 'party':
     case 'party-state':
+    case 'party-chat':
       partyListeners.forEach((fn) => fn(ev));
       break;
     case 'read':

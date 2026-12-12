@@ -338,6 +338,12 @@ function LibrarySettings() {
         ]}
       />
       <Pref title="Series you haven't read (or added) in that time aren't checked for new chapters, which keeps updates quick and light on the sources. Opening one still gets its new chapters." />
+      <SwitchRow
+        label="Check each series as often as it gets chapters"
+        value={st.updateByRhythm}
+        onChange={(v) => setSettings({ updateByRhythm: v })}
+      />
+      <Pref title="Automatic updates check a weekly series about every few days and a daily one twice a day; what you read in the last 3 days is always checked. Updating by hand checks everything." />
       <SwitchRow label='Skip entries with "Completed" status' value={st.updateSkipCompleted} onChange={(v) => setSettings({ updateSkipCompleted: v })} />
       <SwitchRow label="Skip entries with unread chapters" value={st.updateSkipUnread} onChange={(v) => setSettings({ updateSkipUnread: v })} />
       <SwitchRow label="Skip entries that haven't been started" value={st.updateSkipNotStarted} onChange={(v) => setSettings({ updateSkipNotStarted: v })} />

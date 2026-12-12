@@ -1521,3 +1521,41 @@ kbd {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
+
+/* watch party chat (Watch.tsx) */
+.party-chat {
+  margin: 8px 0 0;
+  background: var(--surface-container);
+  border-radius: 16px;
+  padding: 8px 8px 4px 16px;
+}
+.party-chat-list {
+  max-height: 160px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 8px 4px 0;
+}
+.party-chat-msg {
+  overflow-wrap: anywhere;
+}
+.party-chat-msg.mine b {
+  color: var(--primary);
+}
+.party-chat-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.party-chat-form input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  border-top: 1px solid var(--outline-variant);
+  color: inherit;
+  font: inherit;
+  padding: 10px 0;
+  outline: none;
+}

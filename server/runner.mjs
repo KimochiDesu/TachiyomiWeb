@@ -303,9 +303,9 @@ export async function handleRunner(req, res) {
       if (added) writeOrigins(origins);
       return sendJson(res, 200, { added });
     }
-    // covers the server already has are served from disk, without the runner or the source's site
+    // covers the server already has (manga and anime) are served from disk, without the runner or the source's site
     // (the server keeps the card-size covers; full=1, the original for the full-size view, is passed through)
-    const isCover = req.method === 'GET' && /^\/sources\/-?\d+\/cover$/.test(path) && url.searchParams.get('full') !== '1';
+    const isCover = req.method === 'GET' && /^\/(sources|anime)\/-?\d+\/cover$/.test(path) && url.searchParams.get('full') !== '1';
     if (isCover) {
       const coverUrl = url.searchParams.get('url');
       const sendCover = (c) => {

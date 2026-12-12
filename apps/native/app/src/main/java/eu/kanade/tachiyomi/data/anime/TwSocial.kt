@@ -57,12 +57,14 @@ object TwSocial {
 
     data class PartyEpisode(val url: String, val name: String, val number: Double)
     data class PartyState(val playing: Boolean, val position: Double, val at: Long, val by: String)
+    data class PartyMessage(val id: String, val from: String, val text: String, val at: Long)
     data class Party(val id: String, val host: String, val members: List<String>, val series: Series, val episode: PartyEpisode, val state: PartyState)
 
     sealed interface PartyEvent {
         data class Changed(val party: Party) : PartyEvent
         data class State(val id: String, val episode: PartyEpisode, val state: PartyState) : PartyEvent
         data class Ended(val id: String) : PartyEvent
+        data class Chat(val id: String, val message: PartyMessage) : PartyEvent
     }
 
     data class Snapshot(
@@ -204,6 +206,11 @@ object TwSocial {
                 val event = PartyEvent.State(ev.getString("id"), PartyEpisode(e.optString("url"), e.optString("name"), e.optDouble("number", -1.0)), state(ev.getJSONObject("state")))
                 partyListeners.forEach { it(event) }
             }
+            "party-chat" -> {
+                val m = ev.getJSONObject("message")
+                val event = PartyEvent.Chat(ev.getString("id"), PartyMessage(m.getString("id"), m.optString("from"), m.optString("text"), m.optLong("at")))
+                partyListeners.forEach { it(event) }
+            }
             "party-end" -> {
                 val id = ev.getString("id")
                 _state.value = _state.value.copy(invites = _state.value.invites.filter { it.id != id })
@@ -251,6 +258,11 @@ object TwSocial {
 
     fun leaveParty(id: String) {
         scope.launch { runCatching { call("POST", "/party/$id/leave") } }
+    }
+
+    suspend fun sendChat(id: String, text: String): PartyMessage = withContext(Dispatchers.IO) {
+        val m = call("POST", "/party/$id/chat", JSONObject().put("text", text)).getJSONObject("message")
+        PartyMessage(m.getString("id"), m.optString("from"), m.optString("text"), m.optLong("at"))
     }
 
     fun sendState(id: String, playing: Boolean, position: Double, episode: PartyEpisode? = null) {

@@ -393,7 +393,13 @@ async function runLibraryUpdate(categoryId: number | undefined, quiet = false) {
     if (st.updateSkipNotStarted && (!c || c.read === 0)) return false;
     return true;
   });
-  list.sort((a, b) => a.title.localeCompare(b.title));
+  // what was read most lately goes first, so its new chapters show up first
+  const lastRead = new Map<string, number>();
+  await db.history.where('mangaId').anyOf(list.map((m) => m.id)).each((h) => {
+    if (h.lastRead > (lastRead.get(h.mangaId) ?? 0)) lastRead.set(h.mangaId, h.lastRead);
+  });
+  if (quiet && categoryId === undefined && st.updateByRhythm) list = await dueByRhythm(list, lastRead);
+  list.sort((a, b) => (lastRead.get(b.id) ?? 0) - (lastRead.get(a.id) ?? 0) || a.title.localeCompare(b.title));
 
   cancelUpdate = false;
   libraryUpdate.set({ running: true, done: 0, total: list.length, newChapters: 0, errors: [] });
@@ -423,6 +429,37 @@ async function runLibraryUpdate(categoryId: number | undefined, quiet = false) {
         ? `Library updated: ${final.newChapters} new chapter${final.newChapters === 1 ? '' : 's'}`
         : `Library updated${final.errors.length ? `, ${final.errors.length} failed` : ''}`,
   );
+}
+
+/**
+ * For automatic updates: the series due a check. Each one is checked about as often as its chapters come out
+ * (half the usual gap between its last chapters, from 12 hours to a week); series read in the last 3 days, new
+ * ones and those without dates are always checked.
+ */
+async function dueByRhythm(list: Manga[], lastRead: Map<string, number>) {
+  const now = Date.now();
+  const HOUR = 3600e3;
+  const due: Manga[] = [];
+  for (const m of list) {
+    if (!m.initialized || !m.lastFetched || now - (lastRead.get(m.id) ?? 0) < 3 * 24 * HOUR) {
+      due.push(m);
+      continue;
+    }
+    const dates = (await db.chapters.where('mangaId').equals(m.id).toArray())
+      .map((c) => c.dateUpload)
+      .filter((d) => d > 0)
+      .sort((a, b) => b - a)
+      .slice(0, 6);
+    const gaps = dates.slice(1).map((d, i) => dates[i] - d).filter((g) => g > HOUR).sort((a, b) => a - b);
+    if (!gaps.length) {
+      due.push(m);
+      continue;
+    }
+    const usual = gaps[Math.floor(gaps.length / 2)];
+    const wait = Math.min(7 * 24 * HOUR, Math.max(12 * HOUR, usual / 2));
+    if (now - m.lastFetched >= wait) due.push(m);
+  }
+  return due;
 }
 
 /** Run the update on launch when the update interval has elapsed. */

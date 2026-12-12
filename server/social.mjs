@@ -10,6 +10,7 @@
 //   GET    /__social/party/<id>
 //   POST   /__social/party/<id>/join | leave
 //   POST   /__social/party/<id>/state        { playing, position, episode? }  play, pause, seek or a new episode
+//   POST   /__social/party/<id>/chat         { text }  a message to the party (event 'party-chat'; not kept)
 // Watch parties live in memory only: the people in one see each other's play, pause and seek (events 'party',
 // 'party-state', 'party-invite', 'party-end').
 // Accounts are referred to by their id, which stays the same when an account is renamed.
@@ -229,6 +230,20 @@ async function handleParty(req, res, me, parts) {
     };
     emitParty(p, { type: 'party-state', id: p.id, episode: p.episode, state: p.state }, me);
     return send(res, 200, { ok: true });
+  }
+  if (parts[2] === 'chat' && m === 'POST') {
+    if (!p.members.has(me)) return send(res, 403, { error: 'Join the watch party first' });
+    const b = await readJson(req);
+    const text = typeof b.text === 'string' ? b.text.trim() : '';
+    if (!text) return send(res, 400, { error: 'Write something first' });
+    if (text.length > MAX_TEXT) return send(res, 400, { error: `Messages are at most ${MAX_TEXT} characters` });
+    const now = Date.now();
+    const recent = (sent.get(me) ?? []).filter((t) => now - t < 60_000);
+    if (recent.length >= MESSAGES_PER_MINUTE) return send(res, 429, { error: 'Slow down a little' });
+    sent.set(me, [...recent, now]);
+    const message = { id: randomUUID(), from: me, text, at: now };
+    emitParty(p, { type: 'party-chat', id: p.id, message });
+    return send(res, 200, { message });
   }
   return send(res, 404, { error: 'Not found' });
 }

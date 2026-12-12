@@ -47,6 +47,8 @@ export interface Settings {
   updateSkipCompleted: boolean;
   updateSkipUnread: boolean;
   updateSkipNotStarted: boolean;
+  /** automatic updates check each series about as often as it gets new chapters (read lately: always) */
+  updateByRhythm: boolean;
   updateReadWithinMonths: number; // only update series read (or added) in the last N months; 0 = all
   updateCategories: number[]; // empty = all
   lastLibraryUpdate: number;
@@ -116,6 +118,7 @@ export const DEFAULT_SETTINGS: Settings = {
   updateSkipCompleted: true,
   updateSkipUnread: false,
   updateSkipNotStarted: false,
+  updateByRhythm: true,
   updateReadWithinMonths: 3,
   updateCategories: [],
   lastLibraryUpdate: 0,

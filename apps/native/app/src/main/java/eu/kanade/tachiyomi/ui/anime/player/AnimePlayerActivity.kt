@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -31,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.FastForward
@@ -46,7 +49,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -146,6 +152,10 @@ class AnimePlayerActivity : BaseActivity() {
     private var partyId: String? = null
     private val party = mutableStateOf<TwSocial.Party?>(null)
     private val showInvite = mutableStateOf(false)
+    /** the party's messages since joining (not kept), and the newest few shown over the video for a moment */
+    private val chat = mutableStateListOf<TwSocial.PartyMessage>()
+    private val chatPopups = mutableStateListOf<TwSocial.PartyMessage>()
+    private val showChat = mutableStateOf(false)
     private var partyOff: (() -> Unit)? = null
     /** changes made because of the party aren't sent back */
     private var quietUntil = 0L
@@ -182,6 +192,9 @@ class AnimePlayerActivity : BaseActivity() {
         TwSocial.disconnect()
         partyId = null
         party.value = null
+        chat.clear()
+        chatPopups.clear()
+        showChat.value = false
     }
 
     private fun onPartyEvent(ev: TwSocial.PartyEvent) {
@@ -198,11 +211,83 @@ class AnimePlayerActivity : BaseActivity() {
                     }
                 }
             }
+            is TwSocial.PartyEvent.Chat -> if (ev.id == partyId) addChat(ev.message)
             is TwSocial.PartyEvent.Ended -> if (ev.id == partyId) {
                 Toast.makeText(this, "The watch party ended", Toast.LENGTH_SHORT).show()
                 endParty(leave = false)
             }
         }
+    }
+
+    private fun addChat(m: TwSocial.PartyMessage) {
+        if (chat.any { it.id == m.id }) return
+        chat += m
+        if (chat.size > 100) chat.removeAt(0)
+        if (showChat.value || m.from == TwSocial.state.value.me) return
+        chatPopups += m
+        if (chatPopups.size > 3) chatPopups.removeAt(0)
+        lifecycleScope.launch {
+            delay(6000)
+            chatPopups.remove(m)
+        }
+    }
+
+    @Composable
+    private fun ChatDialog() {
+        val id = partyId ?: return
+        var text by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        val me = TwSocial.state.value.me
+        AlertDialog(
+            onDismissRequest = { showChat.value = false },
+            title = { Text("Watch party chat") },
+            text = {
+                Column {
+                    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                    LaunchedEffect(chat.size) { if (chat.isNotEmpty()) listState.scrollToItem(chat.size - 1) }
+                    if (chat.isEmpty()) Text("Say something to the people watching with you.", style = MaterialTheme.typography.bodySmall)
+                    androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 240.dp), state = listState) {
+                        items(chat.size) { i ->
+                            val m = chat[i]
+                            Text(
+                                androidx.compose.ui.text.buildAnnotatedString {
+                                    pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+                                    append(if (m.from == me) "You" else TwSocial.name(m.from))
+                                    pop()
+                                    append("  ")
+                                    append(m.text)
+                                },
+                                modifier = Modifier.padding(vertical = 2.dp),
+                            )
+                        }
+                    }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = text,
+                        onValueChange = { if (it.length <= 2000) text = it },
+                        placeholder = { Text("Message") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = text.isNotBlank() && !busy,
+                    onClick = {
+                        busy = true
+                        lifecycleScope.launch {
+                            runCatching { TwSocial.sendChat(id, text.trim()) }
+                                .onSuccess {
+                                    addChat(it)
+                                    text = ""
+                                }
+                                .onFailure { Toast.makeText(this@AnimePlayerActivity, it.message ?: "Couldn't send", Toast.LENGTH_SHORT).show() }
+                            busy = false
+                        }
+                    },
+                ) { Text("Send") }
+            },
+            dismissButton = { TextButton(onClick = { showChat.value = false }) { Text("Close") } },
+        )
     }
 
     private fun followParty(ep: TwSocial.PartyEpisode, state: TwSocial.PartyState, got: Long) {
@@ -734,11 +819,35 @@ class AnimePlayerActivity : BaseActivity() {
                                 Text("${p.members.size}", color = MaterialTheme.colorScheme.primary)
                             }
                         }
+                        if (p != null) {
+                            IconButton(onClick = { chatPopups.clear(); showChat.value = true }) {
+                                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Watch party chat", tint = androidx.compose.ui.graphics.Color.White)
+                            }
+                        }
                     }
                     if (next() != null) {
                         IconButton(onClick = { save(); next()?.let { open(it.id) } }) {
                             Icon(Icons.Filled.SkipNext, contentDescription = "Next episode", tint = androidx.compose.ui.graphics.Color.White)
                         }
+                    }
+                }
+            }
+            if (chatPopups.isNotEmpty()) {
+                Column(
+                    Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(start = 16.dp, top = 72.dp).widthIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    chatPopups.forEach { m ->
+                        Text(
+                            "${TwSocial.name(m.from)}: ${m.text}",
+                            color = androidx.compose.ui.graphics.Color.White,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                .clickable { chatPopups.clear(); showChat.value = true }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
                     }
                 }
             }
@@ -770,6 +879,7 @@ class AnimePlayerActivity : BaseActivity() {
         }
         if (showServers.value) ServersDialog()
         if (showSpeed.value) SpeedDialog()
+        if (showChat.value) ChatDialog()
         if (showInvite.value) {
             val a = anime
             val ep = episode.value

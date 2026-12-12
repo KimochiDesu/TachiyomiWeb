@@ -11,37 +11,38 @@ import { startSync } from './lib/sync';
 import { loadAccount } from './lib/account';
 import { startSocial, useSocialBadge } from './lib/social';
 import { loadRunner, runnerStore } from './sources/runner';
-import ExtensionRepos from './screens/ExtensionRepos';
-import About from './screens/About';
-import Anime from './screens/Anime';
-import AnimeDetails from './screens/AnimeDetails';
-import AnimeSourceBrowse from './screens/AnimeSourceBrowse';
 import Browse from './screens/Browse';
-import Categories from './screens/Categories';
-import Downloads from './screens/Downloads';
 import GlobalSearch from './screens/GlobalSearch';
-import AnimeSearch from './screens/AnimeSearch';
 import HistoryScreen from './screens/History';
 import Library from './screens/Library';
 import MangaDetails from './screens/MangaDetails';
-import Recommendations from './screens/Recommendations';
 import MigrateSearch from './screens/MigrateSearch';
-import MigrateBroken from './screens/MigrateBroken';
-import Duplicates from './screens/Duplicates';
-import SourceHealth from './screens/SourceHealth';
-import MigrateSource from './screens/MigrateSource';
 import More from './screens/More';
 import Reader from './screens/Reader';
-import Settings from './screens/Settings';
-import Social from './screens/Social';
 import SourceBrowse from './screens/SourceBrowse';
-import Stats from './screens/Stats';
 import Updates from './screens/Updates';
 import { useSettings } from './settings';
 import { useApplyTheme } from './theme';
 
 // the player brings hls.js: loaded only when someone watches
 const Watch = lazy(() => import('./screens/Watch'));
+// screens most visits don't open load when first opened (the reading ones stay in the first download)
+const ExtensionRepos = lazy(() => import('./screens/ExtensionRepos'));
+const About = lazy(() => import('./screens/About'));
+const Anime = lazy(() => import('./screens/Anime'));
+const AnimeDetails = lazy(() => import('./screens/AnimeDetails'));
+const AnimeSourceBrowse = lazy(() => import('./screens/AnimeSourceBrowse'));
+const Categories = lazy(() => import('./screens/Categories'));
+const Downloads = lazy(() => import('./screens/Downloads'));
+const AnimeSearch = lazy(() => import('./screens/AnimeSearch'));
+const Recommendations = lazy(() => import('./screens/Recommendations'));
+const MigrateBroken = lazy(() => import('./screens/MigrateBroken'));
+const Duplicates = lazy(() => import('./screens/Duplicates'));
+const SourceHealth = lazy(() => import('./screens/SourceHealth'));
+const MigrateSource = lazy(() => import('./screens/MigrateSource'));
+const Settings = lazy(() => import('./screens/Settings'));
+const Social = lazy(() => import('./screens/Social'));
+const Stats = lazy(() => import('./screens/Stats'));
 
 const TABS = [
   { to: '/library', icon: 'collections_bookmark', label: 'Library' },
@@ -110,6 +111,7 @@ export default function App() {
         </nav>
       )}
       <main className={`main${topLevel ? '' : ' no-nav'}${showNav ? '' : ' reader-main'}`}>
+        <Suspense fallback={<Spinner />}>
         <Routes>
           <Route path="/" element={<Navigate to="/library" replace />} />
           <Route path="/library" element={<Library />} />
@@ -136,11 +138,7 @@ export default function App() {
           <Route path="/anime/:id" element={<AnimeDetails />} />
           <Route
             path="/watch/:episodeId"
-            element={
-              <Suspense fallback={<Spinner />}>
-                <Watch />
-              </Suspense>
-            }
+            element={<Watch />}
           />
           <Route path="/social" element={<Social />} />
           <Route path="/more" element={<More />} />
@@ -152,6 +150,7 @@ export default function App() {
           <Route path="/more/about" element={<About />} />
           <Route path="*" element={<Navigate to="/library" replace />} />
         </Routes>
+        </Suspense>
       </main>
       <SnackbarHost />
       <Hotkeys />

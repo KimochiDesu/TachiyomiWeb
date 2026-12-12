@@ -28,6 +28,7 @@ import { toast } from '../lib/store';
 import { accountStore } from '../lib/account';
 import { seriesOf } from '../lib/social';
 import { ShareDialog } from '../components/ShareDialog';
+import { useProgressive } from '../lib/useProgressive';
 import { setSettings, useSettings, type LibrarySort, type Settings } from '../settings';
 import { knownSource, sourceName } from '../sources';
 
@@ -66,7 +67,7 @@ export default function Library() {
   const [searching, setSearching] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<'categories' | 'delete' | 'share' | null>(null);
+  const [dialog, setDialog] = useState<'categories' | 'delete' | 'share' | 'shareList' | null>(null);
   const accounts = accountStore.use();
   const [seed] = useState(() => Math.random());
 
@@ -164,6 +165,7 @@ export default function Library() {
   }, [sorted, categories, st.libraryGroup]);
 
   const current = groups.find((g) => g.key === tab) ?? groups[0];
+  const progressive = useProgressive(current?.entries.length ?? 0, `${current?.key}|${query}|${st.librarySort}|${st.displayMode}`);
   const showTabs = st.showCategoryTabs && groups.length > 1;
   const selecting = selected.size > 0;
   const total = library?.length ?? 0;
@@ -255,6 +257,12 @@ export default function Library() {
                     onClick: () => updateLibrary(current?.categoryId),
                   },
                   { label: 'Open random entry', icon: 'shuffle', onClick: openRandom },
+                  {
+                    label: groups.length > 1 ? `Share "${current?.name ?? ''}"` : 'Share this list',
+                    icon: 'share',
+                    hidden: !accounts.me || !(current?.entries ?? []).some((e) => e.manga.sourceId !== '0'),
+                    onClick: () => setDialog('shareList'),
+                  },
                 ]}
               />
             </>
@@ -297,8 +305,9 @@ export default function Library() {
       ) : !current || current.entries.length === 0 ? (
         <Empty message={query ? 'No matches found in your library.' : anyFilter ? 'No matches for the current filters.' : 'This category is empty.'} />
       ) : (
+        <>
         <MangaGrid mode={st.displayMode} columns={st.columns}>
-          {current.entries.map((e) => {
+          {current.entries.slice(0, progressive.shown).map((e) => {
             return (
               <MangaCard
                 key={e.manga.id}
@@ -324,6 +333,8 @@ export default function Library() {
             );
           })}
         </MangaGrid>
+        <div ref={progressive.sentinel} />
+        </>
       )}
 
       {selecting && (
@@ -370,6 +381,18 @@ export default function Library() {
             .map(seriesOf)}
           onClose={() => setDialog(null)}
           onSent={() => setSelected(new Set())}
+        />
+      )}
+
+      {dialog === 'shareList' && (
+        // a whole tab (a category, or the library) at once; a share holds at most 50 series
+        <ShareDialog
+          items={(current?.entries ?? [])
+            .map((e) => e.manga)
+            .filter((m) => m.sourceId !== '0')
+            .slice(0, 50)
+            .map(seriesOf)}
+          onClose={() => setDialog(null)}
         />
       )}
 
