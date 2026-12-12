@@ -145,10 +145,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pinnedSources: [],
   lastUsedSource: '',
   installedExtensions: [],
-  extensionRepos: [
-    'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb',
-    'https://raw.githubusercontent.com/mojuru/cursed-manga-repo/repo/index.pb',
-  ],
+  // none built in: each person adds the extension repos they choose (Browse → Extensions → Extension repos)
+  extensionRepos: [],
   showNsfwExtensions: true,
   downloadedOnly: false,
   incognito: false,

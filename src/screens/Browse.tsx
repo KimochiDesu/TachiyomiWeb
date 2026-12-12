@@ -384,7 +384,7 @@ function ExtensionsTab({ query }: { query: string }) {
         <div className="body">
           <div className="primary-text">Extension repos</div>
           <div className="secondary-text">
-            {st.extensionRepos.length} repo{st.extensionRepos.length === 1 ? '' : 's'}
+            {st.extensionRepos.length ? `${st.extensionRepos.length} repo${st.extensionRepos.length === 1 ? '' : 's'}` : 'None yet: add the URL of an extension repo to see its extensions'}
             {Object.values(repos.repos).length ? ` · ${Object.values(repos.repos).reduce((n, r) => n + r.extensions.length, 0)} extensions` : ''}
             {repos.loading ? ' · refreshing…' : ''}
             {Object.keys(repos.errors).length ? ` · ${Object.keys(repos.errors).length} failed to load` : ''}

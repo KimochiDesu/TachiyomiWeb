@@ -32,7 +32,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **A website** in the style of Tachiyomi: library, updates, history, a paged and webtoon reader (with zoom and keyboard
   shortcuts), downloads, categories, saved searches, a feed, and **See recommendations** (from AniList, MangaUpdates
   and MyAnimeList, as in the app). It installs as an app from the browser too.
-- **Real Tachiyomi extensions**, run by the server (Keiyoushi and other repositories), shared by everyone on it.
+- **Real Tachiyomi extensions**, run by the server from the extension repos you add, shared by everyone on it.
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.
@@ -55,7 +55,8 @@ Not affiliated with Mihon, Tachiyomi or any of those sites.
    docker exec -it tachiyomi-web node server/users.mjs add yourname
    ```
 
-3. Open `http://<that computer>:8080`, sign in, and add extensions under **Browse → Extensions**.
+3. Open `http://<that computer>:8080`, sign in, add the extension repos you choose under **Browse → Extensions → Extension repos**, and install
+   extensions from them. None come built in.
 4. On Android, install `TachiyomiWeb-v….apk` from the same release and sign in during its setup with the same address,
    name and password.
 
@@ -102,7 +103,8 @@ Then open `http://<server>:8080` on any device.
 
 ## Extensions
 
-Browse → Extensions lists every extension from the added repos (Keiyoushi and Cursed Manga by default). Pressing **Install** makes the
+Tachiyomi Web comes with no extension repos and no extensions: add a repo's index URL (`index.pb` or `index.min.json`) under
+Browse → Extensions → Extension repos, and its extensions are listed there. Pressing **Install** makes the
 server download the extension's `.jar` build, check that it's signed with the repo's key, and load it into the **extension runner**:
 a small Java program in `runner/` that runs real Tachiyomi/Mihon extensions with stand-ins for the Android parts they use.
 Installed extensions are shared by every device that uses the server.

@@ -203,7 +203,7 @@
         <div class="feature">
           <div class="icon"><svg viewBox="0 0 24 24"><path d="M20.5 11H19V7q0-.825-.587-1.412Q17.825 5 17 5h-4V3.5q0-1.05-.725-1.775Q11.55 1 10.5 1t-1.775.725Q8 2.45 8 3.5V5H4q-.825 0-1.412.588Q2 6.175 2 7v3.8h1.5q1.125 0 1.913.787Q6.2 12.375 6.2 13.5t-.787 1.913q-.788.787-1.913.787H2V20q0 .825.588 1.413Q3.175 22 4 22h3.8v-1.5q0-1.125.787-1.913.788-.787 1.913-.787t1.913.787q.787.788.787 1.913V22H17q.825 0 1.413-.587Q19 20.825 19 20v-4h1.5q1.05 0 1.775-.725Q23 14.55 23 13.5t-.725-1.775Q21.55 11 20.5 11Z"/></svg></div>
           <h3>Real Tachiyomi extensions</h3>
-          <p>The server runs the same extensions the apps use, from Keiyoushi or any repository you add.</p>
+          <p>The server runs the same extensions the apps use, from the extension repos you add. None come built in.</p>
         </div>
         <div class="feature">
           <div class="icon"><svg viewBox="0 0 24 24"><path d="M12 20q-3.35 0-5.675-2.325Q4 15.35 4 12q0-1.75.713-3.338Q5.425 7.075 6.75 6H4V4h6v6H8V7.3Q6.65 8.1 5.825 9.475 5 10.85 5 12q0 2.925 2.038 4.962Q9.075 19 12 19ZM14 20v-6h2v2.7q1.35-.8 2.175-2.175Q19 13.15 19 12q0-2.925-2.038-4.963Q14.925 5 12 5V4q3.35 0 5.675 2.325Q20 8.65 20 12q0 1.75-.712 3.337-.713 1.588-2.038 2.663H20v2Z"/></svg></div>
@@ -264,7 +264,7 @@ docker exec -it tachiyomi-web node server/users.mjs add yourname</pre>
         </div></div>
         <div class="step"><div>
           <h3>Open it and add extensions</h3>
-          <p>Go to <code>http://&lt;that computer&gt;:8080</code>, sign in, and install extensions under Browse → Extensions.</p>
+          <p>Go to <code>http://&lt;that computer&gt;:8080</code>, sign in, add the extension repos you choose under Browse → Extensions → Extension repos, and install extensions from them.</p>
         </div></div>
         <div class="step"><div>
           <h3>Get the Android app (optional)</h3>
@@ -298,7 +298,7 @@ docker exec -it tachiyomi-web node server/users.mjs add yourname</pre>
       <details>
         <summary>Is this a web version of Tachiyomi or Mihon?</summary>
         <p>Yes, in spirit: the website looks and works like Tachiyomi, and its server runs the same extensions (from
-          Keiyoushi or any repository you add), so you can read in a browser on any computer or phone. The Android app is
+          the extension repos you add), so you can read in a browser on any computer or phone. The Android app is
           TachiyomiSY, a Tachiyomi fork, with your server as its sync. It's a separate project, not made by the Mihon or
           Tachiyomi teams.</p>
       </details>

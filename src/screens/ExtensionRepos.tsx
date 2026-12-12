@@ -22,7 +22,7 @@ export default function ExtensionRepos() {
           <div />
         </div>
       )}
-      {!extensionRepos.length && <Empty message="You have no repos set." />}
+      {!extensionRepos.length && <Empty message="No repos yet. Tachiyomi Web doesn't come with any: add the index URL of a Mihon/Tachiyomi extension repo you trust." />}
       <div className="list narrow" style={{ paddingBottom: 96 }}>
         {extensionRepos.map((url) => {
           const r = state.repos[url];

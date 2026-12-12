@@ -8,6 +8,7 @@ Update both your server and the app to get it. Either one alone keeps syncing th
 
 ## Also
 
+- **No extension repos come built in.** New installs start with an empty list: add the repos you choose under Browse → Extensions → Extension repos. Browsers that already have repos keep them.
 - **The project page and README** say more clearly what Tachiyomi Web is, and link previews show a proper image.
 - **Your server stays out of search engines.** Every page it serves, sign-in included, asks search engines not to index it.
 
