@@ -390,7 +390,17 @@ function Header({ manga, info, onCover }: { manga: Manga; info: ReturnType<typeo
           <Cover src={coverRef(manga)} alt={info.title} />
         </div>
         <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6, justifyContent: 'center' }}>
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 500, lineHeight: 1.3, userSelect: 'text' }}>{info.title}</h1>
+          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 500, lineHeight: 1.3, userSelect: 'text' }}>
+            {/* searches all sources for this title, as tapping the title does in the app (not when selecting it to copy) */}
+            <Link
+              to={globalSearchPath(info.title)}
+              className="source-link"
+              title="Search other sources for this title"
+              onClick={(e) => window.getSelection()?.toString() && e.preventDefault()}
+            >
+              {info.title}
+            </Link>
+          </h1>
           {(info.author || info.artist) && (
             <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Icon name="person" style={{ fontSize: 16 }} />
