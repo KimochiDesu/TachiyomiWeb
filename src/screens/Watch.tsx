@@ -8,6 +8,7 @@ import {
   animePath,
   episodeLabel,
   formatSeconds,
+  refreshAnime,
   saveWatchProgress,
   sortEpisodes,
   watchPath,
@@ -38,6 +39,9 @@ interface Choice {
   video: number;
 }
 
+/** Shows whose episode list this page loaded (once a visit to the site is enough). */
+const listLoaded = new Set<string>();
+
 /** The anime player, as Aniyomi's: servers and qualities from the extension, subtitles, skip intro, resume. */
 export default function Watch() {
   const { episodeId: raw = "" } = useParams();
@@ -58,6 +62,16 @@ export default function Watch() {
       [episode?.animeId],
     ) ?? [];
   const source = anime ? animeSource(anime.sourceId) : undefined;
+  // a show synced from another device may have only the episodes with progress here (no next, no autoplay): when the
+  // list has gaps, load it once
+  const gaps =
+    episodes.length > 0 &&
+    episodes.length < Math.max(...episodes.map((e) => e.episodeNumber));
+  useEffect(() => {
+    if (!anime || !source || !gaps || listLoaded.has(anime.id)) return;
+    listLoaded.add(anime.id);
+    refreshAnime(anime, { details: !anime.initialized, episodes: true }).catch(() => {});
+  }, [anime, source, gaps]);
 
   const [hosters, setHosters] = useState<HosterInfo[] | null>(null);
   const [choice, setChoice] = useState<Choice | null>(null);

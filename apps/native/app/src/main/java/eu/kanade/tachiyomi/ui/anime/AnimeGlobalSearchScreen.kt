@@ -153,7 +153,11 @@ class AnimeGlobalSearchScreen(private val initial: String = "", private val migr
                 return@Scaffold
             }
             if (rows.isEmpty()) {
-                Empty("No anime sources", "Install anime extensions under Anime → Extensions.", null, null)
+                if (old != null) {
+                    Empty("No other anime sources", "Install another anime extension under Anime → Extensions to move this show there.", null, null)
+                } else {
+                    Empty("No anime sources", "Install anime extensions under Anime → Extensions.", null, null)
+                }
                 return@Scaffold
             }
             // sources with results first, then those still searching, then empty and failed ones

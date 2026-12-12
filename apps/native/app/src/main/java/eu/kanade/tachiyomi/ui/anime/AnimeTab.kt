@@ -360,7 +360,10 @@ private fun LibraryPage(onBrowse: () -> Unit) {
                 item(key = "continue", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     Column {
                         Text("Continue watching", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
-                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // the latest show comes first: a list that changed (synced, watched) starts from it, not part-scrolled
+                        val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+                        LaunchedEffect(resume.firstOrNull()?.first?.id) { rowState.scrollToItem(0) }
+                        androidx.compose.foundation.lazy.LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(resume, key = { it.first.id }) { (a, e) ->
                                 Column(
                                     Modifier.width(100.dp).clickable { context.startActivity(AnimePlayerActivity.intent(context, e.id)) },

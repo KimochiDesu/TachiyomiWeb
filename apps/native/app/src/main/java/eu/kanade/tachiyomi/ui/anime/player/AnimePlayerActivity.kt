@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -176,6 +177,8 @@ class AnimePlayerActivity : BaseActivity() {
                 .onSuccess {
                     party.value = it
                     followParty(it.episode, it.state, minOf(System.currentTimeMillis(), it.state.at))
+                    // the show's whole episode list, for the next and previous episodes (only some may be here)
+                    anime?.let { a -> runCatching { AnimeLibrary.refresh(a, details = false) } }
                 }
                 .onFailure {
                     Toast.makeText(this@AnimePlayerActivity, it.message ?: "Couldn't join", Toast.LENGTH_SHORT).show()
@@ -293,16 +296,25 @@ class AnimePlayerActivity : BaseActivity() {
     private fun followParty(ep: TwSocial.PartyEpisode, state: TwSocial.PartyState, got: Long) {
         val cur = episode.value
         if (cur != null && cur.url != ep.url) {
-            val list = AnimeLibrary.db.episodes(cur.animeId)
-            val match = list.find { it.url == ep.url } ?: list.find { ep.number >= 0 && it.episodeNumber == ep.number }
-            if (match == null) {
-                Toast.makeText(this, "The watch party moved to an episode this source doesn't list", Toast.LENGTH_SHORT).show()
-                return
+            fun find(list: List<EpisodeRec>) =
+                list.find { it.url == ep.url } ?: list.find { ep.number >= 0 && it.episodeNumber == ep.number }
+            fun go(match: EpisodeRec) {
+                expectedUrl = match.url
+                pendingParty = state to got
+                save()
+                open(match.id)
             }
-            expectedUrl = match.url
-            pendingParty = state to got
-            save()
-            open(match.id)
+            find(AnimeLibrary.db.episodes(cur.animeId))?.let { return go(it) }
+            // this phone may know only some of the show's episodes (the ones synced with progress): load its list
+            lifecycleScope.launch {
+                AnimeLibrary.db.anime(cur.animeId)?.let { a -> runCatching { AnimeLibrary.refresh(a, details = false) } }
+                val match = find(AnimeLibrary.db.episodes(cur.animeId))
+                when {
+                    partyId == null || episode.value?.id != cur.id -> Unit
+                    match != null -> go(match)
+                    else -> Toast.makeText(this@AnimePlayerActivity, "The watch party moved to an episode this source doesn't list", Toast.LENGTH_SHORT).show()
+                }
+            }
             return
         }
         applyParty(state, got)
@@ -388,7 +400,19 @@ class AnimePlayerActivity : BaseActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         save()
+        // the player kept playing (picture in picture) while something else was opened: a party joined from Social
+        // joins here, and another episode opened without one leaves the party it was in (it isn't the party's)
+        val newParty = intent.getStringExtra(EXTRA_PARTY)
+        val joining = newParty != null && newParty != partyId
+        if (newParty != partyId) {
+            endParty(leave = true)
+            lastUrl = null
+            expectedUrl = null
+            pendingParty = null
+        }
+        if (joining) partyId = newParty
         open(intent.getStringExtra(EXTRA_EPISODE))
+        if (joining) joinParty(newParty!!)
     }
 
     /** downloads of episodes watched here, deleted once you move on (when asked to in the anime settings) */
@@ -1030,7 +1054,8 @@ class AnimePlayerActivity : BaseActivity() {
                                 }
                             }
                         }
-                        items(server.videos.orEmpty(), key = { "s$i/" + it.videoUrl + it.videoTitle }) { v ->
+                        // by position: a source may list the same video twice, and a repeated key would crash the list
+                        itemsIndexed(server.videos.orEmpty(), key = { j, _ -> "s$i/$j" }) { _, v ->
                             val selected = current.value?.let { it.videoUrl == v.videoUrl && it.videoTitle == v.videoTitle } == true
                             Text(
                                 AnimeVideos.label(v) + if (v.subtitleTracks.isNotEmpty()) " · subtitles" else "",
