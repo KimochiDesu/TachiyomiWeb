@@ -154,3 +154,7 @@ WHERE _id = :chapterId;
 countChangedSince:
 SELECT count(*) FROM chapters
 WHERE last_modified_at > :sinceSeconds OR date_fetch > :sinceMillis;
+
+-- Tachiyomi Web: a cheap query that re-runs whenever the table is written to (live sync watches it)
+changeSignal:
+SELECT count(*) FROM chapters WHERE _id = 0;

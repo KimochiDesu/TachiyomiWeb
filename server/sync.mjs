@@ -195,8 +195,19 @@ const MAX_LISTENERS = 50;
 function announce(store, changed, origin) {
   const open = listeners.get(store);
   if (!changed.length || !open?.size) return;
-  const msg = `data: ${JSON.stringify({ cursor: store.seq, origin: String(origin ?? '').slice(0, 64) })}\n\n`;
-  for (const res of open) res.write(msg);
+  const from = String(origin ?? '').slice(0, 64);
+  const msg = `data: ${JSON.stringify({ cursor: store.seq, origin: from })}\n\n`;
+  // a device isn't told about its own changes (the app's stream: see openSyncEvents)
+  for (const res of open) if (!res.skipOrigin || res.skipOrigin !== from) res.write(msg);
+}
+
+/**
+ * The live stream of a store's changes, for the Android app (server/syncyomi.mjs): the same events the website's
+ * tabs get, except those of the device itself ([skipOrigin], the origin its uploads are committed with).
+ */
+export function openSyncEvents(req, res, store, skipOrigin) {
+  res.skipOrigin = skipOrigin;
+  openEvents(req, res, store);
 }
 
 function openEvents(req, res, store) {

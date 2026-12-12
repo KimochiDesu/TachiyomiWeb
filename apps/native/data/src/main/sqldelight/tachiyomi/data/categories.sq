@@ -110,3 +110,7 @@ WHERE is_syncing = 1;
 countChangedSince:
 SELECT count(*) FROM categories
 WHERE last_modified_at > :sinceSeconds;
+
+-- Tachiyomi Web: a cheap query that re-runs whenever the table is written to (live sync watches it)
+changeSignal:
+SELECT count(*) FROM categories WHERE _id = 0;

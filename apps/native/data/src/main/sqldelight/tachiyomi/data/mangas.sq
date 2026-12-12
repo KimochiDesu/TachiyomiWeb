@@ -299,3 +299,7 @@ WHERE url = :url AND source = :source;
 countChangedSince:
 SELECT count(*) FROM mangas
 WHERE last_modified_at > :sinceSeconds OR coalesce(favorite_modified_at, 0) > :sinceSeconds;
+
+-- Tachiyomi Web: a cheap query that re-runs whenever the table is written to (live sync watches it)
+changeSignal:
+SELECT count(*) FROM mangas WHERE _id = 0;

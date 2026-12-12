@@ -146,6 +146,9 @@ Settings and downloaded chapters stay on each device. Turn it off in Settings â†
 The server keeps it in `SYNC_DATA` (default `./data/sync`).
 The Android app syncs the same library through `/api/sync/` (the SyncYomi protocol the app speaks), signed in with an app token.
 After its first sync it sends and receives only what changed, so a sync with nothing new is one small request.
+While the app is open it keeps a live connection to the server (`/api/sync/events`): changes on the website reach it within
+seconds, and its own changes are sent a few seconds after the last one. In the background it doesn't sync (Android would
+need a permanent notification for that) and catches up as soon as it's opened.
 
 To restore a nightly backup, stop the server, unzip (gunzip) the files of one day's folder in `data/backups/` back into
 `data/`, and start it again.

@@ -11,6 +11,7 @@
 //   GET  /api/sync/whoami   -> { name, displayName }
 //   GET  /api/sync/content  -> backup, ETag (304 with If-None-Match, 404 when the account has no library yet)
 //   HEAD /api/sync/content  -> only the ETag (304 with a current If-None-Match)
+//   GET  /api/sync/events   -> server-sent events { cursor, origin } when the library changes, except by this device
 //   PUT  /api/sync/content  backup, If-Match: ETag -> ETag (412 when the library changed since the download)
 //   POST /api/sync/event    the app's sync events (ignored)
 //   (the backup also carries the saved searches and the Browse → Feed tab, fields 600 and 700/701)
@@ -34,7 +35,8 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { accountsEnabled, clientAddress, recordFailure, tooManyFailures } from './access.mjs';
 import { fromSy, toSy } from './filters.mjs';
 import { serverExtensions, sourceFilters } from './runner.mjs';
-import { commitChanges, storeFor } from './sync.mjs';
+import { createHash } from 'node:crypto';
+import { commitChanges, openSyncEvents, storeFor } from './sync.mjs';
 import { addAppToken, getUser, removeAppToken, userForAppToken, verifyPassword } from './users.mjs';
 
 const MAX_UPLOAD = 256 * 1024 * 1024;
@@ -459,7 +461,7 @@ function searchSources(store, root = null) {
 }
 const isEmpty = (o) => !o || (typeof o === 'object' && !Object.keys(o).length);
 
-function applyBackup(store, state, root, lists = new Map()) {
+function applyBackup(store, state, root, lists = new Map(), origin = 'app') {
   // a partial upload has only the entries that changed (see the top of this file)
   const partial = bool(root, 702);
   const now = Date.now();
@@ -689,7 +691,7 @@ function applyBackup(store, state, root, lists = new Map()) {
     }
   }
 
-  commitChanges(store, changes);
+  commitChanges(store, changes, origin);
   for (const [k, t, id, version] of seen) {
     const r = store.records.get(`${t}\u0000${typeof id}\u0000${id}`);
     if (r) state.ver[k] = [version, r.s];
@@ -719,6 +721,9 @@ function readBody(req, max) {
     req.on('error', fail);
   });
 }
+
+/** The origin a device's uploads are committed with, so its own event stream can leave them out. */
+const deviceOrigin = (req) => 'device-' + createHash('sha256').update(String(req.headers['x-api-token'] ?? '')).digest('hex').slice(0, 16);
 
 function deviceUser(req) {
   if (!accountsEnabled()) return { name: 'local' };
@@ -765,6 +770,8 @@ export async function handleSyncYomi(req, res) {
       const u = user.name === 'local' ? null : getUser(user.name);
       return send(res, 200, { name: user.name, displayName: u?.displayName || user.name });
     }
+    // Tachiyomi Web: the library's changes as they happen (server-sent events), so the open app syncs at once
+    if (path === '/api/sync/events' && req.method === 'GET') return openSyncEvents(req, res, store, deviceOrigin(req));
     if (path === '/api/sync/event') {
       req.resume();
       return send(res, 200, {});
@@ -829,7 +836,7 @@ export async function handleSyncYomi(req, res) {
         return void res.end();
       }
       const state = readState(store);
-      const { n, partial } = applyBackup(store, state, root, lists);
+      const { n, partial } = applyBackup(store, state, root, lists, deviceOrigin(req));
       debug(`upload: ${partial ? 'changes only' : 'whole library'}, ${msgs(root, 1).length} entries, ${buf.length} bytes, ${n} changes`);
       writeState(store, state);
       if (n) console.log(`App sync: ${user.name}, ${n} changes${partial ? ' (partial upload)' : ''}`);

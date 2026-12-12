@@ -77,3 +77,7 @@ FROM history;
 countReadSince:
 SELECT count(*) FROM history
 WHERE last_read > :since;
+
+-- Tachiyomi Web: a cheap query that re-runs whenever the table is written to (live sync watches it)
+changeSignal:
+SELECT count(*) FROM history WHERE _id = 0;

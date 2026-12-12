@@ -66,6 +66,8 @@ object TachiyomiWebSignIn {
             ),
         )
         if (!SyncDataJob.isRunning(context)) SyncDataJob.startNow(context, manual = true)
+        TachiyomiWebLiveSync.stop()
+        TachiyomiWebLiveSync.start(context)
         if (oldToken.isNotBlank() && oldToken != account.token) signOut(oldHost, oldToken)
     }
 

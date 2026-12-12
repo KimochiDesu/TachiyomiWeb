@@ -273,15 +273,18 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         val syncPreferences: SyncPreferences = Injekt.get()
         val syncTriggerOpt = syncPreferences.getSyncTriggerOptions()
-        // Tachiyomi Web: not again when the last sync was in the last few minutes (each one sends the whole library)
+        // Tachiyomi Web: not again right after a sync (one with nothing new is a single small request)
         val sinceLastSync = System.currentTimeMillis() - syncPreferences.lastSyncTimestamp.get()
-        if (syncPreferences.isSyncEnabled() && syncTriggerOpt.syncOnAppResume && sinceLastSync > 5 * 60_000L) {
+        if (syncPreferences.isSyncEnabled() && syncTriggerOpt.syncOnAppResume && sinceLastSync > 30_000L) {
             SyncDataJob.startNow(this@App)
         }
+        // Tachiyomi Web: while on screen, sync within seconds of a change on either side
+        eu.kanade.tachiyomi.data.sync.service.TachiyomiWebLiveSync.start(this@App)
     }
 
     override fun onStop(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStopped()
+        eu.kanade.tachiyomi.data.sync.service.TachiyomiWebLiveSync.stop()
     }
 
     override fun getPackageName(): String {
