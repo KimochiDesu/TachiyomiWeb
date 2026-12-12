@@ -32,6 +32,13 @@ class WebViewScreenModel(
                 logcat(LogPriority.ERROR, e) { "Failed to build headers" }
             }
         }
+        // Tachiyomi Web: an anime source's site opens with its headers too (its user agent, for Cloudflare)
+        if (headers.isEmpty()) {
+            sourceId?.let { eu.kanade.tachiyomi.data.anime.AnimeSources.get(it) as? eu.kanade.tachiyomi.animesource.online.AnimeHttpSource }
+                ?.let { source ->
+                    headers = runCatching { source.headers.toMultimap().mapValues { it.value.getOrNull(0) ?: "" } }.getOrDefault(emptyMap())
+                }
+        }
     }
 
     fun shareWebpage(context: Context, url: String) {

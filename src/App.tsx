@@ -1,17 +1,21 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { Hotkeys } from './components/Hotkeys';
-import { Icon, SnackbarHost } from './components/ui';
+import { Icon, SnackbarHost, Spinner } from './components/ui';
 import { db } from './db';
 import { resumeDownloads } from './lib/downloads';
 import { maybeAutoUpdate, wrapDirectCoverUrls } from './lib/library';
 import { loadRepos } from './lib/repos';
 import { startSync } from './lib/sync';
 import { loadAccount } from './lib/account';
+import { startSocial, useSocialBadge } from './lib/social';
 import { loadRunner, runnerStore } from './sources/runner';
 import ExtensionRepos from './screens/ExtensionRepos';
 import About from './screens/About';
+import Anime from './screens/Anime';
+import AnimeDetails from './screens/AnimeDetails';
+import AnimeSourceBrowse from './screens/AnimeSourceBrowse';
 import Browse from './screens/Browse';
 import Categories from './screens/Categories';
 import Downloads from './screens/Downloads';
@@ -28,30 +32,37 @@ import MigrateSource from './screens/MigrateSource';
 import More from './screens/More';
 import Reader from './screens/Reader';
 import Settings from './screens/Settings';
+import Social from './screens/Social';
 import SourceBrowse from './screens/SourceBrowse';
 import Stats from './screens/Stats';
 import Updates from './screens/Updates';
 import { useSettings } from './settings';
 import { useApplyTheme } from './theme';
 
+// the player brings hls.js: loaded only when someone watches
+const Watch = lazy(() => import('./screens/Watch'));
+
 const TABS = [
   { to: '/library', icon: 'collections_bookmark', label: 'Library' },
   { to: '/updates', icon: 'new_releases', label: 'Updates' },
   { to: '/history', icon: 'history', label: 'History' },
   { to: '/browse', icon: 'explore', label: 'Browse' },
+  { to: '/anime', icon: 'movie', label: 'Anime' },
+  { to: '/social', icon: 'group', label: 'Social' },
   { to: '/more', icon: 'more_horiz', label: 'More' },
 ];
-const TOP_LEVEL = ['/library', '/updates', '/history', '/browse', '/more'];
+const TOP_LEVEL = ['/library', '/updates', '/history', '/browse', '/anime', '/social', '/more'];
 
 export default function App() {
   useApplyTheme();
   const location = useLocation();
   const { downloadedOnly, incognito } = useSettings();
+  const social = useSocialBadge();
   const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading').count(), []) ?? 0;
-  const isReader = location.pathname.startsWith('/reader/');
+  const isReader = location.pathname.startsWith('/reader/') || location.pathname.startsWith('/watch/');
   // the five main pages show the bar everywhere; the pages under them show it only as the side bar of a wide
   // screen (on a phone they take the whole screen, as in the app); the reader never shows it
-  const topLevel = TOP_LEVEL.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/tab`)) || location.pathname === '/browse';
+  const topLevel = TOP_LEVEL.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/tab`)) || location.pathname === '/browse' || location.pathname === '/anime';
   const showNav = !isReader;
 
   useEffect(() => {
@@ -60,6 +71,7 @@ export default function App() {
     loadRepos();
     loadRunner();
     loadAccount();
+    startSocial();
     startSync();
     wrapDirectCoverUrls().catch((e) => console.warn('cover links', e));
   }, []);
@@ -88,6 +100,7 @@ export default function App() {
               <span className="pill">
                 <Icon name={t.icon} />
                 {t.to === '/more' && queued > 0 && <span className="nav-badge">{queued}</span>}
+                {t.to === '/social' && social > 0 && <span className="nav-badge">{social}</span>}
               </span>
               {t.label}
             </NavLink>
@@ -113,6 +126,18 @@ export default function App() {
           <Route path="/manga/:mangaId" element={<MangaDetails />} />
           <Route path="/manga/:mangaId/recommendations" element={<Recommendations />} />
           <Route path="/reader/:chapterId" element={<Reader />} />
+          <Route path="/anime" element={<Anime />} />
+          <Route path="/anime/source/:sourceId" element={<AnimeSourceBrowse />} />
+          <Route path="/anime/:id" element={<AnimeDetails />} />
+          <Route
+            path="/watch/:episodeId"
+            element={
+              <Suspense fallback={<Spinner />}>
+                <Watch />
+              </Suspense>
+            }
+          />
+          <Route path="/social" element={<Social />} />
           <Route path="/more" element={<More />} />
           <Route path="/more/downloads" element={<Downloads />} />
           <Route path="/more/categories" element={<Categories />} />

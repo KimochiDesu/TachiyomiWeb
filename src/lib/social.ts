@@ -1,0 +1,250 @@
+// Social: series people on the same server recommended to you, who's online, and chat (server/social.mjs).
+import { useEffect } from 'react';
+import type { Manga } from '../db';
+import { sourceName } from '../sources';
+import { accountStore } from './account';
+import { createStore, toast } from './store';
+
+export const EVERYONE = 'everyone';
+
+export interface Person {
+  id: string;
+  name: string;
+  displayName: string;
+  avatar: number;
+  online: boolean;
+  lastSeen: number;
+}
+
+export interface SharedSeries {
+  sourceId: string;
+  url: string;
+  title: string;
+  thumbnailUrl?: string;
+  author?: string;
+  sourceName?: string;
+  kind?: 'manga' | 'anime';
+}
+
+export interface Share {
+  id: string;
+  from: string;
+  to: string;
+  series: SharedSeries;
+  note: string;
+  at: number;
+  seen: boolean;
+}
+
+export interface Message {
+  id: string;
+  from: string;
+  text: string;
+  at: number;
+}
+
+export interface Conversation {
+  /** a person's id, or EVERYONE */
+  with: string;
+  last: Message;
+  unread: number;
+}
+
+export interface SocialState {
+  available: boolean;
+  loaded: boolean;
+  me: string;
+  people: Person[];
+  shares: Share[];
+  sent: Share[];
+  conversations: Conversation[];
+  /** messages of conversations opened in this tab */
+  threads: Record<string, Message[]>;
+  /** the conversation on screen (its new messages count as read) */
+  open: string | null;
+}
+
+export const socialStore = createStore<SocialState>({
+  available: false,
+  loaded: false,
+  me: '',
+  people: [],
+  shares: [],
+  sent: [],
+  conversations: [],
+  threads: {},
+  open: null,
+});
+
+async function call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/__social${path}`, {
+    method,
+    credentials: 'same-origin',
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data;
+}
+
+export function personName(p: Pick<Person, 'name' | 'displayName'> | undefined) {
+  return p ? p.displayName || p.name : 'Someone';
+}
+
+export function personById(id: string) {
+  return socialStore.get().people.find((p) => p.id === id);
+}
+
+export async function loadSocial() {
+  try {
+    const s = await call('GET', '/state');
+    socialStore.set((prev) => ({ ...prev, ...s, available: true, loaded: true }));
+  } catch {
+    socialStore.set((prev) => ({ ...prev, available: false, loaded: true }));
+  }
+}
+
+let events: EventSource | null = null;
+
+function onEvent(e: MessageEvent) {
+  let ev: any;
+  try {
+    ev = JSON.parse(e.data);
+  } catch {
+    return;
+  }
+  const s = socialStore.get();
+  switch (ev.type) {
+    case 'hello':
+      // (re)connected: catch up on anything missed while away
+      loadSocial();
+      break;
+    case 'presence':
+      socialStore.set((p) => ({ ...p, people: p.people.map((x) => (x.id === ev.id ? { ...x, online: ev.online, lastSeen: ev.lastSeen } : x)) }));
+      break;
+    case 'share': {
+      const same = (x: Share) => x.id === ev.share.id || (x.from === ev.share.from && x.series.sourceId === ev.share.series.sourceId && x.series.url === ev.share.series.url);
+      // sending the same series again replaces the earlier one
+      socialStore.set((p) => ({ ...p, shares: [ev.share, ...p.shares.filter((x) => !same(x))] }));
+      const from = personName(personById(ev.share.from));
+      toast(`${from} recommended ${ev.share.series.title}`);
+      break;
+    }
+    case 'seen':
+      loadSocial();
+      break;
+    case 'read':
+      socialStore.set((p) => ({ ...p, conversations: p.conversations.map((c) => (c.with === ev.with ? { ...c, unread: 0 } : c)) }));
+      break;
+    case 'message': {
+      const key: string = ev.with;
+      const mine = ev.message.from === s.me;
+      const watching = s.open === key && document.visibilityState === 'visible';
+      socialStore.set((p) => {
+        const thread = p.threads[key];
+        const threads = thread && !thread.some((m) => m.id === ev.message.id) ? { ...p.threads, [key]: [...thread, ev.message] } : p.threads;
+        const old = p.conversations.find((c) => c.with === key);
+        const unread = mine || watching ? 0 : (old?.unread ?? 0) + 1;
+        const conversations = [{ with: key, last: ev.message, unread }, ...p.conversations.filter((c) => c.with !== key)];
+        return { ...p, threads, conversations };
+      });
+      if (watching && !mine) call('GET', `/messages?with=${encodeURIComponent(key)}`).catch(() => {});
+      if (!mine && !watching) {
+        const who = personName(personById(ev.message.from));
+        toast(key === EVERYONE ? `${who} (everyone): ${ev.message.text.slice(0, 60)}` : `${who}: ${ev.message.text.slice(0, 60)}`);
+      }
+      break;
+    }
+  }
+}
+
+/** Connects while signed in to a server with accounts; you show as online while a tab is open. */
+export function startSocial() {
+  const go = () => {
+    const a = accountStore.get();
+    if (!a.loaded || !a.me || events) return;
+    events = new EventSource('/__social/events');
+    events.onmessage = onEvent;
+    events.onerror = () => {
+      // without accounts (or signed out) the stream is refused: stop trying
+      if (events?.readyState === EventSource.CLOSED) events = null;
+    };
+  };
+  go();
+  accountStore.subscribe(go);
+}
+
+export function useSocial() {
+  return socialStore.use();
+}
+
+/** Unseen recommendations and unread messages, for the tab's badge. */
+export function useSocialBadge() {
+  const s = socialStore.use();
+  return s.shares.filter((x) => !x.seen).length + s.conversations.reduce((n, c) => n + c.unread, 0);
+}
+
+export function seriesOf(m: Manga): SharedSeries {
+  return {
+    sourceId: m.sourceId,
+    url: m.url,
+    title: m.custom?.title || m.title,
+    thumbnailUrl: m.thumbnailUrl,
+    author: m.custom?.author || m.author,
+    sourceName: sourceName(m.sourceId),
+  };
+}
+
+export async function shareSeries(to: string[], items: SharedSeries[], note: string) {
+  const r = await call<{ sent: number }>('POST', '/share', { to, items, note });
+  loadSocial();
+  return r.sent;
+}
+
+export function markSharesSeen(ids?: string[]) {
+  socialStore.set((p) => ({ ...p, shares: p.shares.map((s) => (!ids || ids.includes(s.id) ? { ...s, seen: true } : s)) }));
+  return call('POST', '/shares/seen', ids ? { ids } : {}).catch(() => {});
+}
+
+export async function dismissShare(id: string) {
+  socialStore.set((p) => ({ ...p, shares: p.shares.filter((s) => s.id !== id), sent: p.sent.filter((s) => s.id !== id) }));
+  await call('DELETE', `/shares/${encodeURIComponent(id)}`).catch(() => {});
+}
+
+export async function openThread(withId: string) {
+  socialStore.set((p) => ({ ...p, open: withId, conversations: p.conversations.map((c) => (c.with === withId ? { ...c, unread: 0 } : c)) }));
+  const r = await call<{ messages: Message[] }>('GET', `/messages?with=${encodeURIComponent(withId)}`);
+  socialStore.set((p) => ({ ...p, threads: { ...p.threads, [withId]: r.messages } }));
+}
+
+export function closeThread() {
+  socialStore.set((p) => ({ ...p, open: null }));
+}
+
+export async function sendMessage(to: string, text: string) {
+  const r = await call<{ message: Message }>('POST', '/messages', { to, text });
+  socialStore.set((p) => {
+    const thread = p.threads[to] ?? [];
+    return thread.some((m) => m.id === r.message.id) ? p : { ...p, threads: { ...p.threads, [to]: [...thread, r.message] } };
+  });
+}
+
+/** Load the state once a screen that shows it is open. */
+export function useLoadSocial() {
+  useEffect(() => {
+    loadSocial();
+  }, []);
+}
+
+export function lastSeenText(p: Person) {
+  if (p.online) return 'Online';
+  if (!p.lastSeen) return 'Not seen yet';
+  const mins = Math.round((Date.now() - p.lastSeen) / 60000);
+  if (mins < 1) return 'Seen just now';
+  if (mins < 60) return `Seen ${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `Seen ${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return days < 30 ? `Seen ${days} d ago` : `Seen ${new Date(p.lastSeen).toLocaleDateString()}`;
+}

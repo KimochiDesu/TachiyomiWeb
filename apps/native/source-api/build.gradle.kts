@@ -46,6 +46,8 @@ kotlin {
             dependencies {
                 implementation(projects.core.common)
                 api(libs.androidx.preference)
+                // Tachiyomi Web: Aniyomi's anime source API serves some videos from a local server
+                api("org.nanohttpd:nanohttpd:2.3.1")
             }
         }
     }

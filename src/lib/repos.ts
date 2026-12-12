@@ -23,6 +23,8 @@ export interface RepoExtension {
   jarUrl?: string;
   iconUrl?: string;
   nsfw: boolean;
+  /** 'anime' for Aniyomi extensions */
+  kind?: 'manga' | 'anime';
   sources: RepoSource[];
   repoUrl: string;
 }
@@ -38,7 +40,7 @@ export interface RepoIndex {
   /** Parser version; cached indexes from older versions are fetched again. */
   format?: number;
 }
-const FORMAT = 2;
+const FORMAT = 3;
 
 /** Repo packages that have a web-native implementation, mapped to the built-in extension id. */
 export const WEB_IMPLEMENTATIONS: Record<string, string> = {};
@@ -135,7 +137,7 @@ function parseJson(data: any[], url: string): RepoIndex {
     name: new URL(url).pathname.split('/').filter(Boolean)[0] ?? url,
     format: FORMAT,
     extensions: data.map((e) => ({
-      name: String(e.name ?? e.pkg).replace(/^Tachiyomi: /, ''),
+      name: String(e.name ?? e.pkg).replace(/^(Tachiyomi|Aniyomi): /, ''),
       pkg: e.pkg,
       lang: e.lang ?? langFromPkg(e.pkg),
       version: e.version ?? '',
@@ -143,6 +145,7 @@ function parseJson(data: any[], url: string): RepoIndex {
       apkUrl: e.apk ? `${base}/apk/${e.apk}` : undefined,
       iconUrl: `${base}/icon/${e.pkg}.png`,
       nsfw: e.nsfw === 1 || e.nsfw === true,
+      kind: String(e.pkg).includes('.animeextension.') ? ('anime' as const) : ('manga' as const),
       sources: (e.sources ?? []).map((s: any) => ({ id: String(s.id), name: s.name, lang: s.lang, baseUrl: s.baseUrl })),
       repoUrl: url,
     })),

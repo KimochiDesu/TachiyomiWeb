@@ -1,0 +1,281 @@
+// People on the same server: sharing series with each other, who's online, and chat.
+//   GET    /__social/state                   accounts (with online), series shared with me, conversations
+//   GET    /__social/events                  live updates (server-sent events); while it's open you show as online
+//   POST   /__social/share                   { to: [userId], items: [series], note }
+//   POST   /__social/shares/seen             { ids? }  (none: all)
+//   DELETE /__social/shares/<id>
+//   GET    /__social/messages?with=<userId|everyone>
+//   POST   /__social/messages                { to: userId|'everyone', text }
+// Accounts are referred to by their id, which stays the same when an account is renamed.
+// Kept in <SYNC_DATA>/social.json. Needs accounts: without them there's nobody to share with.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { listUsers } from './users.mjs';
+
+const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'social.json');
+const MAX_TEXT = 2000;
+const MAX_NOTE = 500;
+const MAX_ITEMS = 50;
+const KEEP_SHARES = 300; // per person
+const KEEP_MESSAGES = 500; // per conversation
+const MESSAGES_PER_MINUTE = 30;
+const EVERYONE = 'everyone';
+
+let data;
+let saveTimer;
+/** userId -> open event streams */
+const streams = new Map();
+/** userId -> last time seen on the site */
+const lastSeen = new Map();
+const sent = new Map(); // userId -> recent message times
+
+function load() {
+  if (data) return data;
+  try {
+    data = JSON.parse(readFileSync(FILE(), 'utf8'));
+  } catch {
+    data = {};
+  }
+  data.shares ??= [];
+  data.messages ??= {};
+  data.reads ??= {};
+  data.lastSeen ??= {};
+  for (const [id, t] of Object.entries(data.lastSeen)) lastSeen.set(id, t);
+  return data;
+}
+
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const file = FILE();
+    if (!existsSync(dirname(file))) mkdirSync(dirname(file), { recursive: true });
+    data.lastSeen = Object.fromEntries(lastSeen);
+    writeFileSync(`${file}.tmp`, JSON.stringify(data));
+    renameSync(`${file}.tmp`, file);
+  }, 500);
+}
+
+function send(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+function readJson(req) {
+  if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return Promise.reject(new Error('Send JSON'));
+  return new Promise((ok, fail) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 256 * 1024) {
+        fail(new Error('Too large'));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        ok(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+      } catch {
+        fail(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', fail);
+  });
+}
+
+const accounts = () => listUsers();
+const online = (id) => (streams.get(id)?.size ?? 0) > 0;
+
+function person(u) {
+  return { id: u.id, name: u.name, displayName: u.displayName || '', avatar: u.avatar || 0, online: online(u.id), lastSeen: lastSeen.get(u.id) ?? 0 };
+}
+
+function emit(userId, event) {
+  for (const res of streams.get(userId) ?? []) res.write(`data: ${JSON.stringify(event)}\n\n`);
+}
+
+function emitAll(event, except) {
+  for (const id of streams.keys()) if (id !== except) emit(id, event);
+}
+
+/** Remember that this account is using the site (any signed-in request). */
+export function touchSocial(user) {
+  if (user?.id) lastSeen.set(user.id, Date.now());
+}
+
+const convKey = (a, b) => (b === EVERYONE ? EVERYONE : [a, b].sort().join(':'));
+/** the other person of a conversation, as the given account sees it */
+const otherOf = (key, me) => (key === EVERYONE ? EVERYONE : key.split(':').find((x) => x !== me) ?? me);
+
+function cleanSeries(s) {
+  const str = (v, max) => (typeof v === 'string' && v.length <= max ? v : undefined);
+  const sourceId = str(s?.sourceId, 40);
+  const url = str(s?.url, 2000);
+  const title = str(s?.title, 300);
+  if (!sourceId || !/^-?\d+$/.test(sourceId) || !url || !title) return null;
+  return {
+    sourceId,
+    url,
+    title,
+    thumbnailUrl: str(s.thumbnailUrl, 4000),
+    author: str(s.author, 300),
+    sourceName: str(s.sourceName, 100),
+    kind: s.kind === 'anime' ? 'anime' : 'manga',
+  };
+}
+
+function conversations(me) {
+  const out = [];
+  const reads = data.reads[me] ?? {};
+  for (const [key, list] of Object.entries(data.messages)) {
+    if (key !== EVERYONE && !key.split(':').includes(me)) continue;
+    const last = list.at(-1);
+    if (!last) continue;
+    const read = reads[key] ?? 0;
+    out.push({ with: otherOf(key, me), last, unread: list.filter((m) => m.at > read && m.from !== me).length });
+  }
+  return out.sort((a, b) => b.last.at - a.last.at);
+}
+
+export async function handleSocial(req, res, path) {
+  const me = req.user?.id;
+  if (!me) return send(res, 404, { error: 'Sharing and chat need accounts on this server' });
+  load();
+  const url = new URL(req.url, 'http://localhost');
+  const parts = path.replace(/^\/__social\/?/, '').split('/').filter(Boolean);
+  const m = req.method;
+  try {
+    if (parts[0] === 'state' && m === 'GET') {
+      return send(res, 200, {
+        me,
+        people: accounts().map(person),
+        shares: data.shares.filter((s) => s.to === me).sort((a, b) => b.at - a.at),
+        sent: data.shares.filter((s) => s.from === me).sort((a, b) => b.at - a.at).slice(0, 100),
+        conversations: conversations(me),
+      });
+    }
+
+    if (parts[0] === 'events' && m === 'GET') {
+      let mine = streams.get(me);
+      if (!mine) streams.set(me, (mine = new Set()));
+      if (mine.size >= 20) return send(res, 429, { error: 'Too many open tabs' });
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
+      res.write('retry: 5000\ndata: {"type":"hello"}\n\n');
+      const cameOnline = mine.size === 0;
+      mine.add(res);
+      lastSeen.set(me, Date.now());
+      if (cameOnline) emitAll({ type: 'presence', id: me, online: true, lastSeen: Date.now() }, me);
+      const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+      const close = () => {
+        clearInterval(ping);
+        mine.delete(res);
+        lastSeen.set(me, Date.now());
+        save();
+        // a reload closes and reopens the stream: wait a moment before telling the others
+        if (mine.size === 0) setTimeout(() => !online(me) && emitAll({ type: 'presence', id: me, online: false, lastSeen: lastSeen.get(me) }, me), 8000);
+      };
+      req.on('close', close);
+      res.on('error', close);
+      return;
+    }
+
+    if (parts[0] === 'share' && m === 'POST') {
+      const b = await readJson(req);
+      const ids = new Set(accounts().map((u) => u.id));
+      const to = [...new Set(Array.isArray(b.to) ? b.to : [])].filter((id) => typeof id === 'string' && ids.has(id) && id !== me);
+      const items = (Array.isArray(b.items) ? b.items : []).slice(0, MAX_ITEMS).map(cleanSeries).filter(Boolean);
+      if (!to.length) return send(res, 400, { error: 'Choose who to send it to' });
+      if (!items.length) return send(res, 400, { error: 'Nothing to send' });
+      const note = typeof b.note === 'string' ? b.note.trim().slice(0, MAX_NOTE) : '';
+      const at = Date.now();
+      const made = [];
+      for (const id of to) {
+        for (const series of items) {
+          // sending the same series again moves it back to the top instead of listing it twice
+          data.shares = data.shares.filter((s) => !(s.to === id && s.from === me && s.series.sourceId === series.sourceId && s.series.url === series.url));
+          const share = { id: randomUUID(), from: me, to: id, series, note, at, seen: false };
+          data.shares.push(share);
+          made.push(share);
+          emit(id, { type: 'share', share });
+        }
+        const theirs = data.shares.filter((s) => s.to === id);
+        if (theirs.length > KEEP_SHARES) {
+          const drop = new Set(theirs.sort((a, b2) => a.at - b2.at).slice(0, theirs.length - KEEP_SHARES).map((s) => s.id));
+          data.shares = data.shares.filter((s) => !drop.has(s.id));
+        }
+      }
+      save();
+      return send(res, 200, { sent: made.length });
+    }
+
+    if (parts[0] === 'shares' && parts[1] === 'seen' && m === 'POST') {
+      const b = await readJson(req);
+      const only = Array.isArray(b.ids) ? new Set(b.ids) : null;
+      let changed = 0;
+      for (const s of data.shares) {
+        if (s.to === me && !s.seen && (!only || only.has(s.id))) {
+          s.seen = true;
+          changed++;
+        }
+      }
+      if (changed) {
+        save();
+        emit(me, { type: 'seen' });
+      }
+      return send(res, 200, { changed });
+    }
+
+    if (parts[0] === 'shares' && parts[1] && m === 'DELETE') {
+      const before = data.shares.length;
+      data.shares = data.shares.filter((s) => !(s.id === parts[1] && (s.to === me || s.from === me)));
+      if (data.shares.length !== before) {
+        save();
+        emit(me, { type: 'seen' });
+      }
+      return send(res, 200, { ok: true });
+    }
+
+    if (parts[0] === 'messages' && m === 'GET') {
+      const other = url.searchParams.get('with') ?? EVERYONE;
+      if (other !== EVERYONE && !accounts().some((u) => u.id === other)) return send(res, 404, { error: 'No such account' });
+      const key = convKey(me, other);
+      const list = data.messages[key] ?? [];
+      (data.reads[me] ??= {})[key] = Date.now();
+      save();
+      emit(me, { type: 'read', with: other });
+      return send(res, 200, { messages: list.slice(-200) });
+    }
+
+    if (parts[0] === 'messages' && m === 'POST') {
+      const b = await readJson(req);
+      const text = typeof b.text === 'string' ? b.text.trim() : '';
+      if (!text) return send(res, 400, { error: 'Write something first' });
+      if (text.length > MAX_TEXT) return send(res, 400, { error: `Messages are at most ${MAX_TEXT} characters` });
+      const to = b.to === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.to)?.id;
+      if (!to) return send(res, 404, { error: 'No such account' });
+      const now = Date.now();
+      const recent = (sent.get(me) ?? []).filter((t) => now - t < 60_000);
+      if (recent.length >= MESSAGES_PER_MINUTE) return send(res, 429, { error: 'Slow down a little' });
+      sent.set(me, [...recent, now]);
+      const key = convKey(me, to);
+      const message = { id: randomUUID(), from: me, text, at: now };
+      const list = (data.messages[key] ??= []);
+      list.push(message);
+      if (list.length > KEEP_MESSAGES) list.splice(0, list.length - KEEP_MESSAGES);
+      (data.reads[me] ??= {})[key] = now;
+      save();
+      if (to === EVERYONE) {
+        for (const id of streams.keys()) emit(id, { type: 'message', with: EVERYONE, message });
+      } else {
+        emit(to, { type: 'message', with: me, message });
+        emit(me, { type: 'message', with: to, message });
+      }
+      return send(res, 200, { message });
+    }
+
+    return send(res, 404, { error: 'Not found' });
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+}

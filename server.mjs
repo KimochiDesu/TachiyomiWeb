@@ -4,6 +4,7 @@ import http from 'node:http';
 import { createReadStream, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { accountsEnabled, checkAccess } from './server/access.mjs';
+import { handlePreview, isPreviewBot } from './server/preview.mjs';
 import { handleProxy } from './server/proxy.mjs';
 import { handleRunner, startRunner } from './server/runner.mjs';
 import { handleSync } from './server/sync.mjs';
@@ -13,6 +14,7 @@ import { handleSyncYomi } from './server/syncyomi.mjs';
 import { handleRecs } from './server/recs.mjs';
 import { handleUpdates, startUpdater } from './server/updater.mjs';
 import { handleVersion, startVersionCheck } from './server/version.mjs';
+import { handleSocial, touchSocial } from './server/social.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const DIST = resolve('dist');
@@ -42,6 +44,15 @@ http
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     // the Android app syncs with its own token (server/syncyomi.mjs), not the sign-in cookie
     if (req.url.startsWith('/api/sync/')) return void handleSyncYomi(req, res);
+    // Discord, Telegram and the like get a card for the link (server/preview.mjs) instead of the sign-in page
+    if (isPreviewBot(req)) {
+      try {
+        const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+        if (await handlePreview(req, res, path)) return;
+      } catch (e) {
+        console.warn('link preview:', e.message);
+      }
+    }
     try {
       if (!(await checkAccess(req, res))) return;
     } catch (e) {
@@ -49,11 +60,13 @@ http
       if (!res.headersSent) res.writeHead(500);
       return void res.end();
     }
+    touchSocial(req.user);
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     if (path === '/proxy' || path === '/proxy/') return void handleProxy(req, res);
     if (path.startsWith('/ext/')) return void handleRunner(req, res);
     if (path === '/sync' || path.startsWith('/sync/')) return void handleSync(req, res);
     if (path === '/recs') return void handleRecs(req, res);
+    if (path === '/__social' || path.startsWith('/__social/')) return void handleSocial(req, res, path);
     if (path.startsWith('/__version') && (await handleVersion(req, res, path))) return;
     if (path.startsWith('/__account/') && (await handleUpdates(req, res, path))) return;
     if (path === '/__account' || path.startsWith('/__account/')) return void handleAccount(req, res);

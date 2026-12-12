@@ -313,7 +313,7 @@ function ExtensionsTab({ query }: { query: string }) {
 
   const installFromRepo = async (e: RepoExtension) => {
     try {
-      const ext = await installRunnerExtension(e.pkg, e.jarUrl!, repos.repos[e.repoUrl]?.fingerprint, e.repoUrl);
+      const ext = await installRunnerExtension(e.pkg, { jarUrl: e.jarUrl, apkUrl: e.apkUrl }, repos.repos[e.repoUrl]?.fingerprint, e.repoUrl);
       toast(`${ext.name} installed`);
     } catch (err) {
       toast(`Couldn't install ${e.name}: ${errorMessage(err)}`, undefined, 7000);
@@ -396,7 +396,7 @@ function ExtensionsTab({ query }: { query: string }) {
       {installed.map((e) => row(e, true))}
       {runnerInstalled.map((e) => {
         const listing = repoExtension(e.pkg);
-        const update = listing && listing.versionCode > e.versionCode && listing.jarUrl ? listing : undefined;
+        const update = listing && listing.versionCode > e.versionCode && (listing.jarUrl || listing.apkUrl) ? listing : undefined;
         const busy = runner.busy[e.pkg];
         return (
           <div className="row" key={e.pkg} style={{ cursor: 'default' }}>
@@ -409,6 +409,7 @@ function ExtensionsTab({ query }: { query: string }) {
               <div className="primary-text">{e.name}</div>
               <div className="secondary-text">
                 {e.lang === 'all' ? 'Multi' : e.lang} · {e.versionName} · Server
+                {e.kind === 'anime' && ' · Anime'}
                 {e.nsfw && <span className="error-text"> · 18+</span>}
                 {update && <span style={{ color: 'var(--primary)' }}> · update {update.version}</span>}
               </div>
@@ -457,6 +458,7 @@ function ExtensionsTab({ query }: { query: string }) {
                 <div className="primary-text">{e.name}</div>
                 <div className="secondary-text">
                   {e.lang === 'all' ? 'Multi' : e.lang} · {e.version} · {repoName(e.repoUrl)}
+                  {e.kind === 'anime' && ' · Anime'}
                   {e.nsfw && <span className="error-text"> · 18+</span>}
                 </div>
               </div>
@@ -466,11 +468,11 @@ function ExtensionsTab({ query }: { query: string }) {
                 </button>
               ) : runner.busy[e.pkg] ? (
                 <Spinner small />
-              ) : runner.available && e.jarUrl && !canManage ? (
+              ) : runner.available && (e.jarUrl || e.apkUrl) && !canManage ? (
                 <button className="btn small outlined" disabled title="Ask an admin of this server to install it">
                   Admin only
                 </button>
-              ) : runner.available && e.jarUrl ? (
+              ) : runner.available && (e.jarUrl || e.apkUrl) ? (
                 <button className="btn small tonal" onClick={() => installFromRepo(e)}>
                   Install
                 </button>
@@ -510,8 +512,8 @@ function ExtensionsTab({ query }: { query: string }) {
           <p style={{ marginTop: 0 }}>
             <b>{unavailable.pkg}</b> v{unavailable.version} from {repos.repos[unavailable.repoUrl]?.name}
           </p>
-          {!unavailable.jarUrl ? (
-            <p>This repo doesn't publish a desktop (.jar) build of the extension, which the server needs to run it. Try refreshing the repo.</p>
+          {!unavailable.jarUrl && !unavailable.apkUrl ? (
+            <p>This repo doesn't list a file for this extension that the server can run. Try refreshing the repo.</p>
           ) : (
             <p>
               Extensions run on the server's extension runner, which isn't available right now

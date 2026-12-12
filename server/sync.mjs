@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { NAME_RE, readUsers } from './users.mjs';
 
 const ROOT = resolve(process.env.SYNC_DATA ?? 'data/sync');
-const TABLES = new Set(['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed']);
+const TABLES = new Set(['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed', 'anime', 'episodes', 'animeHistory']);
 const MAX_BODY = 32 * 1024 * 1024;
 const MAX_CHANGES = 5000;
 const DEFAULT_LIMIT = 2000;

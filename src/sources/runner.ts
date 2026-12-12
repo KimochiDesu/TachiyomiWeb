@@ -12,6 +12,8 @@ export interface RunnerSourceInfo {
   configurable: boolean;
   baseUrl?: string | null;
   pkg: string;
+  /** 'anime' for Aniyomi sources */
+  kind?: 'manga' | 'anime';
 }
 
 export interface RunnerExtension {
@@ -22,6 +24,7 @@ export interface RunnerExtension {
   libVersion: string;
   lang: string;
   nsfw: boolean;
+  kind?: 'manga' | 'anime';
   sources: RunnerSourceInfo[];
 }
 
@@ -46,7 +49,7 @@ function cachedExtensions(): RunnerExtension[] {
 
 export const runnerStore = createStore<RunnerState>({ available: null, extensions: cachedExtensions(), busy: {} });
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+export async function call<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/ext${path}`, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const text = await res.text();
   let data: any;
@@ -93,9 +96,10 @@ async function withBusy<T>(pkg: string, what: 'install' | 'uninstall', fn: () =>
  * Downloads the extension's .jar on the server, checks its signature against the repo's key and loads it.
  * The server remembers the repo, so the Android app can install the same extensions.
  */
-export function installRunnerExtension(pkg: string, jarUrl: string, fingerprint: string | undefined, repoUrl?: string) {
+export function installRunnerExtension(pkg: string, file: { jarUrl?: string; apkUrl?: string }, fingerprint: string | undefined, repoUrl?: string) {
   return withBusy(pkg, 'install', async () => {
-    const ext = await call<RunnerExtension>('/extensions/install', { pkg, jarUrl, fingerprint, repoUrl });
+    // a jar when the repo has one; otherwise the APK, which the server turns into one (all anime extensions)
+    const ext = await call<RunnerExtension>('/extensions/install', { pkg, ...(file.jarUrl ? { jarUrl: file.jarUrl } : { apkUrl: file.apkUrl }), fingerprint, repoUrl });
     setExtensions([...runnerStore.get().extensions.filter((e) => e.pkg !== pkg), ext].sort((a, b) => a.name.localeCompare(b.name)));
     return ext;
   });
@@ -120,12 +124,21 @@ function rebuildSources(extensions: RunnerExtension[]) {
   const keep = new Set<string>();
   for (const e of extensions)
     for (const info of e.sources) {
+      if (info.kind === 'anime') continue; // see sources/anime.ts
       keep.add(info.id);
       const old = sources.get(info.id);
       // keep the same object when nothing changed, so screens don't reload
       if (!old || JSON.stringify(old.info) !== JSON.stringify(info) || old.nsfw !== e.nsfw) sources.set(info.id, new RunnerSource(info, e.nsfw));
     }
   for (const id of [...sources.keys()]) if (!keep.has(id)) sources.delete(id);
+  for (const l of sourceListeners) l(extensions);
+}
+
+const sourceListeners = new Set<(e: RunnerExtension[]) => void>();
+/** Called with the extension list whenever it changes (anime sources are kept in sources/anime.ts). */
+export function onRunnerExtensions(l: (e: RunnerExtension[]) => void) {
+  sourceListeners.add(l);
+  l(runnerStore.get().extensions);
 }
 
 export function runnerSource(id: string): RunnerSource | undefined {
@@ -182,7 +195,7 @@ interface ChapterDto {
 }
 
 // Filters as the runner describes them, and how they map to the web filter sheet.
-interface RFilter {
+export interface RFilter {
   type: 'header' | 'separator' | 'select' | 'text' | 'checkbox' | 'tristate' | 'sort' | 'group' | 'unknown';
   name: string;
   values?: string[];
@@ -191,9 +204,9 @@ interface RFilter {
 }
 
 /** One filter in the sheet: where it sits in the extension's list (position, and child index inside a group). */
-type Slot = { key: string; position: number; child?: number; kind: RFilter['type']; children?: RFilter['type'][] };
+export type Slot = { key: string; position: number; child?: number; kind: RFilter['type']; children?: RFilter['type'][] };
 
-function convertFilters(list: RFilter[]): { filters: Filter[]; slots: Slot[] } {
+export function convertFilters(list: RFilter[]): { filters: Filter[]; slots: Slot[] } {
   const filters: Filter[] = [];
   const slots: Slot[] = [];
   const one = (f: RFilter, position: number, child?: number) => {
@@ -257,7 +270,7 @@ function convertFilters(list: RFilter[]): { filters: Filter[]; slots: Slot[] } {
 }
 
 /** Web filter values -> `[{position, value, group?}]` changes the runner applies to a fresh filter list. */
-function filterChanges(slots: Slot[], values: FilterValues) {
+export function filterChanges(slots: Slot[], values: FilterValues) {
   const changes: { position: number; value?: unknown; group?: { position: number; value: unknown }[] }[] = [];
   const groupChanges = new Map<number, { position: number; value: unknown }[]>();
   const leafValue = (kind: RFilter['type'], v: any): unknown => {

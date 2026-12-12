@@ -30,6 +30,9 @@ import {
 } from '../lib/library';
 import { globalSearchPath, mangaPath, readerPath, recommendationsPath, sourcePath } from '../lib/routes';
 import { errorMessage, toast } from '../lib/store';
+import { accountStore } from '../lib/account';
+import { seriesOf } from '../lib/social';
+import { ShareDialog } from '../components/ShareDialog';
 import { useSettings } from '../settings';
 import { getSource, sourceName } from '../sources';
 import { deleteLocalSeries } from '../sources/local';
@@ -75,7 +78,8 @@ export default function MangaDetails() {
   const [error, setError] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<null | 'sheet' | 'categories' | 'edit' | 'cover' | 'deleteLocal' | 'unmerge'>(null);
+  const [dialog, setDialog] = useState<null | 'sheet' | 'categories' | 'edit' | 'cover' | 'deleteLocal' | 'unmerge' | 'share'>(null);
+  const accounts = accountStore.use();
   const { toggle: toggleFavorite, dialog: favDialog } = useFavoriteToggle();
   const source = manga ? getSource(manga.sourceId) : undefined;
 
@@ -184,8 +188,8 @@ export default function MangaDetails() {
                   { label: 'Merge with another entry', icon: 'merge_type', onClick: () => nav(`/migrate/${encodeURIComponent(manga.id)}?merge=1`) },
                   { label: 'Unmerge entries', icon: 'call_split', onClick: () => setDialog('unmerge'), hidden: !isMerged },
                   {
-                    label: 'Share',
-                    icon: 'share',
+                    label: 'Share link',
+                    icon: 'link',
                     hidden: !webUrl,
                     onClick: async () => {
                       if (navigator.share) navigator.share({ title: info.title, url: webUrl }).catch(() => {});
@@ -222,6 +226,7 @@ export default function MangaDetails() {
           <ActionButton icon="public" label="WebView" disabled={!webUrl} onClick={() => window.open(webUrl, '_blank', 'noopener')} />
           <ActionButton icon="edit" label="Edit" onClick={() => setDialog('edit')} />
           <ActionButton icon="merge_type" label={isMerged ? `Merged (${manga.merged!.length + 1})` : 'Merge'} active={isMerged} onClick={() => nav(`/migrate/${encodeURIComponent(manga.id)}?merge=1`)} />
+          {accounts.me && manga.sourceId !== '0' && <ActionButton icon="share" label="Share" onClick={() => setDialog('share')} />}
         </div>
 
         {info.description && (
@@ -342,6 +347,7 @@ export default function MangaDetails() {
         <CategoryPickerDialog initial={manga.categories} onClose={() => setDialog(null)} onConfirm={(ids) => setMangaCategories([manga.id], ids)} />
       )}
       {dialog === 'edit' && <EditInfoDialog manga={manga} onClose={() => setDialog(null)} />}
+      {dialog === 'share' && <ShareDialog items={[seriesOf(manga)]} onClose={() => setDialog(null)} />}
       {dialog === 'cover' && <CoverDialog manga={manga} onClose={() => setDialog(null)} />}
       {dialog === 'unmerge' && (
         <UnmergeDialog manga={manga} onClose={() => setDialog(null)} />

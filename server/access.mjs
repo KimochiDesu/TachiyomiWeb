@@ -181,9 +181,11 @@ export async function checkAccess(req, res) {
       res.setHeader('Set-Cookie', sessionCookies(req, newSession(data.secret, user), user.id));
     }
   } else if (req.headers['x-api-token'] && (url.pathname === '/__account' || url.pathname.startsWith('/__account/') ||
-    (req.method === 'GET' && /^\/ext\/sources\/-?\d+\/cover$/.test(url.pathname)))) {
-    // the Android app's token (server/syncyomi.mjs) works for the account settings and covers (for those its
-    // phone can't load: a source it doesn't have, a site that turns phones away), nothing else
+    (req.method === 'GET' && /^\/ext\/sources\/-?\d+\/cover$/.test(url.pathname)) ||
+    // the app's anime library syncs with the website's sync (server/sync.mjs), for its own account
+    url.pathname === '/sync' || url.pathname === '/sync/status' || url.pathname === '/sync/events')) {
+    // the Android app's token (server/syncyomi.mjs) works for the account settings, covers (for those its
+    // phone can't load: a source it doesn't have, a site that turns phones away) and the anime sync, nothing else
     user = userForAppToken(String(req.headers['x-api-token']));
   } else {
     const header = req.headers.authorization ?? '';

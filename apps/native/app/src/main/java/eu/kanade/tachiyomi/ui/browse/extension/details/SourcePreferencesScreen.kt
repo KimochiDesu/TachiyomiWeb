@@ -60,7 +60,9 @@ class SourcePreferencesScreen(val sourceId: Long) : Screen() {
         Scaffold(
             topBar = {
                 AppBar(
-                    title = Injekt.get<SourceManager>().getOrStub(sourceId).toString(),
+                    // Tachiyomi Web: or an anime source's
+                    title = eu.kanade.tachiyomi.data.anime.AnimeSources.get(sourceId)?.let { "${it.name} (${it.lang.uppercase()})" }
+                        ?: Injekt.get<SourceManager>().getOrStub(sourceId).toString(),
                     navigateUp = navigator::pop,
                     scrollBehavior = it,
                 )
@@ -170,6 +172,18 @@ class SourcePreferencesFragment : PreferenceFragmentCompat() {
                         it.setIncognito(lifecycleScope)
                     }
                 }
+            }
+        }
+
+        // Tachiyomi Web: an anime source's settings
+        val anime = eu.kanade.tachiyomi.data.anime.AnimeSources.get(sourceId) as? eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
+        if (source !is ConfigurableSource && anime != null) {
+            preferenceManager.preferenceDataStore = SharedPreferencesDataStore(anime.getSourcePreferences())
+            anime.setupPreferenceScreen(sourceScreen)
+            sourceScreen.forEach { pref ->
+                pref.isIconSpaceReserved = false
+                pref.isSingleLineTitle = false
+                if (pref is DialogPreference && pref.dialogTitle.isNullOrEmpty()) pref.dialogTitle = pref.title
             }
         }
 

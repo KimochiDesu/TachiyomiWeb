@@ -366,6 +366,13 @@ private fun ExtensionItemContent(
                     )
                 }
 
+                // Tachiyomi Web: Aniyomi anime extensions (their sources are in the Anime tab)
+                if (extension.isAnime) {
+                    if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
+                    hasAlreadyShownAnElement = true
+                    Text(text = "Anime")
+                }
+
                 val warning = when {
                     extension is Extension.Untrusted -> MR.strings.ext_untrusted
                     extension is Extension.Installed && extension.isObsolete -> MR.strings.ext_obsolete

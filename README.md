@@ -33,6 +33,10 @@ browser on any computer, on a tablet, or for your family, each with their own li
   shortcuts), downloads, categories, saved searches, a feed, and **See recommendations** (from AniList, MangaUpdates
   and MyAnimeList, as in the app). It installs as an app from the browser too.
 - **Real Tachiyomi extensions**, run by the server from the extension repos you add, shared by everyone on it.
+- **Anime** (since 1.2.0): Aniyomi anime extensions, with an anime library, history and a player (MP4 and HLS,
+  servers and qualities, subtitles, skip intro). On the website they run on the server; in the Android app they run
+  on the phone, installed like manga extensions. The anime library syncs between both.
+- **Social**: share series with other people on your server, see who's online and chat.
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.
@@ -108,6 +112,12 @@ Browse → Extensions → Extension repos, and its extensions are listed there. 
 server download the extension's `.jar` build, check that it's signed with the repo's key, and load it into the **extension runner**:
 a small Java program in `runner/` that runs real Tachiyomi/Mihon extensions with stand-ins for the Android parts they use.
 Installed extensions are shared by every device that uses the server.
+
+Aniyomi anime extensions work the same way: add an Aniyomi repo's `index.min.json`, and its extensions show "Anime" in
+the list. Their repos publish only Android `.apk` files, so the server turns the APK into a `.jar` when it installs
+one (after checking its signature). Anime show up in the Anime section; videos play through your server.
+The Android app installs the same anime extensions on the phone itself (Browse → Extensions, as for manga) and plays
+videos with its own player; its anime library syncs with the website through your account.
 
 Limits compared to the Android app:
 

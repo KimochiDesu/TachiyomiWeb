@@ -7,6 +7,7 @@ import { setFavorite } from '../lib/library';
 import { toast } from '../lib/store';
 import { getSettings, type DisplayMode } from '../settings';
 import { CheckRow, Dialog, Icon, useLongPress } from './ui';
+import { DuplicateDialog, findLibraryDuplicates } from './DuplicateDialog';
 
 export function Cover({ src, alt, className, onBroken }: { src?: string; alt?: string; className?: string; onBroken?: () => void }) {
   const resolved = useImageSrc(src);
@@ -188,11 +189,16 @@ export function CategoryPickerDialog({
 /** Add/remove library entry with Tachiyomi's category behaviour. */
 export function useFavoriteToggle() {
   const [pending, setPending] = useState<Manga | null>(null);
-  const toggle = async (m: Manga) => {
+  const [dupes, setDupes] = useState<{ manga: Manga; existing: Manga[] } | null>(null);
+  const toggle = async (m: Manga, checkDuplicates = true) => {
     if (m.favorite) {
       await setFavorite(m, false);
       toast('Removed from library', { label: 'Undo', run: () => setFavorite(m, true, m.categories) });
       return;
+    }
+    if (checkDuplicates) {
+      const existing = await findLibraryDuplicates(m);
+      if (existing.length) return setDupes({ manga: m, existing });
     }
     const cats = await db.categories.count();
     const def = getSettings().defaultCategory;
@@ -206,7 +212,9 @@ export function useFavoriteToggle() {
       setPending(m);
     }
   };
-  const dialog = pending && (
+  const dialog = dupes ? (
+    <DuplicateDialog manga={dupes.manga} existing={dupes.existing} onClose={() => setDupes(null)} onAddAnyway={() => toggle(dupes.manga, false)} />
+  ) : pending && (
     <CategoryPickerDialog
       title="Add to library"
       initial={[]}

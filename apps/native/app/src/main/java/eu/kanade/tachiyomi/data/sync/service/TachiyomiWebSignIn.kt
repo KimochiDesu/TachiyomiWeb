@@ -54,6 +54,8 @@ object TachiyomiWebSignIn {
         // a new account (or server): start over
         prefs.lastSyncEtag.set("")
         TachiyomiWebSyncSnapshot.forget(context)
+        // the anime library joins the new account's (merging what's here into it)
+        eu.kanade.tachiyomi.data.anime.AnimeSync.forget()
         prefs.feedSynced.delete()
         prefs.lastSyncTimestamp.set(0L)
         prefs.pendingSyncTimestamp.set(0L)

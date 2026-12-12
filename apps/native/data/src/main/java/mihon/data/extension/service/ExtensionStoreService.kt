@@ -51,7 +51,10 @@ class ExtensionStoreService(
                 }
 
                 if (networkStore is NetworkLegacyExtensionRepo && networkStore.indexV2 != null) {
-                    return fetch(networkStore.indexV2)
+                    val v2 = fetch(networkStore.indexV2)
+                    // Tachiyomi Web: another app's newer format (Aniyomi stores' index.pb) can't be read here,
+                    // but the store's index.min.json still lists everything
+                    if (v2.isSuccess || networkStore.indexV2.endsWith(".json")) return v2
                 }
 
                 networkStore.toExtensionStore(updatedIndexUrl)

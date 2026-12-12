@@ -145,7 +145,8 @@ function sendJson(res, status, obj) {
 }
 
 
-const ALLOWED =/^\/(health|extensions(\/(install|uninstall|origins))?|sources(\/-?\d+\/(popular|latest|search|filters|manga|pages|image|cover|preferences))?)$/;
+const ALLOWED =
+  /^\/(health|extensions(\/(install|uninstall|origins))?|sources(\/-?\d+\/(popular|latest|search|filters|manga|pages|image|cover|preferences))?|anime-sources|anime\/-?\d+\/(popular|latest|search|filters|anime|videos|hoster|play|stream|subtitle|cover|preferences))$/;
 
 /** Handles /ext/status and relays /ext/<runner path> to the runner. */
 // ---------- where each extension came from ----------
@@ -216,6 +217,24 @@ async function fetchCover(path, search, coverUrl) {
   const body = Buffer.from(await upstream.arrayBuffer());
   putCover(coverUrl, type, body).catch((e) => console.warn('cover cache:', e.message));
   return { body, type };
+}
+
+/** A series' cover for the server's own use (link previews): the kept copy, or fetched through the runner. */
+export async function runnerCover(kind, sourceId, coverUrl) {
+  const kept = await getCover(coverUrl).catch(() => null);
+  if (kept && !kept.stale) return kept;
+  const path = kind === 'anime' ? `/anime/${sourceId}/cover` : `/sources/${sourceId}/cover`;
+  try {
+    let pending = coversFetching.get(coverUrl);
+    if (!pending) {
+      pending = fetchCover(path, `?url=${encodeURIComponent(coverUrl)}`, coverUrl).finally(() => coversFetching.delete(coverUrl));
+      coversFetching.set(coverUrl, pending);
+    }
+    return await pending;
+  } catch (e) {
+    if (kept) return kept;
+    throw e;
+  }
 }
 
 /** For the server's own jobs (library updates): a JSON call to the runner, as the website makes it. */
@@ -301,14 +320,20 @@ export async function handleRunner(req, res) {
         origin = { pkg: b.pkg, repoUrl: b.repoUrl };
       } catch {}
     }
+    // video players ask for byte ranges (seeking): passed on to the video host through the runner
+    const range = typeof req.headers.range === 'string' ? { Range: req.headers.range } : {};
+    // a player that seeks drops its request: stop fetching the rest of the video too
+    const abort = new AbortController();
+    res.on('close', () => !res.writableFinished && abort.abort());
     const upstream = await fetch(`http://127.0.0.1:${PORT}${path}${url.search}`, {
       method: req.method,
-      headers: { 'x-runner-token': TOKEN, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { 'x-runner-token': TOKEN, ...range, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body,
+      signal: abort.signal,
     });
     const isImage = /\/(image|cover)$/.test(path);
     const headers = { 'Cache-Control': isImage && upstream.ok ? 'private, max-age=604800' : 'no-store' };
-    for (const h of ['content-type', 'content-length']) {
+    for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
       const v = upstream.headers.get(h);
       if (v) headers[h] = v;
     }
@@ -328,6 +353,7 @@ export async function handleRunner(req, res) {
     }
     res.end();
   } catch (e) {
+    if (e.name === 'AbortError') return void res.end();
     if (!res.headersSent) sendJson(res, 502, { error: `Extension runner error: ${e.cause?.code ?? e.message}` });
     else res.end();
   }

@@ -104,7 +104,7 @@ function Results({ source, q, onPick }: { source: Source; q: string; onPick: (id
   return <SourceCarousel title={sourceName(source.id)} load={load} sourceId={source.id} onPick={(_, id) => onPick(id)} />;
 }
 
-function MigrateDialog({ from, to, onClose, onDone }: { from: Manga; to: Manga; onClose: () => void; onDone: () => void }) {
+export function MigrateDialog({ from, to, onClose, onDone }: { from: Manga; to: Manga; onClose: () => void; onDone: () => void }) {
   const [opts, setOpts] = useState<MigrateOptions>({ chapters: true, categories: true, customInfo: true, deleteDownloads: false, removeOld: true });
   const [busy, setBusy] = useState(false);
   const run = async (removeOld: boolean) => {

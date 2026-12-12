@@ -48,6 +48,14 @@ dependencies {
     compileOnly("androidx.annotation:annotation-jvm:1.11.0")
     implementation("com.github.gpanther:java-nat-sort:natural-comparator-1.1")
 
+    // Aniyomi anime extensions ship as APKs: check their signature, read their manifest, turn their dex into a jar
+    implementation("com.android.tools.build:apksig:8.7.3")
+    implementation("net.dongliu:apk-parser:2.6.10")
+    implementation("de.femtopedia.dex2jar:dex-translator:2.4.39")
+    implementation("de.femtopedia.dex2jar:dex-tools:2.4.39")
+    implementation("org.ow2.asm:asm:9.11.1")
+    // a local web server some anime extensions start (extensions-lib 17's HttpServer)
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
     // Android API stubs; our own android.* classes in this project take precedence on the classpath
     implementation("com.github.Suwayomi:android-jar:1.0.0")
 }

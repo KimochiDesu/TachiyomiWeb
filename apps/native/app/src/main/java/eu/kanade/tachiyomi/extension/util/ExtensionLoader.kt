@@ -10,6 +10,8 @@ import eu.kanade.domain.extension.interactor.TrustExtension
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.LoadResult
+import eu.kanade.tachiyomi.animesource.AnimeSource
+import eu.kanade.tachiyomi.animesource.AnimeSourceFactory
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
 import eu.kanade.tachiyomi.util.lang.Hash
@@ -20,6 +22,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.io.File
 
@@ -55,6 +59,16 @@ internal object ExtensionLoader {
     private const val METADATA_CONTENT_WARNING = "tachiyomix.contentWarning"
 
     private val SUPPORTED_LIB_VERSIONS = listOf(1.4, 1.6)
+
+    // Tachiyomi Web: Aniyomi anime extensions, loaded the same way
+    private const val ANIME_EXTENSION_FEATURE = "tachiyomi.animeextension"
+    private const val ANIME_METADATA_SOURCE_CLASS = "tachiyomi.animeextension.class"
+    private const val ANIME_METADATA_SOURCE_FACTORY = "tachiyomi.animeextension.factory"
+    private const val ANIME_METADATA_NSFW = "tachiyomi.animeextension.nsfw"
+    private const val ANIME_METADATA_NAME = "aniyomix.name"
+    private const val ANIME_METADATA_EXTENSION_LIB = "aniyomix.extensionLib"
+    private const val ANIME_METADATA_CONTENT_WARNING = "aniyomix.contentWarning"
+    private val SUPPORTED_ANIME_LIB_VERSIONS = listOf(14.0, 16.0, 17.0)
 
     @Suppress("DEPRECATION")
     private val PACKAGE_FLAGS = PackageManager.GET_CONFIGURATIONS or
@@ -232,8 +246,9 @@ internal object ExtensionLoader {
         val appInfo = pkgInfo.applicationInfo!!
         val pkgName = pkgInfo.packageName
 
-        val extName = appInfo.metaData.getString(METADATA_NAME)
-            ?: pkgManager.getApplicationLabel(appInfo).toString().substringAfter("Tachiyomi: ")
+        val isAnime = isPackageAnAnimeExtension(pkgInfo)
+        val extName = appInfo.metaData.getString(if (isAnime) ANIME_METADATA_NAME else METADATA_NAME)
+            ?: pkgManager.getApplicationLabel(appInfo).toString().substringAfter("Tachiyomi: ").removePrefix("Aniyomi: ")
         val versionName = pkgInfo.versionName
         val versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo)
 
@@ -243,14 +258,15 @@ internal object ExtensionLoader {
         }
 
         // Validate lib version
-        val libVersion = appInfo.metaData.getFloat(METADATA_EXTENSION_LIB)
+        val libVersion = appInfo.metaData.getFloat(if (isAnime) ANIME_METADATA_EXTENSION_LIB else METADATA_EXTENSION_LIB)
             .takeUnless { it == 0.0f }
             ?.toString()
             ?.toDouble()
             ?: versionName.substringBeforeLast('.').toDoubleOrNull()
-        if (libVersion == null || libVersion !in SUPPORTED_LIB_VERSIONS) {
+        val supportedLibs = if (isAnime) SUPPORTED_ANIME_LIB_VERSIONS else SUPPORTED_LIB_VERSIONS
+        if (libVersion == null || libVersion !in supportedLibs) {
             logcat(LogPriority.WARN) {
-                "Lib version is $libVersion, while only version(s) ${SUPPORTED_LIB_VERSIONS.joinToString()} are supported"
+                "Lib version is $libVersion, while only version(s) ${supportedLibs.joinToString()} are supported"
             }
             return LoadResult.Error
         }
@@ -272,8 +288,8 @@ internal object ExtensionLoader {
             return LoadResult.Untrusted(extension)
         }
 
-        val isNsfw = appInfo.metaData.getInt(METADATA_CONTENT_WARNING) > 0 ||
-            appInfo.metaData.getInt(METADATA_NSFW) == 1
+        val isNsfw = appInfo.metaData.getInt(if (isAnime) ANIME_METADATA_CONTENT_WARNING else METADATA_CONTENT_WARNING) > 0 ||
+            appInfo.metaData.getInt(if (isAnime) ANIME_METADATA_NSFW else METADATA_NSFW) == 1
         if (!loadNsfwSource && isNsfw) {
             logcat(LogPriority.WARN) { "NSFW extension $pkgName not allowed" }
             return LoadResult.Error
@@ -285,6 +301,8 @@ internal object ExtensionLoader {
             logcat(LogPriority.ERROR, e) { "Extension load error: $extName ($pkgName)" }
             return LoadResult.Error
         }
+
+        if (isAnime) return loadAnimeExtension(extensionInfo, classLoader, extName, versionName, versionCode, libVersion, isNsfw)
 
         val sources = appInfo.metaData.getString(METADATA_SOURCE_CLASS)!!
             .split(";")
@@ -332,6 +350,59 @@ internal object ExtensionLoader {
         return LoadResult.Success(extension)
     }
 
+    /** An Aniyomi anime extension: its classes are anime sources, kept in [Extension.Installed.animeSources]. */
+    private fun loadAnimeExtension(
+        extensionInfo: ExtensionInfo,
+        classLoader: ClassLoader,
+        extName: String,
+        versionName: String,
+        versionCode: Long,
+        libVersion: Double,
+        isNsfw: Boolean,
+    ): LoadResult {
+        val pkgInfo = extensionInfo.packageInfo
+        val appInfo = pkgInfo.applicationInfo!!
+        val sources = (appInfo.metaData.getString(ANIME_METADATA_SOURCE_CLASS) ?: return LoadResult.Error)
+            .split(";")
+            .map {
+                val sourceClass = it.trim()
+                if (sourceClass.startsWith(".")) pkgInfo.packageName + sourceClass else sourceClass
+            }
+            .flatMap {
+                try {
+                    when (val obj = Class.forName(it, false, classLoader).getDeclaredConstructor().newInstance()) {
+                        is AnimeSource -> listOf(obj)
+                        is AnimeSourceFactory -> obj.createSources()
+                        else -> throw Exception("Unknown anime source class type: ${obj.javaClass}")
+                    }
+                } catch (e: Throwable) {
+                    logcat(LogPriority.ERROR, e) { "Anime extension load error: $extName ($it)" }
+                    return LoadResult.Error
+                }
+            }
+        val langs = sources.map { it.lang }.toSet()
+        return LoadResult.Success(
+            Extension.Installed(
+                name = extName,
+                pkgName = pkgInfo.packageName,
+                versionName = versionName,
+                versionCode = versionCode,
+                libVersion = libVersion,
+                lang = when (langs.size) {
+                    0 -> ""
+                    1 -> langs.first()
+                    else -> "all"
+                },
+                isNsfw = isNsfw,
+                sources = emptyList(),
+                pkgFactory = appInfo.metaData.getString(ANIME_METADATA_SOURCE_FACTORY),
+                icon = appInfo.loadIcon(Injekt.get<android.app.Application>().packageManager),
+                isShared = extensionInfo.isShared,
+                animeSources = sources,
+            ),
+        )
+    }
+
     /**
      * Choose which extension package to use based on version code
      *
@@ -360,7 +431,11 @@ internal object ExtensionLoader {
      * @param pkgInfo The package info of the application.
      */
     private fun isPackageAnExtension(pkgInfo: PackageInfo): Boolean {
-        return pkgInfo.reqFeatures.orEmpty().any { it.name == EXTENSION_FEATURE }
+        return pkgInfo.reqFeatures.orEmpty().any { it.name == EXTENSION_FEATURE || it.name == ANIME_EXTENSION_FEATURE }
+    }
+
+    private fun isPackageAnAnimeExtension(pkgInfo: PackageInfo): Boolean {
+        return pkgInfo.reqFeatures.orEmpty().any { it.name == ANIME_EXTENSION_FEATURE }
     }
 
     /**

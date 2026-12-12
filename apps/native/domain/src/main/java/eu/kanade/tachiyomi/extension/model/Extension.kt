@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.extension.model
 
 import android.graphics.drawable.Drawable
+import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.source.Source
 import mihon.domain.extension.model.ExtensionStore
 import tachiyomi.domain.source.model.StubSource
@@ -14,6 +15,9 @@ sealed class Extension {
     abstract val libVersion: Double
     abstract val lang: String?
     abstract val isNsfw: Boolean
+
+    // Tachiyomi Web: Aniyomi anime extensions go through the same lists, installers and checks as manga ones
+    val isAnime: Boolean get() = pkgName.contains(".animeextension.")
 
     data class Installed(
         override val name: String,
@@ -33,6 +37,8 @@ sealed class Extension {
         // SY -->
         val isRedundant: Boolean = false,
         // SY <--
+        /** the sources of an anime extension (its [sources] is empty) */
+        val animeSources: List<AnimeSource> = emptyList(),
     ) : Extension()
 
     data class Available(

@@ -169,6 +169,16 @@
                 android:resource="@xml/searchable" />
         </activity>
 
+        <!-- Tachiyomi Web: the anime player -->
+        <activity
+            android:name=".ui.anime.player.AnimePlayerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:theme="@style/Theme.Tachiyomi" />
+
         <activity
             android:name=".ui.reader.ReaderActivity"
             android:exported="false"

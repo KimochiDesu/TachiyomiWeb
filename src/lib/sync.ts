@@ -10,9 +10,19 @@ import { db, type Category, type FeedItem, type SavedSearch } from '../db';
 import { getSettings, setSettings } from '../settings';
 import { createStore, errorMessage } from './store';
 
-type TableName = 'manga' | 'chapters' | 'history' | 'categories' | 'savedSearches' | 'feed';
-const TABLES: TableName[] = ['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed'];
-const PK: Record<TableName, string> = { manga: 'id', chapters: 'id', history: 'chapterId', categories: 'id', savedSearches: 'id', feed: 'id' };
+type TableName = 'manga' | 'chapters' | 'history' | 'categories' | 'savedSearches' | 'feed' | 'anime' | 'episodes' | 'animeHistory';
+const TABLES: TableName[] = ['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed', 'anime', 'episodes', 'animeHistory'];
+const PK: Record<TableName, string> = {
+  manga: 'id',
+  chapters: 'id',
+  history: 'chapterId',
+  categories: 'id',
+  savedSearches: 'id',
+  feed: 'id',
+  anime: 'id',
+  episodes: 'id',
+  animeHistory: 'episodeId',
+};
 const AUTO_ID = new Set<TableName>(['categories', 'savedSearches', 'feed']);
 const LOCAL_ONLY = Symbol.for('tachiyomi-web.local-only');
 /** a whole record sent with this time only fills in what the server doesn't have yet */
@@ -225,6 +235,20 @@ async function buildChanges(entries: Pending[]): Promise<Change[]> {
   }
   mangaIds.delete('');
   const ids = [...mangaIds];
+  // the same for anime: in the library, watch progress, or history
+  const animeIds = new Set<string>();
+  for (const e of entries) {
+    if (e.t === 'anime') animeIds.add(String(e.id));
+    if (e.t === 'episodes') animeIds.add(String(current.get(k('episodes', e.id))?.animeId ?? ''));
+    if (e.t === 'animeHistory') animeIds.add(String(current.get(k('animeHistory', e.id))?.animeId ?? ''));
+  }
+  animeIds.delete('');
+  const aIds = [...animeIds];
+  const animeParents = new Map((await db.anime.bulkGet(aIds)).map((a, i) => [aIds[i], a]));
+  const animeWithHistory = new Set((await db.animeHistory.where('animeId').anyOf(aIds).toArray()).map((h) => h.animeId));
+  const episodeHistory = new Set(
+    (await db.animeHistory.bulkGet(entries.filter((e) => e.t === 'episodes').map((e) => String(e.id)))).filter(Boolean).map((h) => h!.episodeId),
+  );
   const parents = new Map((await db.manga.bulkGet(ids)).map((m, i) => [ids[i], m]));
   const withHistory = new Set((await db.history.where('mangaId').anyOf(ids).toArray()).map((h) => h.mangaId));
   const chapterHistory = new Set(
@@ -262,6 +286,24 @@ async function buildChanges(entries: Pending[]): Promise<Change[]> {
     if (e.t === 'history') {
       ensure('manga', parents.get(rec.mangaId));
       ensure('chapters', await db.chapters.get(rec.chapterId));
+    }
+    if (e.t === 'anime') {
+      const keep = rec.favorite === 1 || animeWithHistory.has(rec.id) || (e.fields !== 'all' && e.fields.includes('favorite'));
+      if (!keep) continue;
+      if (rec.favorite === 1 && e.fields !== 'all' && e.fields.includes('favorite')) {
+        for (const ep of await db.episodes.where('animeId').equals(rec.id).toArray()) ensure('episodes', ep);
+      }
+    }
+    if (e.t === 'episodes') {
+      const parent = animeParents.get(rec.animeId);
+      const progressChanged = e.fields !== 'all' && e.fields.some((f) => f === 'seen' || f === 'bookmark' || f === 'lastSecondSeen');
+      const keep = parent?.favorite === 1 || rec.seen || rec.bookmark || rec.lastSecondSeen > 0 || episodeHistory.has(rec.id) || progressChanged;
+      if (!keep) continue;
+      if (parent && parent.favorite !== 1) ensure('anime', parent);
+    }
+    if (e.t === 'animeHistory') {
+      ensure('anime', animeParents.get(rec.animeId));
+      ensure('episodes', await db.episodes.get(rec.episodeId));
     }
     const full = e.fields === 'all';
     const fields = full ? rec : Object.fromEntries((e.fields as string[]).map((f) => [f, rec[f] ?? null]));
@@ -356,6 +398,27 @@ async function join() {
   for (const h of await db.history.toArray()) {
     if (!keepManga.has(h.mangaId)) continue;
     changes.push({ t: 'history', id: h.chapterId, op: 'put', ts: h.lastRead || ENSURE_TS, full: true, fields: { ...h } });
+  }
+  const historyAnime = new Set((await db.animeHistory.toArray()).map((h) => h.animeId));
+  const historyEpisodes = new Set((await db.animeHistory.toArray()).map((h) => h.episodeId));
+  const keepAnime = new Set<string>();
+  for (const a of await db.anime.toArray()) {
+    if (a.favorite !== 1 && !historyAnime.has(a.id)) continue;
+    keepAnime.add(a.id);
+    ensure('anime', a);
+    if (a.favorite === 1) changes.push({ t: 'anime', id: a.id, op: 'put', ts: a.dateAdded || ENSURE_TS, fields: { favorite: 1, categories: a.categories, dateAdded: a.dateAdded } });
+  }
+  await db.episodes.each((ep) => {
+    if (!keepAnime.has(ep.animeId)) return;
+    const progress = ep.seen || ep.bookmark || ep.lastSecondSeen > 0;
+    const parentFav = changes.some((c) => c.t === 'anime' && c.id === ep.animeId && c.fields?.favorite === 1);
+    if (!parentFav && !progress && !historyEpisodes.has(ep.id)) return;
+    ensure('episodes', ep);
+    if (progress) changes.push({ t: 'episodes', id: ep.id, op: 'put', ts: t, fields: { seen: ep.seen, bookmark: ep.bookmark, lastSecondSeen: ep.lastSecondSeen } });
+  });
+  for (const h of await db.animeHistory.toArray()) {
+    if (!keepAnime.has(h.animeId)) continue;
+    changes.push({ t: 'animeHistory', id: h.episodeId, op: 'put', ts: h.lastWatched || ENSURE_TS, full: true, fields: { ...h } });
   }
   for (const c of await db.categories.toArray()) ensure('categories', c);
   for (const s of await db.savedSearches.toArray()) ensure('savedSearches', s);

@@ -1,0 +1,317 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Cover } from '../components/manga';
+import { Empty, Icon, IconButton, Spinner, Tabs, TopBar } from '../components/ui';
+import { upsertNetworkManga } from '../lib/library';
+import { mangaPath } from '../lib/routes';
+import { errorMessage, toast } from '../lib/store';
+import {
+  closeThread,
+  dismissShare,
+  EVERYONE,
+  lastSeenText,
+  markSharesSeen,
+  openThread,
+  personById,
+  personName,
+  sendMessage,
+  useLoadSocial,
+  useSocial,
+  type Person,
+  type Share,
+} from '../lib/social';
+import { Avatar } from './AccountSettings';
+
+type Tab = 'foryou' | 'chat' | 'sent';
+
+function timeText(at: number) {
+  const d = new Date(at);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function PersonAvatar({ person, size = 36 }: { person?: Person; size?: number }) {
+  if (!person) return <Avatar user={{ id: '?', avatar: 0, name: '?', displayName: '' }} size={size} />;
+  return (
+    <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}>
+      <Avatar user={person} size={size} />
+      {person.online && <span className="online-dot" title="Online" />}
+    </span>
+  );
+}
+
+export default function Social() {
+  useLoadSocial();
+  const s = useSocial();
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get('tab') as Tab) || 'foryou';
+  const setTab = (t: Tab) => setParams(t === 'foryou' ? {} : { tab: t }, { replace: true });
+  const unseen = s.shares.filter((x) => !x.seen).length;
+  const unread = s.conversations.reduce((n, c) => n + c.unread, 0);
+
+  return (
+    <div>
+      <TopBar title="Social" />
+      <Tabs
+        fill
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: 'foryou', label: 'For you', count: unseen || undefined },
+          { value: 'chat', label: 'Chat', count: unread || undefined },
+          { value: 'sent', label: 'Sent' },
+        ]}
+      />
+      {!s.loaded ? (
+        <div className="center" style={{ padding: 48 }}>
+          <Spinner />
+        </div>
+      ) : !s.available ? (
+        <Empty message="Recommendations and chat need accounts on this server." />
+      ) : tab === 'foryou' ? (
+        <ShareList shares={s.shares} incoming />
+      ) : tab === 'sent' ? (
+        <ShareList shares={s.sent} />
+      ) : (
+        <Chat />
+      )}
+    </div>
+  );
+}
+
+function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }) {
+  const nav = useNavigate();
+  // what's on screen counts as seen
+  useEffect(() => {
+    if (!incoming || !shares.some((x) => !x.seen)) return;
+    const t = setTimeout(() => markSharesSeen(), 800);
+    return () => clearTimeout(t);
+  }, [incoming, shares]);
+  const open = async (sh: Share) => {
+    try {
+      const m = await upsertNetworkManga(sh.series.sourceId, {
+        url: sh.series.url,
+        title: sh.series.title,
+        thumbnailUrl: sh.series.thumbnailUrl,
+        author: sh.series.author,
+      } as any);
+      nav(mangaPath(m.id));
+    } catch (e) {
+      toast(errorMessage(e));
+    }
+  };
+  if (!shares.length) {
+    return incoming ? (
+      <Empty message="Nothing yet. When someone on this server shares a series with you, it shows up here." face="(・_・)" />
+    ) : (
+      <Empty message="You haven't shared anything yet. Open a series (or select some in your library) and press Share." />
+    );
+  }
+  return (
+    <div className="list container" style={{ maxWidth: 820 }}>
+      {shares.map((sh) => {
+        const who = personById(incoming ? sh.from : sh.to);
+        return (
+          <div key={sh.id} className={`row share-row${incoming && !sh.seen ? ' unseen' : ''}`} onClick={() => open(sh)}>
+            <Cover src={sh.series.thumbnailUrl} className="cover share-cover" />
+            <div className="body">
+              <div className="primary-text" style={{ whiteSpace: 'normal' }}>
+                {sh.series.title}
+              </div>
+              <div className="secondary-text" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                <PersonAvatar person={who} size={20} />
+                <span>
+                  {incoming ? 'From' : 'To'} {personName(who)} · {timeText(sh.at)}
+                </span>
+              </div>
+              {sh.note && <div className="share-note">“{sh.note}”</div>}
+              {sh.series.sourceName && <div className="secondary-text small-text">{sh.series.sourceName}</div>}
+            </div>
+            <IconButton
+              icon="close"
+              label={incoming ? 'Remove' : 'Take back'}
+              onClick={(e) => {
+                e.stopPropagation();
+                dismissShare(sh.id);
+              }}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Chat() {
+  const s = useSocial();
+  const [params, setParams] = useSearchParams();
+  const current = params.get('with');
+  const select = (id: string | null) => setParams(id ? { tab: 'chat', with: id } : { tab: 'chat' }, { replace: true });
+  useEffect(() => {
+    if (current) openThread(current).catch((e) => toast(errorMessage(e)));
+    return () => closeThread();
+  }, [current]);
+
+  const others = s.people
+    .filter((p) => p.id !== s.me)
+    .sort((a, b) => {
+      const la = s.conversations.find((c) => c.with === a.id)?.last.at ?? 0;
+      const lb = s.conversations.find((c) => c.with === b.id)?.last.at ?? 0;
+      return Number(b.online) - Number(a.online) || lb - la || personName(a).localeCompare(personName(b));
+    });
+  const onlineCount = others.filter((p) => p.online).length;
+  const conv = (id: string) => s.conversations.find((c) => c.with === id);
+
+  const list = (
+    <div className="list chat-people">
+      <div className="list-header">{onlineCount ? `${onlineCount} other${onlineCount === 1 ? '' : 's'} online` : 'Nobody else is online'}</div>
+      <PersonRow
+        title="Everyone"
+        sub={conv(EVERYONE) ? preview(conv(EVERYONE)!.last, s.me) : 'Everyone on this server'}
+        lead={
+          <span className="everyone-icon">
+            <Icon name="groups" />
+          </span>
+        }
+        unread={conv(EVERYONE)?.unread}
+        active={current === EVERYONE}
+        onClick={() => select(EVERYONE)}
+      />
+      {others.map((p) => (
+        <PersonRow
+          key={p.id}
+          title={personName(p)}
+          sub={conv(p.id) ? preview(conv(p.id)!.last, s.me) : lastSeenText(p)}
+          lead={<PersonAvatar person={p} />}
+          unread={conv(p.id)?.unread}
+          active={current === p.id}
+          onClick={() => select(p.id)}
+        />
+      ))}
+      {!others.length && <p className="muted" style={{ padding: '8px 16px' }}>You're the only account here. An admin can add more under Settings → Account.</p>}
+    </div>
+  );
+
+  return (
+    <div className={`chat-layout${current ? ' has-thread' : ''}`}>
+      {list}
+      {current ? <Thread withId={current} onBack={() => select(null)} /> : <div className="chat-placeholder muted">Pick someone to chat with.</div>}
+    </div>
+  );
+}
+
+function othersOnline(n: number) {
+  return n ? `${n} other${n === 1 ? '' : 's'} online` : 'Nobody else is online';
+}
+
+function preview(m: { from: string; text: string }, me: string) {
+  const who = m.from === me ? 'You' : personName(personById(m.from));
+  return `${who}: ${m.text}`;
+}
+
+function PersonRow({ title, sub, lead, unread, active, onClick }: { title: string; sub: string; lead: React.ReactNode; unread?: number; active?: boolean; onClick: () => void }) {
+  return (
+    <div className={`row${active ? ' selected' : ''}`} onClick={onClick}>
+      {lead}
+      <div className="body">
+        <div className="primary-text">{title}</div>
+        <div className="secondary-text">{sub}</div>
+      </div>
+      {!!unread && <span className="unread-count">{unread}</span>}
+    </div>
+  );
+}
+
+function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
+  const s = useSocial();
+  const messages = s.threads[withId];
+  const other = withId === EVERYONE ? undefined : personById(withId);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [messages?.length]);
+  const send = async () => {
+    const t = text.trim();
+    if (!t) return;
+    setBusy(true);
+    try {
+      await sendMessage(withId, t);
+      setText('');
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="chat-thread">
+      <div className="chat-thread-head">
+        <IconButton icon="arrow_back" label="Back" onClick={onBack} />
+        {withId === EVERYONE ? (
+          <span className="everyone-icon">
+            <Icon name="groups" />
+          </span>
+        ) : (
+          <PersonAvatar person={other} size={32} />
+        )}
+        <div>
+          <div className="primary-text">{withId === EVERYONE ? 'Everyone' : personName(other)}</div>
+          <div className="secondary-text small-text">{withId === EVERYONE ? othersOnline(s.people.filter((p) => p.online && p.id !== s.me).length) : other ? lastSeenText(other) : ''}</div>
+        </div>
+      </div>
+      <div className="chat-messages">
+        {!messages ? (
+          <div className="center" style={{ padding: 24 }}>
+            <Spinner />
+          </div>
+        ) : !messages.length ? (
+          <p className="muted center" style={{ padding: 24 }}>
+            No messages yet. Say hi!
+          </p>
+        ) : (
+          messages.map((m, i) => {
+            const mine = m.from === s.me;
+            const prev = messages[i - 1];
+            const showName = withId === EVERYONE && !mine && prev?.from !== m.from;
+            return (
+              <div key={m.id} className={`bubble-row${mine ? ' mine' : ''}`}>
+                <div className={`bubble${mine ? ' mine' : ''}`} title={new Date(m.at).toLocaleString()}>
+                  {showName && <div className="bubble-name">{personName(personById(m.from))}</div>}
+                  <span className="bubble-text">{m.text}</span>
+                  <span className="bubble-time">{timeText(m.at)}</span>
+                </div>
+              </div>
+            );
+          })
+        )}
+        <div ref={end} />
+      </div>
+      <form
+        className="chat-input"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        <textarea
+          className="textfield"
+          rows={1}
+          maxLength={2000}
+          placeholder="Message"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        <IconButton icon="send" label="Send" onClick={send} disabled={busy || !text.trim()} />
+      </form>
+    </div>
+  );
+}

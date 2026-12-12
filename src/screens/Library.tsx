@@ -25,6 +25,9 @@ import { cancelLibraryUpdate, libraryUpdate, markMangaRead, nextUnread, repairCo
 import { entryChapters, useLibrary, type LibraryEntry } from '../lib/libraryData';
 import { mangaPath, readerPath } from '../lib/routes';
 import { toast } from '../lib/store';
+import { accountStore } from '../lib/account';
+import { seriesOf } from '../lib/social';
+import { ShareDialog } from '../components/ShareDialog';
 import { setSettings, useSettings, type LibrarySort, type Settings } from '../settings';
 import { knownSource, sourceName } from '../sources';
 
@@ -63,7 +66,8 @@ export default function Library() {
   const [searching, setSearching] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<'categories' | 'delete' | null>(null);
+  const [dialog, setDialog] = useState<'categories' | 'delete' | 'share' | null>(null);
+  const accounts = accountStore.use();
   const [seed] = useState(() => Math.random());
 
   useEffect(() => sessionStorage.setItem('library-tab', tab), [tab]);
@@ -354,8 +358,19 @@ export default function Library() {
           {selected.size === 1 && (
             <IconButton icon="swap_horiz" label="Migrate" onClick={() => nav(`/migrate/${encodeURIComponent([...selected][0])}`)} />
           )}
+          {accounts.me && <IconButton icon="share" label="Share with someone on this server" onClick={() => setDialog('share')} />}
           <IconButton icon="delete" label="Remove from library" onClick={() => setDialog('delete')} />
         </div>
+      )}
+      {dialog === 'share' && (
+        <ShareDialog
+          items={selectedEntries()
+            .map((e) => e.manga)
+            .filter((m) => m.sourceId !== '0')
+            .map(seriesOf)}
+          onClose={() => setDialog(null)}
+          onSent={() => setSelected(new Set())}
+        />
       )}
 
       {dialog === 'categories' && (

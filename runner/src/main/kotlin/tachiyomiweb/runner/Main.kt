@@ -36,14 +36,14 @@ import java.net.URLDecoder
 import java.util.Base64
 import java.util.concurrent.Executors
 
-private val json =
+internal val json =
     Json {
         ignoreUnknownKeys = true
         explicitNulls = false
         encodeDefaults = true
     }
 
-private lateinit var app: RunnerApp
+internal lateinit var app: RunnerApp
 private val token: String? = System.getenv("RUNNER_TOKEN")?.takeIf { it.isNotBlank() }
 
 fun main(args: Array<String>) {
@@ -66,6 +66,14 @@ fun main(args: Array<String>) {
     Injekt.addSingletonFactory { NetworkHelper(app) }
     Injekt.addSingletonFactory { extensionJson }
     Injekt.addSingletonFactory { JavaScriptEngine(app) }
+    // Android's main thread: extensions post work to it (Handler(Looper.getMainLooper()), Dispatchers.Main)
+    val mainReady = java.util.concurrent.CountDownLatch(1)
+    kotlin.concurrent.thread(isDaemon = true, name = "android-main") {
+        android.os.Looper.prepareMainLooper()
+        mainReady.countDown()
+        android.os.Looper.loop()
+    }
+    mainReady.await()
 
     Extensions.init(dataDir)
 
@@ -81,6 +89,7 @@ fun main(args: Array<String>) {
             val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
             val msg = cause.message ?: cause::class.java.simpleName
             if (cause !is ExtensionError && cause !is IllegalArgumentException) System.err.println("[runner] ${ex.requestURI.path}: ${cause::class.java.name}: $msg")
+            if (System.getenv("RUNNER_DEBUG") == "1") cause.printStackTrace()
             runCatching { send(ex, if (cause is NoSuchElementException) 404 else 500, JsonObject(mapOf("error" to JsonPrimitive(msg)))) }
         } finally {
             ex.close()
@@ -94,7 +103,7 @@ fun main(args: Array<String>) {
             kotlin.system.exitProcess(0)
         }
     }
-    println("RUNNER_READY http://$host:$port (${Extensions.loaded.size} extensions, ${Extensions.sources.size} sources)")
+    println("RUNNER_READY http://$host:$port (${Extensions.loaded.size} extensions, ${Extensions.sources.size} sources, ${Extensions.animeSources.size} anime sources)")
 }
 
 // ---------- routing ----------
@@ -114,11 +123,11 @@ private fun route(ex: HttpExchange) {
         path == "/extensions/install" && method == "POST" -> {
             val b = body(ex)
             val ext =
-                Extensions.install(
-                    b["pkg"]!!.jsonPrimitive.content,
-                    b["jarUrl"]!!.jsonPrimitive.content,
-                    (b["fingerprint"] as? JsonPrimitive)?.content,
-                )
+                when (val apk = (b["apkUrl"] as? JsonPrimitive)?.content) {
+                    // APK-only extensions (every Aniyomi anime extension, some manga repos): converted to a jar here
+                    null -> Extensions.install(b["pkg"]!!.jsonPrimitive.content, b["jarUrl"]!!.jsonPrimitive.content, (b["fingerprint"] as? JsonPrimitive)?.content)
+                    else -> Extensions.installApk(b["pkg"]!!.jsonPrimitive.content, apk, (b["fingerprint"] as? JsonPrimitive)?.content)
+                }
             send(ex, 200, extensionJson(ext))
         }
 
@@ -131,6 +140,10 @@ private fun route(ex: HttpExchange) {
             send(ex, 200, JsonArray(Extensions.sources.values.map { (s, pkg) -> sourceJson(s, pkg) }))
 
         parts.size == 3 && parts[0] == "sources" -> sourceRoute(ex, parts[1].toLong(), parts[2], method, query)
+
+        path == "/anime-sources" && method == "GET" -> send(ex, 200, AnimeRoutes.sourceList())
+
+        parts.size == 3 && parts[0] == "anime" -> AnimeRoutes.route(ex, parts[1].toLong(), parts[2], method, query)
 
         else -> send(ex, 404, obj("error" to JsonPrimitive("Not found")))
     }
@@ -251,7 +264,7 @@ private fun buildScreen(source: ConfigurableSource): List<Preference> {
 
 // ---------- json helpers ----------
 
-private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
+internal fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
 
 private fun sourceJson(
     s: CatalogueSource,
@@ -269,15 +282,16 @@ private fun sourceJson(
 
 private fun extensionJson(e: LoadedExtension): JsonObject {
     val base = json.encodeToJsonElement(ExtensionInfo.serializer(), e.info).jsonObject
-    return JsonObject(base + ("sources" to JsonArray(e.sources.map { sourceJson(it, e.info.pkg) })))
+    val list = e.sources.map { sourceJson(it, e.info.pkg) } + e.animeSources.map { AnimeRoutes.sourceJson(it, e.info.pkg) }
+    return JsonObject(base + ("sources" to JsonArray(list)))
 }
 
-private fun body(ex: HttpExchange): JsonObject {
+internal fun body(ex: HttpExchange): JsonObject {
     val text = ex.requestBody.readNBytes(4 * 1024 * 1024).toString(Charsets.UTF_8)
     return if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text).jsonObject
 }
 
-private fun parseQuery(raw: String?): Map<String, String> =
+internal fun parseQuery(raw: String?): Map<String, String> =
     raw
         ?.split('&')
         ?.filter { it.isNotEmpty() }
@@ -286,7 +300,7 @@ private fun parseQuery(raw: String?): Map<String, String> =
             if (i < 0) URLDecoder.decode(it, Charsets.UTF_8) to "" else URLDecoder.decode(it.substring(0, i), Charsets.UTF_8) to URLDecoder.decode(it.substring(i + 1), Charsets.UTF_8)
         }.orEmpty()
 
-private fun send(
+internal fun send(
     ex: HttpExchange,
     status: Int,
     body: JsonElement,
@@ -335,7 +349,7 @@ private fun sendCover(
     }
 }
 
-private fun sendBytes(
+internal fun sendBytes(
     ex: HttpExchange,
     type: String,
     bytes: ByteArray,

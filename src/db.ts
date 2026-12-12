@@ -107,6 +107,58 @@ export interface History {
   timeRead: number; // ms
 }
 
+// ---------- anime (Aniyomi extensions) ----------
+
+export interface Anime {
+  id: string; // `${sourceId}::${url}`
+  sourceId: string;
+  url: string;
+  title: string;
+  author?: string;
+  artist?: string;
+  description?: string;
+  genres: string[];
+  status: MangaStatus;
+  thumbnailUrl?: string;
+  backgroundUrl?: string;
+  /** 'seasons': this entry groups other entries (its seasons) instead of having episodes */
+  fetchType?: 'episodes' | 'seasons';
+  favorite: 0 | 1;
+  dateAdded: number;
+  lastUpdate: number;
+  lastFetched: number;
+  initialized: boolean;
+  categories: number[];
+  /** newest first, or oldest first */
+  episodeOrder?: 'desc' | 'asc';
+}
+
+export interface Episode {
+  id: string; // `${animeId}||${url}`
+  animeId: string;
+  url: string;
+  name: string;
+  scanlator?: string;
+  episodeNumber: number;
+  dateUpload: number;
+  dateFetch: number;
+  sourceOrder: number; // 0 = newest
+  seen: boolean;
+  bookmark: boolean;
+  /** where watching stopped, in seconds */
+  lastSecondSeen: number;
+  totalSeconds: number;
+  fillermark?: boolean;
+  summary?: string;
+  previewUrl?: string;
+}
+
+export interface AnimeHistory {
+  episodeId: string;
+  animeId: string;
+  lastWatched: number;
+}
+
 export type DownloadStatus = 'queued' | 'downloading' | 'done' | 'error' | 'paused';
 
 export interface Download {
@@ -177,6 +229,9 @@ class TachiyomiDB extends Dexie {
   localSeries!: Table<LocalSeries, string>;
   savedSearches!: Table<SavedSearch, number>;
   feed!: Table<FeedItem, number>;
+  anime!: Table<Anime, string>;
+  episodes!: Table<Episode, string>;
+  animeHistory!: Table<AnimeHistory, string>;
 
   constructor() {
     super('tachiyomi-web');
@@ -193,6 +248,11 @@ class TachiyomiDB extends Dexie {
       feed: '++id, order',
     });
     this.version(2).stores({ repoCache: 'url' });
+    this.version(3).stores({
+      anime: 'id, favorite, sourceId, dateAdded',
+      episodes: 'id, animeId, dateFetch, dateUpload',
+      animeHistory: 'episodeId, animeId, lastWatched',
+    });
   }
 }
 
@@ -200,6 +260,8 @@ export const db = new TachiyomiDB();
 
 export const mangaId = (sourceId: string, url: string) => `${sourceId}::${url}`;
 export const chapterId = (mId: string, url: string) => `${mId}||${url}`;
+export const animeId = (sourceId: string, url: string) => `${sourceId}::${url}`;
+export const episodeId = (aId: string, url: string) => `${aId}||${url}`;
 export const pageId = (chId: string, index: number) => `${chId}##${index}`;
 
 export function displayTitle(m: Pick<Manga, 'title' | 'custom'>) {
