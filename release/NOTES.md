@@ -1,18 +1,23 @@
-## Android app
-
-- **The library opens about twice as fast.** Installed extensions used to load before the first screen showed; they now load alongside it, and the library no longer waits for them (download counts and language badges fill in a moment later). On a 537-series library with 18 extensions it shows in under a second instead of about 2.
-- **Syncing is faster.** Each sync (opening the app, coming back to it, reading a chapter) built the library to send with thousands of separate lookups; it now takes less than half the time.
-- **Fewer blank covers.** When a source's site fails, or the source isn't installed on the phone, the cover comes through your server instead. Cover links given without their site no longer go missing.
-
 ## Website
 
-- **Migrate broken entries** (Browse → Migrate): finds library entries that can't be updated any more (source gone or link dead) and moves each to the same title on its own site or another source in its language, with read progress, categories and history. Nothing changes until you've seen the list.
-- **Read progress restored after migration.** Some sources give chapters names but no numbers, so migrating to them carried no progress over. Numbers are now read from chapter names, and Migrate broken entries can copy lost progress back from the entry it came from.
-- **Blank library covers fixed** for entries whose source isn't installed on the server, covers given without their site, and covers that moved to a new image site.
-- **Extensions that need a main thread** (such as Comix) no longer fail to start in the extension runner.
+- **Your server checks for new chapters itself.** Every 12 hours by default (Settings → Library → Global update), even with no browser open, and the chapters it finds reach every device through sync. Series in several accounts are checked once for all of them.
+- **New chapter notifications.** Turn on "Notify this device about new chapters" in the same place to get a notification when the server finds some (needs the site over https).
+- **Smart updates, on by default.** Library updates only check series you've read or added in the last 3 months (change it under "Only update series read in the last"), which keeps the load on sources and your server down.
+- **Search from the series page.** Tapping a series' title, author or artist searches every source for it.
+- **Global search lists sources with results first**, then those still loading, then those with nothing.
+- **Source health** (Browse → Migrate): checks every source and lists the broken and slow ones first, with how many library series each has; tapping a broken one offers to migrate them.
+- **Series in your library twice** (Browse → Migrate): finds the same title added from more than one source and merges each set into one entry, keeping the one you've read most.
+- **Covers are shared between accounts and kept when a site fails.** One copy of each cover serves every account on the server, and an older copy is shown when the site can't be reached.
+
+## Android app
+
+- **Smart updates.** Library updates only check series you've read or added in the last 3 months (Settings → Library → "Only update series").
+- **Quieter, lighter syncing.** Opening the app when nothing changed on either side no longer builds and compares the whole library: it asks your server whether anything changed and stops there. Automatic syncs without internet no longer show error notifications.
+- **Last sync on the More tab.** Under your account: when the library last synced, or why the last sync failed.
+- **Covers through your server for every series.** Smaller, card-sized covers that load faster and use less data, with the site's own cover as the fallback.
 
 ## Downloads
 
-- **TachiyomiWeb-v1.1.8.apk**: the Android app (Android 8 or newer). Installs over 1.1.7 and earlier.
-- **TachiyomiWeb-Server-v1.1.8.zip**: the web app to host yourself; see the README inside.
+- **TachiyomiWeb-v1.1.9.apk**: the Android app (Android 8 or newer). Installs over 1.1.8 and earlier.
+- **TachiyomiWeb-Server-v1.1.9.zip**: the web app to host yourself; see the README inside.
 - **SHA256SUMS.txt**: checksums.
