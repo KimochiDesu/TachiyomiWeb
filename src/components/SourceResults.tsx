@@ -36,6 +36,7 @@ export function SourceCarousel({
   onMore,
   hideEmpty,
   extra,
+  onLoaded,
 }: {
   title: ReactNode;
   subtitle?: string;
@@ -45,14 +46,24 @@ export function SourceCarousel({
   onMore?: () => void;
   hideEmpty?: boolean;
   extra?: ReactNode;
+  /** told how many results came back (0 also for an error) */
+  onLoaded?: (count: number) => void;
 }) {
   const [state, setState] = useState<{ loading: boolean; error?: string; items: SManga[] }>({ loading: true, items: [] });
   useEffect(() => {
     let alive = true;
     setState({ loading: true, items: [] });
     load()
-      .then((r) => alive && setState({ loading: false, items: r.mangas }))
-      .catch((e) => alive && setState({ loading: false, items: [], error: errorMessage(e) }));
+      .then((r) => {
+        if (!alive) return;
+        setState({ loading: false, items: r.mangas });
+        onLoaded?.(r.mangas.length);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setState({ loading: false, items: [], error: errorMessage(e) });
+        onLoaded?.(0);
+      });
     return () => {
       alive = false;
     };

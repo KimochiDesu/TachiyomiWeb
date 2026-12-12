@@ -721,6 +721,24 @@ function MigrateTab() {
           <div className="secondary-text">Entries whose source isn't installed or whose link no longer works, moved to the same title on a working source</div>
         </div>
       </div>
+      <div className="row" onClick={() => nav('/browse/health')}>
+        <div className="source-icon" style={{ background: 'var(--primary)', color: 'var(--on-primary)' }}>
+          <Icon name="monitor_heart" />
+        </div>
+        <div className="body">
+          <div className="primary-text">Source health</div>
+          <div className="secondary-text">Which of your sources are working, slow or failing right now</div>
+        </div>
+      </div>
+      <div className="row" onClick={() => nav('/browse/duplicates')}>
+        <div className="source-icon" style={{ background: 'var(--primary)', color: 'var(--on-primary)' }}>
+          <Icon name="content_copy" />
+        </div>
+        <div className="body">
+          <div className="primary-text">Series in your library twice</div>
+          <div className="secondary-text">The same title on more than one source, to merge into one entry</div>
+        </div>
+      </div>
       <div className="list-header">Select a source to migrate from</div>
       {counts?.map(([id, n]) => {
         const s = getSource(id);

@@ -149,3 +149,8 @@ SET manga_id = coalesce(:mangaId, manga_id),
     is_syncing = coalesce(:isSyncing, is_syncing),
     memo = coalesce(:memo, memo)
 WHERE _id = :chapterId;
+
+-- Tachiyomi Web: changes since the last sync, for quick automatic syncs
+countChangedSince:
+SELECT count(*) FROM chapters
+WHERE last_modified_at > :sinceSeconds OR date_fetch > :sinceMillis;

@@ -27,7 +27,8 @@ const keyOf = (coverUrl) => createHash('sha256').update(coverUrl).digest('hex').
 // the content type goes in the file name: <key>.<type with / as _>
 const fileOf = (key, type) => join(DIR, `${key}.${type.replace('/', '_')}`);
 
-/** A kept cover: { body, type }, or null. */
+/** A kept cover: { body, type, stale }, or null. A stale one (older than COVER_CACHE_DAYS) is fetched again, but
+ *  still served when the site doesn't answer. The copy is shared: every account with the series gets it. */
 export async function getCover(coverUrl) {
   if (!coverUrl) return null;
   const key = keyOf(coverUrl);
@@ -35,13 +36,13 @@ export async function getCover(coverUrl) {
     const file = fileOf(key, type);
     try {
       const s = await stat(file);
-      if (Date.now() - s.mtimeMs > MAX_AGE) return null; // fetched again, and replaced
+      const stale = Date.now() - s.mtimeMs > MAX_AGE;
       const body = await readFile(file);
       // last use, for clearing out the least used covers
       try {
         utimesSync(file, new Date(), s.mtime);
       } catch {}
-      return { body, type };
+      return { body, type, stale };
     } catch {}
   }
   return null;

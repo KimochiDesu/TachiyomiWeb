@@ -26,6 +26,12 @@ class SyncPreferences(
 
     val lastSyncEtag: Preference<String> = preferenceStore.getString("sync_etag", "")
 
+    // Tachiyomi Web: the last sync that built and compared the whole library (quick ones skip that when neither
+    // side changed), and the last sync's error with its time, shown on the More tab
+    val lastFullSync: Preference<Long> = preferenceStore.getLong(Preference.appStateKey("tw_last_full_sync"), 0L)
+    val lastSyncError: Preference<String> = preferenceStore.getString(Preference.appStateKey("tw_last_sync_error"), "")
+    val lastSyncErrorAt: Preference<Long> = preferenceStore.getLong(Preference.appStateKey("tw_last_sync_error_at"), 0L)
+
     // Tachiyomi Web: the Browse → Feed rows after the last sync (TachiyomiWebFeed)
     val feedSynced: Preference<Set<String>> = preferenceStore.getStringSet("tw_feed_synced", emptySet())
 

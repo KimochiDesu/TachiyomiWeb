@@ -1,5 +1,5 @@
 // Offline app shell for Tachiyomi Web. Pages/covers of downloaded chapters live in IndexedDB.
-const CACHE = 'tachiyomi-web-v4';
+const CACHE = 'tachiyomi-web-v5';
 // answered live by the server every time: never cached here (/__ is sign-in and accounts)
 const LIVE = ['/proxy', '/ext/', '/sync', '/recs', '/__'];
 
@@ -46,5 +46,34 @@ self.addEventListener('fetch', (e) => {
           return res;
         }),
     ),
+  );
+});
+
+// new-chapter notifications from the server (server/updater.mjs)
+self.addEventListener('push', (e) => {
+  let msg = {};
+  try {
+    msg = e.data ? e.data.json() : {};
+  } catch {}
+  e.waitUntil(
+    self.registration.showNotification(msg.title || 'Tachiyomi Web', {
+      body: msg.body || '',
+      icon: '/icon.svg',
+      badge: '/icon.svg',
+      tag: msg.tag || 'tachiyomi-web',
+      data: { url: msg.url || '/updates' },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || '/updates', location.origin).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => new URL(c.url).origin === location.origin);
+      if (open) return open.focus().then((c) => c.navigate(url));
+      return self.clients.openWindow(url);
+    }),
   );
 });

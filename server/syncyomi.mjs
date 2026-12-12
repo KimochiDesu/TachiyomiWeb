@@ -10,6 +10,7 @@
 //   POST /api/sync/logout   signs the device out (forgets its token)
 //   GET  /api/sync/whoami   -> { name, displayName }
 //   GET  /api/sync/content  -> backup, ETag (304 with If-None-Match, 404 when the account has no library yet)
+//   HEAD /api/sync/content  -> only the ETag (304 with a current If-None-Match)
 //   PUT  /api/sync/content  backup, If-Match: ETag -> ETag (412 when the library changed since the download)
 //   POST /api/sync/event    the app's sync events (ignored)
 //   (the backup also carries the saved searches and the Browse → Feed tab, fields 600 and 700/701)
@@ -778,6 +779,13 @@ export async function handleSyncYomi(req, res) {
     }
     if (path !== '/api/sync/content') return send(res, 404, { error: 'Not found' });
 
+    // Tachiyomi Web: only whether the library changed (304 when the app's ETag is current), for the app's quick
+    // automatic syncs that skip building their library copy when neither side changed
+    if (req.method === 'HEAD') {
+      const etag = etagOf(store);
+      res.writeHead(req.headers['if-none-match'] === etag ? 304 : 200, { ETag: etag, 'Cache-Control': 'no-store' });
+      return void res.end();
+    }
     if (req.method === 'GET') {
       const etag = etagOf(store);
       debug(`download asked: has ${req.headers['if-none-match'] ?? 'none'}, since ${req.headers['x-tw-since'] ?? 'none'}, now ${etag}`);

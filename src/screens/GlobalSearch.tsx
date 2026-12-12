@@ -15,6 +15,10 @@ export default function GlobalSearch() {
   const [input, setInput] = useState(q);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [onlyResults, setOnlyResults] = useState(false);
+  // sources with results first, then those still searching, then those without (as they come in)
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const order = (id: string) => (counts[`${q}\u0000${id}`] === undefined ? 1 : counts[`${q}\u0000${id}`] > 0 ? 0 : 2);
+  const onLoaded = useCallback((id: string, n: number) => setCounts((c) => ({ ...c, [`${q}\u0000${id}`]: n })), [q]);
   const sources = useMemo(
     () => getEnabledSources().filter((s) => !pinnedOnly || st.pinnedSources.includes(s.id)),
     [pinnedOnly, st.pinnedSources, st.installedExtensions, st.enabledLanguages],
@@ -41,15 +45,30 @@ export default function GlobalSearch() {
           <Icon name="filter_alt" /> Has results
         </button>
       </div>
-      {q &&
-        sources.map((s) => (
-          <SourceSearch key={`${s.id}:${q}`} source={s} q={q} hideEmpty={onlyResults} onPick={(id) => nav(mangaPath(id))} onMore={() => nav(sourcePath(s.id, { q }))} />
-        ))}
+      {q && (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          {sources.map((s) => (
+            <div key={`${s.id}:${q}`} style={{ order: order(s.id) }}>
+              <SourceSearch source={s} q={q} hideEmpty={onlyResults} onPick={(id) => nav(mangaPath(id))} onMore={() => nav(sourcePath(s.id, { q }))} onLoaded={onLoaded} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-function SourceSearch({ source, q, hideEmpty, onPick, onMore }: { source: Source; q: string; hideEmpty: boolean; onPick: (id: string) => void; onMore: () => void }) {
+function SourceSearch({ source, q, hideEmpty, onPick, onMore, onLoaded }: { source: Source; q: string; hideEmpty: boolean; onPick: (id: string) => void; onMore: () => void; onLoaded: (id: string, n: number) => void }) {
   const load = useCallback(() => source.search(1, q, {}), [source, q]);
-  return <SourceCarousel title={sourceName(source.id)} load={load} sourceId={source.id} hideEmpty={hideEmpty} onPick={(_, id) => onPick(id)} onMore={onMore} />;
+  return (
+    <SourceCarousel
+      title={sourceName(source.id)}
+      load={load}
+      sourceId={source.id}
+      hideEmpty={hideEmpty}
+      onPick={(_, id) => onPick(id)}
+      onMore={onMore}
+      onLoaded={(n) => onLoaded(source.id, n)}
+    />
+  );
 }

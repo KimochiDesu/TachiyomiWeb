@@ -204,6 +204,39 @@ export async function sourceFilters(sourceId) {
   }
 }
 
+/** cover address -> the fetch in progress, shared by everyone asking for it meanwhile */
+const coversFetching = new Map();
+
+/** Fetches a cover through the runner and keeps it; { body, type }, or throws. */
+async function fetchCover(path, search, coverUrl) {
+  if (!(await whenReady())) throw new Error('runner not running');
+  const upstream = await fetch(`http://127.0.0.1:${PORT}${path}${search}`, { headers: { 'x-runner-token': TOKEN } });
+  if (!upstream.ok) throw new Error(`cover: ${upstream.status}`);
+  const type = upstream.headers.get('content-type') ?? 'image/jpeg';
+  const body = Buffer.from(await upstream.arrayBuffer());
+  putCover(coverUrl, type, body).catch((e) => console.warn('cover cache:', e.message));
+  return { body, type };
+}
+
+/** For the server's own jobs (library updates): a JSON call to the runner, as the website makes it. */
+export async function runnerCall(path, body) {
+  if (!(await whenReady())) throw new Error(state.error || 'The extension runner is not running');
+  const r = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'x-runner-token': TOKEN, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await r.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = undefined;
+  }
+  if (!r.ok) throw new Error(data?.error ?? `${r.status} ${text.slice(0, 200)}`);
+  return data;
+}
+
 export async function handleRunner(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname.replace(/^\/ext/, '') || '/';
@@ -237,11 +270,25 @@ export async function handleRunner(req, res) {
     // (the server keeps the card-size covers; full=1, the original for the full-size view, is passed through)
     const isCover = req.method === 'GET' && /^\/sources\/-?\d+\/cover$/.test(path) && url.searchParams.get('full') !== '1';
     if (isCover) {
-      const kept = await getCover(url.searchParams.get('url')).catch(() => null);
-      if (kept) {
-        res.writeHead(200, { 'Content-Type': kept.type, 'Content-Length': kept.body.length, 'Cache-Control': 'private, max-age=604800' });
-        return void res.end(kept.body);
+      const coverUrl = url.searchParams.get('url');
+      const sendCover = (c) => {
+        res.writeHead(200, { 'Content-Type': c.type, 'Content-Length': c.body.length, 'Cache-Control': 'private, max-age=604800' });
+        res.end(c.body);
+      };
+      const kept = await getCover(coverUrl).catch(() => null);
+      if (kept && !kept.stale) return sendCover(kept);
+      // one fetch per cover at a time: accounts (and tabs) asking for the same one at once share it
+      let pending = coversFetching.get(coverUrl);
+      if (!pending) {
+        pending = fetchCover(path, url.search, coverUrl).finally(() => coversFetching.delete(coverUrl));
+        coversFetching.set(coverUrl, pending);
       }
+      const fresh = await pending.catch(() => null);
+      if (fresh) return sendCover(fresh);
+      // the site doesn't answer: the last copy is better than no cover
+      if (kept) return sendCover(kept);
+      if (!(await whenReady())) return sendJson(res, 503, { error: state.error || 'The extension runner is not running' });
+      return sendJson(res, 502, { error: 'Cover not available' });
     }
     if (!(await whenReady())) return sendJson(res, 503, { error: state.error || 'The extension runner is not running' });
 
@@ -270,13 +317,6 @@ export async function handleRunner(req, res) {
       if (path === '/extensions/install' && isRepoUrl(origin.repoUrl)) origins[origin.pkg] = origin.repoUrl;
       if (path === '/extensions/uninstall') delete origins[origin.pkg];
       writeOrigins(origins);
-    }
-    if (isCover && upstream.ok) {
-      const body = Buffer.from(await upstream.arrayBuffer());
-      putCover(url.searchParams.get('url'), upstream.headers.get('content-type'), body).catch((e) => console.warn('cover cache:', e.message));
-      headers['content-length'] = String(body.length);
-      res.writeHead(200, headers);
-      return void res.end(body);
     }
     res.writeHead(upstream.status, headers);
     if (!upstream.body) return res.end();

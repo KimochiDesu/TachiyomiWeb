@@ -1,0 +1,72 @@
+// The server's own library updates and new-chapter notifications (server/updater.mjs).
+
+export interface ServerUpdates {
+  enabled: boolean;
+  hours: number;
+  months: number;
+  skipCompleted: boolean;
+  lastRun: number;
+  lastResult: { at: number; checked: number; newChapters: number; failed: number } | null;
+  running: boolean;
+  pushKey: string;
+  pushCount: number;
+}
+
+async function call(path: string, body?: unknown): Promise<any> {
+  const r = await fetch(`/__account/${path}`, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error ?? `HTTP ${r.status}`);
+  return data;
+}
+
+/** null when this server doesn't do updates (an older one, or the website opened without its server). */
+export async function getServerUpdates(): Promise<ServerUpdates | null> {
+  try {
+    const s = await call('updates');
+    return typeof s?.enabled === 'boolean' ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+export const setServerUpdates = (patch: Partial<Pick<ServerUpdates, 'enabled' | 'hours' | 'months' | 'skipCompleted'>>): Promise<ServerUpdates> => call('updates', patch);
+export const runServerUpdate = (): Promise<ServerUpdates> => call('updates/run', {});
+
+// ---------- notifications ----------
+export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+
+async function registration() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg) throw new Error("This browser hasn't set up the site's offline support yet: reload the page and try again");
+  return reg;
+}
+
+/** Whether this browser is signed up for notifications. */
+export async function pushEnabledHere(): Promise<boolean> {
+  if (!pushSupported()) return false;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return !!(await reg?.pushManager.getSubscription()) && Notification.permission === 'granted';
+}
+
+export async function enablePush(key: string) {
+  if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked for this site in the browser');
+  const reg = await registration();
+  const old = await reg.pushManager.getSubscription();
+  const sub = old ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(key) }));
+  await call('push', { subscription: sub.toJSON() });
+}
+
+export async function disablePush() {
+  const reg = await registration();
+  const sub = await reg.pushManager.getSubscription();
+  if (!sub) return;
+  await call('push/remove', { endpoint: sub.endpoint }).catch(() => {});
+  await sub.unsubscribe();
+}
+
+export const testPush = (): Promise<{ sent: number }> => call('push/test', {});
+
+function fromB64u(s: string) {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}

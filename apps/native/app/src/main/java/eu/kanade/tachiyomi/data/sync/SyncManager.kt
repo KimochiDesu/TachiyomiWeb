@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.sync
 import android.content.Context
 import android.net.Uri
 import app.cash.sqldelight.async.coroutines.awaitAsList
+import app.cash.sqldelight.async.coroutines.awaitAsOne
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebFeed
@@ -16,6 +17,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.sync.service.SyncData
 import eu.kanade.tachiyomi.data.sync.service.SyncYomiSyncService
+import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebSyncCheck
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
@@ -65,6 +67,9 @@ class SyncManager(
     }
 
     private companion object {
+        /** A quick automatic sync is allowed this long after the last full one. */
+        const val FULL_SYNC_EVERY = 6 * 60 * 60 * 1000L
+
         /** Settings that are this device's sync bookkeeping: never taken from a sync. */
         val SYNC_STATE_KEYS = setOf(
             "sync_etag",
@@ -90,6 +95,14 @@ class SyncManager(
         // Tachiyomi Web: the sync counts from when it started, so changes made elsewhere while it runs are
         // newer than it (SY took the time at the end, which could treat those as removed here)
         val syncStartedAt = Date().time
+        // Tachiyomi Web: an automatic sync with nothing to do (no change here since the last sync, and none on the
+        // server) stops here, without building the library copy: most syncs on opening the app are like that
+        if (!manual && quickSyncPossible()) {
+            logcat(LogPriority.DEBUG) { "Sync: nothing changed on either side" }
+            syncPreferences.lastSyncTimestamp.set(syncStartedAt)
+            syncPreferences.lastSyncError.set("")
+            return
+        }
         // Reset isSyncing in case it was left over or failed syncing during restore.
         database.transaction {
             database.mangasQueries.resetIsSyncing()
@@ -150,6 +163,7 @@ class SyncManager(
                     json,
                     syncPreferences,
                     notifier,
+                    quiet = !manual,
                 )
             }
 
@@ -164,6 +178,10 @@ class SyncManager(
         }
 
         val remoteBackup = syncService?.doSync(syncData)
+        if (remoteBackup != null) {
+            syncPreferences.lastFullSync.set(syncStartedAt)
+            syncPreferences.lastSyncError.set("")
+        }
 
         if (remoteBackup == null) {
             logcat(LogPriority.DEBUG) { "Skip restore due to network issues" }
@@ -307,6 +325,26 @@ class SyncManager(
         return database.mangasQueries
             .getAllManga(::mapManga)
             .awaitAsList()
+    }
+
+    /**
+     * Tachiyomi Web: true when nothing changed here since the last sync and your server's library is the one this
+     * device has. Changes it can't see (a deleted category, tracking) are sent by the next full sync, at the
+     * latest [FULL_SYNC_EVERY] after the last one, or with any other change, or by Sync now.
+     */
+    private suspend fun quickSyncPossible(): Boolean {
+        if (SyncService.fromInt(syncPreferences.syncService.get()) != SyncService.SYNCYOMI) return false
+        val last = syncPreferences.lastSyncTimestamp.get()
+        val etag = syncPreferences.lastSyncEtag.get()
+        if (last == 0L || etag.isEmpty() || syncPreferences.pendingSyncTimestamp.get() != 0L) return false
+        if (System.currentTimeMillis() - syncPreferences.lastFullSync.get() > FULL_SYNC_EVERY) return false
+        val seconds = last / 1000
+        val changed = database.mangasQueries.countChangedSince(seconds).awaitAsOne() +
+            database.chaptersQueries.countChangedSince(seconds, last).awaitAsOne() +
+            database.categoriesQueries.countChangedSince(seconds).awaitAsOne() +
+            database.historyQueries.countReadSince(Date(last)).awaitAsOne()
+        if (changed > 0) return false
+        return TachiyomiWebSyncCheck.serverUnchanged(syncPreferences.clientHost.get(), syncPreferences.clientAPIKey.get(), etag)
     }
 
     private suspend fun getAllMangaThatNeedsSync(): List<Manga> {

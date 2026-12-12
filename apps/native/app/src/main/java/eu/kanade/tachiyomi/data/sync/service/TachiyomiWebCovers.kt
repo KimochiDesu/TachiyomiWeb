@@ -8,11 +8,15 @@ import okhttp3.Request
 import uy.kohesive.injekt.injectLazy
 
 /**
- * Tachiyomi Web: covers through your server, for those this phone can't load itself: from a source that isn't
- * installed here, a cover site that turns phones away, a link without its site. The server has the source,
- * keeps covers it has loaded and sends them card-sized.
+ * Tachiyomi Web: covers through your server. The server has the sources, keeps the covers it has loaded (one copy
+ * for all its accounts) and sends them card-sized; it also gets the ones this phone can't load itself (a source not
+ * installed here, a cover site that turns phones away, a link without its site).
  */
 object TachiyomiWebCovers {
+
+    /** Until when the server is taken as unreachable for covers (after a failed connection). */
+    @Volatile
+    var unreachableUntil = 0L
 
     private val prefs: SyncPreferences by injectLazy()
 

@@ -294,3 +294,8 @@ getIdByUrlAndSource:
 SELECT _id
 FROM mangas
 WHERE url = :url AND source = :source;
+
+-- Tachiyomi Web: changes since the last sync, for quick automatic syncs
+countChangedSince:
+SELECT count(*) FROM mangas
+WHERE last_modified_at > :sinceSeconds OR coalesce(favorite_modified_at, 0) > :sinceSeconds;

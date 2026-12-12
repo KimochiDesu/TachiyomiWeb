@@ -267,6 +267,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val restrictions = libraryPreferences.autoUpdateMangaRestrictions.get()
         val skippedUpdates = mutableListOf<Pair<Manga, String?>>()
         val (_, fetchWindowUpperBound) = fetchInterval.getWindow(ZonedDateTime.now())
+        // Tachiyomi Web: series not read (nor added) in the last N months aren't checked
+        val readWithinMonths = libraryPreferences.autoUpdateReadWithinMonths.get()
+        val readSince = if (readWithinMonths > 0) {
+            System.currentTimeMillis() - readWithinMonths * 30L * 24 * 60 * 60 * 1000
+        } else {
+            0L
+        }
 
         mangaToUpdate = listToUpdate
             // SY -->
@@ -278,6 +285,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         skippedUpdates.add(
                             it.manga to context.stringResource(MR.strings.skipped_reason_not_always_update),
                         )
+                        false
+                    }
+
+                    readSince > 0 && it.lastRead < readSince && it.manga.dateAdded < readSince -> {
+                        skippedUpdates.add(it.manga to "Not read in the last $readWithinMonths months")
                         false
                     }
 

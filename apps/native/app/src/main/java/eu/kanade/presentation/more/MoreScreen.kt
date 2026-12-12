@@ -16,6 +16,11 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
@@ -87,6 +92,7 @@ fun MoreScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            TachiyomiWebSyncStatus()
                             // extensions on the server that this app doesn't have yet
                             if (syncNewExtensions > 0) {
                                 Text(
@@ -249,4 +255,33 @@ fun MoreScreen(
             }
         }
     }
+}
+
+/** Tachiyomi Web: when the library last synced, or why the last sync failed. */
+@Composable
+private fun TachiyomiWebSyncStatus() {
+    val prefs = remember { Injekt.get<eu.kanade.domain.sync.SyncPreferences>() }
+    val lastSync by prefs.lastSyncTimestamp.collectAsState()
+    val error by prefs.lastSyncError.collectAsState()
+    val errorAt by prefs.lastSyncErrorAt.collectAsState()
+    val failed = error.isNotBlank() && errorAt > lastSync
+    // "just now", "5 minutes ago", "yesterday" mid-sentence; a date ("Dec 10") as it is
+    @Composable
+    fun timeText(millis: Long) = eu.kanade.presentation.util.relativeTimeSpanString(millis).let { text ->
+        if (text.first().isUpperCase() && text.getOrNull(1)?.isLowerCase() == true && text.none { it.isDigit() }) {
+            text.replaceFirstChar { it.lowercase() }
+        } else {
+            text
+        }
+    }
+    Text(
+        text = when {
+            failed -> "Last sync failed ${timeText(errorAt)}: $error"
+            lastSync == 0L -> "Not synced yet"
+            else -> "Synced ${timeText(lastSync)}"
+        },
+        modifier = Modifier.padding(horizontal = PrefsHorizontalPadding),
+        style = MaterialTheme.typography.bodySmall,
+        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

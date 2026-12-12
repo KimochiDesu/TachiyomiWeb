@@ -412,7 +412,12 @@ export function maybeAutoUpdate() {
   const { updateInterval, lastLibraryUpdate } = getSettings();
   if (!updateInterval) return;
   if (Date.now() - lastLibraryUpdate > updateInterval * 3600e3) {
-    setTimeout(() => updateLibrary(undefined, { quiet: true }), 4000);
+    setTimeout(async () => {
+      // when the server updates the library itself, this browser has nothing to add
+      const server = await import('./serverUpdates').then((m) => m.getServerUpdates());
+      if (server?.enabled) return;
+      updateLibrary(undefined, { quiet: true });
+    }, 4000);
   }
 }
 

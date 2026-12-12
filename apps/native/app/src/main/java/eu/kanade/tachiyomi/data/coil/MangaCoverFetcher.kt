@@ -183,7 +183,10 @@ class MangaCoverFetcher(
     private suspend fun executeNetworkRequest(): Response {
         val online = options.networkCachePolicy.readEnabled
         val source = sourceLazy.value
-        if (source == null && online) viaServer()?.let { return it }
+        // Tachiyomi Web: your server first, for every series: it keeps covers at card size (400 px wide), shared by
+        // all its accounts, so they load faster and use less data than the full-size ones from each site. The
+        // site's own cover is the fallback (and the only way without a server).
+        if (online) viaServer()?.let { return it }
 
         var failure: Exception? = null
         val direct = directUrl(source)
@@ -203,7 +206,6 @@ class MangaCoverFetcher(
             }
         }
 
-        if (source != null && online) viaServer()?.let { return it }
         throw failure ?: IOException("Cover not found")
     }
 
@@ -218,6 +220,7 @@ class MangaCoverFetcher(
     }
 
     private suspend fun viaServer(): Response? {
+        if (System.currentTimeMillis() < TachiyomiWebCovers.unreachableUntil) return null
         val request = TachiyomiWebCovers.request(sourceId, url ?: return null) ?: return null
         return try {
             val response = callFactoryLazy.value.newCall(request).await()
@@ -231,6 +234,8 @@ class MangaCoverFetcher(
             throw e
         } catch (e: Exception) {
             logcat(LogPriority.WARN) { "Cover through the server failed: ${e.message}" }
+            // not reachable: the next covers go straight to their sites for a minute, not each waiting for it
+            if (e is IOException) TachiyomiWebCovers.unreachableUntil = System.currentTimeMillis() + 60_000
             null
         }
     }

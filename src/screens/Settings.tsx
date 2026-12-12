@@ -4,7 +4,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { CheckRow, ConfirmDialog, Dialog, Icon, RadioRow, Spinner, TopBar } from '../components/ui';
 import { db } from '../db';
 import { backupFileName, createBackup, downloadBlob, restoreBackup, type RestoreResult } from '../lib/backup';
-import { formatBytes } from '../lib/format';
+import { formatBytes, formatDate, formatTime } from '../lib/format';
+import { disablePush, enablePush, getServerUpdates, pushEnabledHere, pushSupported, runServerUpdate, setServerUpdates, testPush, type ServerUpdates } from '../lib/serverUpdates';
 import { clearNonLibrary } from '../lib/library';
 import { errorMessage, toast } from '../lib/store';
 import { DEFAULT_SETTINGS, getSettings, replaceSettings, setSettings, useSettings, type Settings as S } from '../settings';
@@ -196,6 +197,91 @@ function Appearance() {
   );
 }
 
+/** The server's own scheduled updates and this device's new-chapter notifications (server/updater.mjs). */
+function ServerUpdatePrefs() {
+  const [s, setS] = useState<ServerUpdates | null | undefined>();
+  const [pushHere, setPushHere] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const v = await getServerUpdates();
+      if (alive) setS(v);
+      if (alive) setPushHere(await pushEnabledHere());
+    };
+    void load();
+    const t = setInterval(load, 5000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  if (!s) return null;
+  const change = (patch: Parameters<typeof setServerUpdates>[0]) => setServerUpdates(patch).then(setS, (e) => toast(errorMessage(e)));
+  const last = s.lastResult;
+  return (
+    <>
+      <SwitchRow
+        label="Check for new chapters on the server"
+        sub="Your server checks your library on its own, with no tab open, for the website and the app alike"
+        value={s.enabled}
+        onChange={(enabled) => change({ enabled })}
+      />
+      {s.enabled && (
+        <>
+          <ListPref
+            title="Server checks"
+            value={s.hours}
+            onChange={(hours) => change({ hours })}
+            options={[
+              [6, 'Every 6 hours'],
+              [12, 'Every 12 hours'],
+              [24, 'Daily'],
+              [48, 'Every 2 days'],
+              [168, 'Weekly'],
+            ]}
+          />
+          <Pref
+            title={s.running ? 'Checking now…' : 'Check now'}
+            sub={
+              last
+                ? `Last check ${formatDate(last.at)} ${formatTime(last.at)}: ${last.checked} series, ${last.newChapters} new chapter${last.newChapters === 1 ? '' : 's'}${last.failed ? `, ${last.failed} failed` : ''}`
+                : 'Not checked yet'
+            }
+            onClick={() => !s.running && runServerUpdate().then(setS, (e) => toast(errorMessage(e)))}
+          />
+        </>
+      )}
+      {pushSupported() ? (
+        <>
+          <SwitchRow
+            label="Notify this device about new chapters"
+            sub={s.pushCount ? `${s.pushCount} device${s.pushCount === 1 ? '' : 's'} signed up` : 'When the server finds new chapters'}
+            value={pushHere}
+            onChange={async (on) => {
+              if (busy) return;
+              setBusy(true);
+              try {
+                if (on) await enablePush(s.pushKey);
+                else await disablePush();
+                setPushHere(await pushEnabledHere());
+                setS(await getServerUpdates());
+              } catch (e) {
+                toast(errorMessage(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+          {pushHere && <Pref title="Send a test notification" onClick={() => testPush().then((r) => toast(r.sent ? 'Sent' : 'No device got it'), (e) => toast(errorMessage(e)))} />}
+        </>
+      ) : (
+        <Pref title="Notifications about new chapters need the site opened over https (or installed as an app on iPhone)." />
+      )}
+    </>
+  );
+}
+
 function LibrarySettings() {
   const st = useSettings();
   const nav = useNavigate();
@@ -212,8 +298,9 @@ function LibrarySettings() {
         options={[[-1, 'Always ask'], [0, 'Default'], ...categories.map((c) => [c.id!, c.name] as [number, string])]}
       />
       <Header>Global update</Header>
+      <ServerUpdatePrefs />
       <ListPref
-        title="Automatic updates"
+        title="Automatic updates in this browser"
         value={st.updateInterval}
         onChange={(v) => setSettings({ updateInterval: v })}
         options={[
@@ -225,7 +312,7 @@ function LibrarySettings() {
           [168, 'Weekly'],
         ]}
       />
-      <Pref title="Runs when you open Tachiyomi Web and the interval has passed (browsers can't update in the background)." />
+      <Pref title="Runs when you open Tachiyomi Web and the interval has passed (browsers can't update in the background). Skipped while your server checks for new chapters itself." />
       <Pref
         title="Categories"
         sub={
@@ -238,7 +325,10 @@ function LibrarySettings() {
       <ListPref
         title="Only update series read in the last"
         value={st.updateReadWithinMonths}
-        onChange={(v) => setSettings({ updateReadWithinMonths: v })}
+        onChange={(v) => {
+          setSettings({ updateReadWithinMonths: v });
+          setServerUpdates({ months: v }).catch(() => {});
+        }}
         options={[
           [1, 'Month'],
           [3, '3 months'],

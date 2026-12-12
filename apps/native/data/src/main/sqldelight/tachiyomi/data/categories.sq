@@ -105,3 +105,8 @@ resetIsSyncing:
 UPDATE categories
 SET is_syncing = 0
 WHERE is_syncing = 1;
+
+-- Tachiyomi Web: changes since the last sync, for quick automatic syncs
+countChangedSince:
+SELECT count(*) FROM categories
+WHERE last_modified_at > :sinceSeconds;

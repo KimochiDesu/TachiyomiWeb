@@ -36,6 +36,8 @@ class SyncYomiSyncService(
     json: Json,
     syncPreferences: SyncPreferences,
     private val notifier: SyncNotifier,
+    // Tachiyomi Web: an automatic sync, which doesn't notify about not reaching the server (no internet)
+    private val quiet: Boolean = false,
 
     private val protoBuf: ProtoBuf = Injekt.get(),
 ) : SyncService(context, json, syncPreferences) {
@@ -124,7 +126,10 @@ class SyncYomiSyncService(
                 throw e
             }
             logcat(LogPriority.ERROR) { "Error syncing: ${e.message}" }
-            notifier.showSyncError(e.message)
+            val message = syncErrorMessage(e)
+            syncPreferences.lastSyncError.set(message)
+            syncPreferences.lastSyncErrorAt.set(System.currentTimeMillis())
+            if (!(quiet && e is java.io.IOException)) notifier.showSyncError(message)
             reportSyncEvent(SyncEventStatus.SYNC_ERROR, e.message)
             return null
         }

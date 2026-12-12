@@ -72,3 +72,8 @@ WHERE chapter_id = :chapterId;
 getReadDuration:
 SELECT coalesce(sum(time_read), 0)
 FROM history;
+
+-- Tachiyomi Web: changes since the last sync, for quick automatic syncs
+countReadSince:
+SELECT count(*) FROM history
+WHERE last_read > :since;

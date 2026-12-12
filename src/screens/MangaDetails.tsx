@@ -404,7 +404,22 @@ function Header({ manga, info, onCover }: { manga: Manga; info: ReturnType<typeo
           {(info.author || info.artist) && (
             <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Icon name="person" style={{ fontSize: 16 }} />
-              <span style={{ userSelect: 'text' }}>{[...new Set([info.author, info.artist].filter(Boolean))].join(', ')}</span>
+              {/* each name searches all sources, as in the app */}
+              <span style={{ userSelect: 'text' }}>
+                {[...new Set([info.author, info.artist].flatMap((a) => (a ?? '').split(/\s*,\s*/)).filter(Boolean))].map((name, i) => (
+                  <span key={name}>
+                    {i > 0 && ', '}
+                    <Link
+                      to={globalSearchPath(name)}
+                      className="source-link"
+                      title={`Search all sources for ${name}`}
+                      onClick={(e) => window.getSelection()?.toString() && e.preventDefault()}
+                    >
+                      {name}
+                    </Link>
+                  </span>
+                ))}
+              </span>
             </div>
           )}
           <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>

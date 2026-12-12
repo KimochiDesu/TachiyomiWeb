@@ -24,7 +24,7 @@ export interface ScanProgress {
 
 export const MIGRATE_OPTIONS: MigrateOptions = { chapters: true, categories: true, customInfo: true, deleteDownloads: false, removeOld: true };
 
-const norm = (t: string) =>
+export const norm = (t: string) =>
   t
     .normalize('NFKC')
     .toLowerCase()

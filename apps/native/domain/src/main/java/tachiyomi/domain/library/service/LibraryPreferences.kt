@@ -56,6 +56,9 @@ class LibraryPreferences(
         ),
     )
 
+    // Tachiyomi Web: only series read (or added) in the last N months are updated; 0 = all
+    val autoUpdateReadWithinMonths: Preference<Int> = preferenceStore.getInt("library_update_read_within_months", 3)
+
     val autoUpdateMetadata: Preference<Boolean> = preferenceStore.getBoolean("auto_update_metadata", false)
 
     val showContinueReadingButton: Preference<Boolean> = preferenceStore.getBoolean(

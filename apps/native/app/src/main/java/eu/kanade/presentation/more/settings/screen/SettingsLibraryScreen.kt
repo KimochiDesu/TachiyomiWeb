@@ -208,6 +208,19 @@ object SettingsLibraryScreen : SearchableSettings {
                     title = stringResource(MR.strings.pref_library_update_refresh_metadata),
                     subtitle = stringResource(MR.strings.pref_library_update_refresh_metadata_summary),
                 ),
+                // Tachiyomi Web
+                Preference.PreferenceItem.ListPreference(
+                    preference = libraryPreferences.autoUpdateReadWithinMonths,
+                    entries = mapOf(
+                        1 to "Read in the last month",
+                        3 to "Read in the last 3 months",
+                        6 to "Read in the last 6 months",
+                        12 to "Read in the last year",
+                        0 to "Any time (update all)",
+                    ),
+                    title = "Only update series",
+                    subtitle = "%s. Series you haven't read (or added) in that time aren't checked; opening one still gets its new chapters",
+                ),
                 Preference.PreferenceItem.MultiSelectListPreference(
                     preference = libraryPreferences.autoUpdateMangaRestrictions,
                     entries = mapOf(
