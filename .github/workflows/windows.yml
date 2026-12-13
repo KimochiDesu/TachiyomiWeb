@@ -63,13 +63,6 @@ jobs:
         if: ${{ inputs.release }}
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.release }}
-        run: |
-          cd apps/desktop/out
-          gh release upload "$TAG" *.exe *.zip --clobber
-          mkdir sums
-          gh release download "$TAG" --pattern SHA256SUMS.txt --dir sums
-          for f in *.exe *.zip; do grep -v "  $f\$" sums/SHA256SUMS.txt > sums/next.txt || true; mv sums/next.txt sums/SHA256SUMS.txt; done
-          sha256sum *.exe *.zip >> sums/SHA256SUMS.txt
-          gh release upload "$TAG" sums/SHA256SUMS.txt --clobber
+        run: node scripts/attach-to-release.mjs "$TAG" apps/desktop/out/*.exe apps/desktop/out/*.zip
