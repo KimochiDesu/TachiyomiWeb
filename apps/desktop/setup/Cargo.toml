@@ -1,0 +1,18 @@
+[package]
+name = "setup"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Installer and uninstaller of TachiyomiWeb Server for Windows"
+
+[dependencies]
+shared = { path = "../shared" }
+tao.workspace = true
+wry.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+winreg.workspace = true
+mslnk = "0.1"
+rfd = "0.18"

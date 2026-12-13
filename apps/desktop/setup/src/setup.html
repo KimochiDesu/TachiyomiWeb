@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TachiyomiWeb Server Setup</title>
+<style>
+/*CSS*/
+body { display: grid; grid-template-columns: 250px minmax(0, 1fr); }
+aside { background: radial-gradient(500px 400px at 0% 0%, color-mix(in srgb, var(--primary-container) 75%, transparent), transparent 70%), var(--surface-container); padding: 32px 26px; display: flex; flex-direction: column; gap: 16px; border-right: 1px solid var(--divider); }
+aside img { width: 72px; height: 72px; border-radius: 18px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+aside h1 { font-size: 22px; line-height: 1.2; }
+aside .spacer { flex: 1; }
+.page { display: none; min-width: 0; overflow: hidden; padding: 34px 36px 28px; flex-direction: column; gap: 18px; height: 100vh; }
+.page.on { display: flex; }
+.page .grow { flex: 1; }
+.buttons { display: flex; justify-content: flex-end; gap: 10px; align-items: center; }
+.path { display: flex; min-width: 0; gap: 8px; align-items: center; padding: 6px 6px 6px 14px; border: 1px solid var(--outline); border-radius: 12px; background: var(--surface-container); }
+.path span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list { display: grid; gap: 10px; margin: 4px 0; }
+.list div { display: flex; gap: 12px; align-items: flex-start; }
+.list svg { width: 20px; height: 20px; fill: var(--tertiary); flex: none; margin-top: 1px; }
+.big-ok { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--tertiary) 18%, transparent); }
+.big-ok svg { width: 36px; height: 36px; fill: var(--tertiary); }
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></symbol>
+</svg>
+<aside>
+  <img src="{{ICON}}" alt="">
+  <h1>TachiyomiWeb<br>Server</h1>
+  <p class="muted" id="sideText">Host your manga and anime library on this PC.</p>
+  <div class="spacer"></div>
+  <p class="muted small" id="ver"></p>
+</aside>
+
+<div>
+  <!-- install: options -->
+  <div class="page" id="pInstall">
+    <h1 id="iTitle">Install TachiyomiWeb Server</h1>
+    <div class="list">
+      <div><svg><use href="#i-check"/></svg><span>The Tachiyomi Web server, with Node.js and Java built in: nothing else to install.</span></div>
+      <div><svg><use href="#i-check"/></svg><span>A manager app to start it, add accounts, and see the address for your phone.</span></div>
+      <div><svg><use href="#i-check"/></svg><span>Installs just for you, no administrator needed.</span></div>
+    </div>
+    <label class="field">Install folder
+      <div class="path"><span class="mono small" id="dir"></span><button class="tonal" id="browse"><svg><use href="#i-folder"/></svg>Change</button></div>
+    </label>
+    <label class="switch"><input type="checkbox" id="desktop" checked><span class="track"></span><span class="label"><b>Desktop shortcut</b></span></label>
+    <p class="muted small" id="dataNote"></p>
+    <div class="grow"></div>
+    <div class="buttons"><button class="text" data-close>Cancel</button><button id="installBtn">Install</button></div>
+  </div>
+
+  <!-- uninstall: options -->
+  <div class="page" id="pUninstall">
+    <h1>Uninstall TachiyomiWeb Server?</h1>
+    <p class="muted">The server stops and the program is removed from <span class="mono small" id="uDir"></span>.</p>
+    <label class="switch"><input type="checkbox" id="deleteData"><span class="track"></span><span class="label"><b>Also delete my data</b><span class="muted small">Accounts, libraries, extensions and backups in <span class="mono" id="uData"></span>. This can't be undone.</span></span></label>
+    <label class="switch" id="fwRow" hidden><input type="checkbox" id="removeFirewall" checked><span class="track"></span><span class="label"><b>Remove the Windows Firewall rule</b><span class="muted small">Windows asks for administrator permission</span></span></label>
+    <div class="grow"></div>
+    <div class="buttons"><button class="text" data-close>Cancel</button><button class="danger" id="uninstallBtn">Uninstall</button></div>
+  </div>
+
+  <!-- working -->
+  <div class="page" id="pWork">
+    <h1 id="wTitle">Installing…</h1>
+    <div class="grow"></div>
+    <p id="step" class="muted">Starting…</p>
+    <div class="progress"><div id="bar"></div></div>
+    <div class="grow"></div>
+  </div>
+
+  <!-- done -->
+  <div class="page" id="pDone">
+    <div class="big-ok"><svg><use href="#i-check"/></svg></div>
+    <h1 id="dTitle">TachiyomiWeb Server is installed</h1>
+    <p class="muted" id="dText">Open it to make your account and start the server. It's in the Start menu too.</p>
+    <div id="notes" class="muted small"></div>
+    <label class="switch" id="launchRow"><input type="checkbox" id="launch" checked><span class="track"></span><span class="label"><b>Open TachiyomiWeb Server now</b></span></label>
+    <div class="grow"></div>
+    <div class="buttons"><button id="finishBtn">Finish</button></div>
+  </div>
+
+  <!-- failed -->
+  <div class="page" id="pFailed">
+    <h1>That didn't work</h1>
+    <p class="error selectable" id="fText"></p>
+    <div class="grow"></div>
+    <div class="buttons"><button class="text" data-close>Close</button><button id="retryBtn">Try again</button></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const post = (cmd, data = {}) => window.ipc.postMessage(JSON.stringify({ cmd, ...data }));
+let info = null;
+function page(id) { document.querySelectorAll('.page').forEach((p) => p.classList.toggle('on', p.id === id)); }
+window.host = (m) => {
+  if (m.type === 'init') {
+    info = m;
+    $('#ver').textContent = 'Version ' + m.version;
+    if (m.mode === 'install') {
+      $('#dir').textContent = m.dir;
+      $('#desktop').checked = m.desktop;
+      if (m.update) { $('#iTitle').textContent = 'Update TachiyomiWeb Server to ' + m.version; $('#installBtn').textContent = 'Update'; }
+      $('#dataNote').textContent = 'Your accounts, libraries and extensions are kept in ' + m.dataDir + ', so updating or uninstalling keeps them.';
+      page('pInstall');
+    } else {
+      $('#sideText').textContent = 'Sorry to see you go.';
+      $('#uDir').textContent = m.dir;
+      $('#uData').textContent = m.dataDir;
+      $('#fwRow').hidden = !m.firewall;
+      page('pUninstall');
+    }
+  } else if (m.type === 'dir') {
+    $('#dir').textContent = m.dir;
+  } else if (m.type === 'progress') {
+    $('#bar').style.width = Math.round(m.share * 100) + '%';
+    $('#step').textContent = m.step;
+  } else if (m.type === 'done') {
+    if (info.mode === 'uninstall') {
+      $('#dTitle').textContent = 'TachiyomiWeb Server is uninstalled';
+      $('#dText').textContent = 'Thanks for using it.';
+      $('#launchRow').hidden = true;
+    }
+    $('#notes').innerHTML = (m.notes || []).map((n) => '<p>' + n.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</p>').join('');
+    page('pDone');
+  } else if (m.type === 'failed') {
+    $('#fText').textContent = m.error;
+    page('pFailed');
+  }
+};
+document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => post('close')));
+$('#browse').onclick = () => post('browse', { dir: $('#dir').textContent });
+$('#installBtn').onclick = () => {
+  $('#wTitle').textContent = info.update ? 'Updating…' : 'Installing…';
+  page('pWork');
+  post('install', { dir: $('#dir').textContent, desktop: $('#desktop').checked });
+};
+$('#uninstallBtn').onclick = () => {
+  $('#wTitle').textContent = 'Uninstalling…';
+  page('pWork');
+  post('uninstall', { deleteData: $('#deleteData').checked, removeFirewall: $('#removeFirewall').checked && !$('#fwRow').hidden });
+};
+$('#finishBtn').onclick = () => post('finish', { launch: info.mode === 'install' && $('#launch').checked });
+$('#retryBtn').onclick = () => page(info.mode === 'install' ? 'pInstall' : 'pUninstall');
+document.addEventListener('contextmenu', (e) => { if (!e.target.closest('.selectable')) e.preventDefault(); });
+post('ready');
+</script>
+</body>
+</html>

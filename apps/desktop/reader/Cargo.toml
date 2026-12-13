@@ -1,0 +1,21 @@
+[package]
+name = "reader"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Tachiyomi Web for the desktop: your Tachiyomi Web server in its own window (Windows, macOS, Linux)"
+
+[[bin]]
+name = "TachiyomiWeb"
+path = "src/main.rs"
+
+[dependencies]
+shared = { path = "../shared" }
+tao.workspace = true
+wry.workspace = true
+url.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+webview2-com = "0.39"
+windows-core = "0.62"

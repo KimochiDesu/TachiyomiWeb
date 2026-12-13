@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TachiyomiWeb Server</title>
+<style>
+/*CSS*/
+body { display: grid; grid-template-columns: 232px minmax(0, 1fr); }
+nav { background: var(--surface-container); border-right: 1px solid var(--divider); padding: 20px 12px; display: flex; flex-direction: column; gap: 4px; }
+nav .brand { display: flex; align-items: center; gap: 12px; padding: 4px 10px 22px; }
+nav .brand img { width: 38px; height: 38px; border-radius: 10px; }
+nav .brand b { display: block; font-size: 15px; }
+nav a { display: flex; align-items: center; gap: 14px; padding: 11px 14px; border-radius: 999px; color: var(--on-surface-variant); text-decoration: none; font-weight: 600; cursor: pointer; }
+nav a:hover { background: var(--hover); }
+nav a.on { background: var(--primary-container); color: var(--on-primary-container); }
+nav .spacer { flex: 1; }
+nav .foot { padding: 10px 14px; font-size: 12px; color: var(--on-surface-variant); }
+main { overflow-y: auto; padding: 28px 32px; }
+section { display: none; max-width: 940px; }
+section.on { display: grid; gap: 18px; }
+.hero { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--primary-container) 55%, var(--surface-container)), var(--surface-container) 70%); }
+.hero .logo { width: 64px; height: 64px; }
+.hero .grow { min-width: 220px; }
+.hero h1 { white-space: nowrap; }
+.hero .actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.status-line { display: flex; align-items: center; gap: 10px; margin-top: 6px; color: var(--on-surface-variant); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.banner { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, var(--error) 14%, var(--surface-container)); color: #ffdad6; }
+.banner.info { background: color-mix(in srgb, var(--primary) 12%, var(--surface-container)); color: var(--on-surface); }
+.url { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface-container-high); }
+.url .mono { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.stat { display: grid; gap: 2px; }
+.stat b { font-size: 26px; font-weight: 600; }
+.list { display: grid; gap: 2px; }
+.item { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 12px; background: var(--surface-container-high); }
+.avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--primary-container); color: var(--on-primary-container); font-weight: 700; text-transform: uppercase; }
+.badge { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--tertiary) 18%, transparent); color: var(--tertiary); }
+#log { height: calc(100vh - 170px); overflow: auto; background: #121215; border: 1px solid var(--divider); border-radius: 12px; padding: 12px 14px; font: 12.5px/1.55 'Cascadia Mono', Consolas, monospace; white-space: pre-wrap; word-break: break-word; user-select: text; }
+#log .note { color: var(--primary); }
+#log .err { color: var(--error); }
+#log .runner { color: #c9b8ff; }
+.form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; }
+.form .full { grid-column: 1 / -1; }
+.toolbar { display: flex; align-items: center; gap: 10px; }
+.toolbar h1 { flex: 1; }
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; place-items: center; z-index: 10; }
+.scrim.on { display: grid; }
+.dialog { width: min(440px, 92vw); background: var(--surface-container-high); border-radius: 24px; padding: 24px; display: grid; gap: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+/* first-run wizard */
+#wizard { position: fixed; inset: 0; z-index: 5; display: none; place-items: center; background: radial-gradient(1200px 600px at 20% -10%, color-mix(in srgb, var(--primary-container) 60%, transparent), transparent 60%), var(--background); }
+#wizard.on { display: grid; }
+.wiz { width: min(560px, 92vw); display: grid; gap: 22px; }
+.wiz .step { display: none; gap: 18px; }
+.wiz .step.on { display: grid; }
+.steps { display: flex; gap: 8px; }
+.steps i { height: 4px; flex: 1; border-radius: 4px; background: var(--surface-container-highest); }
+.steps i.on { background: var(--primary); }
+.wiz .buttons { display: flex; justify-content: space-between; gap: 8px; }
+.feature { display: flex; gap: 14px; align-items: flex-start; }
+.feature svg { width: 22px; height: 22px; fill: var(--primary); flex: none; margin-top: 2px; }
+.toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px); background: #e3e2e6; color: #1b1b1f; padding: 10px 18px; border-radius: 10px; font-weight: 600; opacity: 0; transition: .2s; pointer-events: none; z-index: 20; }
+.toast.on { opacity: 1; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h6v-6h2v6h6v-8h3z"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><path d="M16 11c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 3-1.34 3-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05C16.19 13.89 17 15.02 17 16.5V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M3 4h18v2H3zm0 4h12v2H3zm0 4h18v2H3zm0 4h12v2H3z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M19.14 12.94a7.4 7.4 0 0 0 0-1.88l2.03-1.58-1.92-3.32-2.39.96a7.03 7.03 0 0 0-1.62-.94L14.88 3.5h-3.84l-.36 2.68c-.58.23-1.12.55-1.62.94l-2.39-.96-1.92 3.32 2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58 1.92 3.32 2.39-.96c.5.39 1.04.71 1.62.94l.36 2.68h3.84l.36-2.68c.58-.23 1.12-.55 1.62-.94l2.39.96 1.92-3.32zM12.96 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M17 1H7a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm0 18H7V5h10v14z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M20.5 11H19V7a2 2 0 0 0-2-2h-4V3.5a2.5 2.5 0 0 0-5 0V5H4a2 2 0 0 0-2 2v3.8h1.5a2.7 2.7 0 0 1 0 5.4H2V20a2 2 0 0 0 2 2h3.8v-1.5a2.7 2.7 0 0 1 5.4 0V22H17a2 2 0 0 0 2-2v-4h1.5a2.5 2.5 0 0 0 0-5z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M12.65 10A6 6 0 1 0 12.65 14H17v4h4v-4h2v-4H12.65zM7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></symbol>
+  <symbol id="i-delete" viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="m1 9 2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8 3 3 3-3a4.24 4.24 0 0 0-6 0zm-4-4 2 2a7.07 7.07 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></symbol>
+  <symbol id="i-tray" viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 12h-4a3 3 0 0 1-6 0H5V5h14v10z"/></symbol>
+</svg>
+
+<nav>
+  <div class="brand"><img src="{{ICON}}" alt=""><div><b>TachiyomiWeb</b><span class="muted small">Server</span></div></div>
+  <a data-tab="home" class="on"><svg class="ico"><use href="#i-home"/></svg>Server</a>
+  <a data-tab="accounts"><svg class="ico"><use href="#i-people"/></svg>Accounts</a>
+  <a data-tab="log"><svg class="ico"><use href="#i-log"/></svg>Log</a>
+  <a data-tab="settings"><svg class="ico"><use href="#i-gear"/></svg>Settings</a>
+  <div class="spacer"></div>
+  <a id="hideBtn" title="The server keeps running; open this window again from the tray icon"><svg class="ico"><use href="#i-tray"/></svg>Hide to tray</a>
+  <div class="foot" id="version"></div>
+</nav>
+
+<main>
+  <!-- server -->
+  <section id="home" class="on">
+    <div class="card hero">
+      <img class="logo" src="{{ICON}}" alt="">
+      <div class="grow">
+        <h1>Tachiyomi Web</h1>
+        <div class="status-line"><span class="dot" id="dot"></span><span id="statusText">Stopped</span></div>
+      </div>
+      <div class="actions">
+        <button id="startBtn"><svg><use href="#i-play"/></svg>Start</button>
+        <button id="stopBtn" class="tonal" hidden><svg><use href="#i-stop"/></svg>Stop</button>
+        <button id="restartBtn" class="tonal" hidden><svg><use href="#i-restart"/></svg>Restart</button>
+        <button id="browserBtn" class="tonal"><svg><use href="#i-open"/></svg>Open in browser</button>
+      </div>
+    </div>
+    <div class="banner" id="errorBanner" hidden><div class="grow"><b>The server isn't running</b><p id="errorText" class="selectable"></p></div><button class="text" data-go="log">Show log</button></div>
+    <div class="banner info" id="noAccounts" hidden><div class="grow"><b>No accounts yet</b><p>Anyone who can reach this PC could use the site. Add an account under Accounts.</p></div></div>
+
+    <div class="card stack">
+      <div class="row"><svg class="ico" style="fill:var(--primary)"><use href="#i-wifi"/></svg><h2 class="grow">Open it on your phone, tablet or TV</h2></div>
+      <p class="muted">On a device on the same Wi-Fi as this PC, open one of these addresses in the browser or in the Tachiyomi Web app:</p>
+      <div class="list" id="lanList"></div>
+      <div class="row" id="fwRow">
+        <svg class="ico" style="fill:var(--on-surface-variant)"><use href="#i-shield"/></svg>
+        <p class="grow muted small" id="fwText"></p>
+        <button class="tonal" id="fwBtn"></button>
+      </div>
+      <p class="muted small">On this PC: <a href="#" id="localLink"></a></p>
+    </div>
+
+    <div class="grid2">
+      <div class="card stack">
+        <div class="row"><svg class="ico" style="fill:var(--primary)"><use href="#i-ext"/></svg><h2>Extensions</h2></div>
+        <div class="row" style="gap:28px">
+          <div class="stat"><b id="extCount">0</b><span class="muted small">installed</span></div>
+          <div class="stat"><span class="chip"><span class="dot" id="runnerDot"></span><span id="runnerText">Off</span></span><span class="muted small">extension runner</span></div>
+        </div>
+        <p class="muted small" id="javaText"></p>
+      </div>
+      <div class="card stack">
+        <div class="row"><svg class="ico" style="fill:var(--primary)"><use href="#i-gear"/></svg><h2>While the server runs</h2></div>
+        <label class="switch"><input type="checkbox" id="qAutostart"><span class="track"></span><span class="label"><b>Start with Windows</b><span class="muted small">In the tray, with the server running</span></span></label>
+        <label class="switch"><input type="checkbox" id="qAwake"><span class="track"></span><span class="label"><b>Keep this PC awake</b><span class="muted small">So it doesn't sleep while serving</span></span></label>
+      </div>
+    </div>
+  </section>
+
+  <!-- accounts -->
+  <section id="accounts">
+    <div class="toolbar"><h1>Accounts</h1><button id="addAccBtn"><svg><use href="#i-add"/></svg>Add account</button></div>
+    <p class="muted">Everyone gets their own library, history and reading progress. Admins can also manage accounts in the website (More → Settings → Account).</p>
+    <div class="list" id="accList"></div>
+  </section>
+
+  <!-- log -->
+  <section id="log-section" data-id="log">
+    <div class="toolbar"><h1>Log</h1>
+      <label class="switch" style="padding:0"><input type="checkbox" id="follow" checked><span class="track"></span><span class="label small">Follow</span></label>
+      <button class="tonal" id="copyLog"><svg><use href="#i-copy"/></svg>Copy</button>
+      <button class="tonal" id="openLogs"><svg><use href="#i-folder"/></svg>Log files</button>
+    </div>
+    <div id="log"></div>
+  </section>
+
+  <!-- settings -->
+  <section id="settings">
+    <div class="toolbar"><h1>Settings</h1><button id="saveBtn">Save</button></div>
+    <div class="card form">
+      <label class="field">Port<input type="number" id="sPort" min="1024" max="65535"><span class="muted small" style="font-weight:400">The site is at http://this-pc:port. Default 8080.</span></label>
+      <label class="field">Memory for extensions<input type="text" id="sMemory" placeholder="512m"><span class="muted small" style="font-weight:400">The extension runner's Java memory, like 512m or 1g.</span></label>
+      <div class="full">
+        <label class="switch"><input type="checkbox" id="sStartOnOpen"><span class="track"></span><span class="label"><b>Start the server when this app opens</b></span></label>
+        <label class="switch"><input type="checkbox" id="sTray"><span class="track"></span><span class="label"><b>Keep running in the tray when the window is closed</b><span class="muted small">Otherwise closing the window stops the server</span></span></label>
+        <label class="switch"><input type="checkbox" id="sAutostart"><span class="track"></span><span class="label"><b>Start with Windows</b></span></label>
+        <label class="switch"><input type="checkbox" id="sAwake"><span class="track"></span><span class="label"><b>Keep this PC awake while the server runs</b></span></label>
+        <label class="switch"><input type="checkbox" id="sBackups"><span class="track"></span><span class="label"><b>Nightly backups</b><span class="muted small">Accounts, libraries and extensions, in the data folder's backups folder</span></span></label>
+      </div>
+      <label class="field">Backups to keep<input type="number" id="sKeep" min="1" max="365"></label>
+      <div class="field">Data folder<div class="row"><span class="mono small grow selectable" id="dataDir" style="overflow:hidden;text-overflow:ellipsis"></span><button class="tonal" id="openData"><svg><use href="#i-folder"/></svg>Open</button></div><span class="muted small" style="font-weight:400">Accounts, libraries and extensions. Updates and uninstalling keep it.</span></div>
+      <label class="field full">More server settings<textarea id="sEnv" class="mono" placeholder="UPDATE_CHECK=0&#10;COVER_CACHE_MB=2048"></textarea><span class="muted small" style="font-weight:400">One NAME=value per line; the server's README lists them. The port and folders above always win.</span></label>
+    </div>
+  </section>
+</main>
+
+<!-- first-run wizard -->
+<div id="wizard">
+  <div class="wiz">
+    <div class="steps"><i class="on"></i><i></i><i></i><i></i></div>
+    <div class="step on fade-in" data-step="0">
+      <img class="logo" src="{{ICON}}" alt="" style="width:72px;height:72px">
+      <h1>Welcome to TachiyomiWeb Server</h1>
+      <p class="muted">This PC will host Tachiyomi Web: your manga and anime library, readable from any browser and from the app on your phone.</p>
+      <div class="feature"><svg><use href="#i-book"/></svg><div><b>Your own library</b><p class="muted small">Extensions, reading progress and history stay on this PC.</p></div></div>
+      <div class="feature"><svg><use href="#i-phone"/></svg><div><b>On every device</b><p class="muted small">Phones, tablets and other PCs on your Wi-Fi open it in the browser or the app.</p></div></div>
+      <div class="feature"><svg><use href="#i-people"/></svg><div><b>Accounts for everyone</b><p class="muted small">Each person gets their own library.</p></div></div>
+      <div class="buttons"><span></span><button data-next>Get started</button></div>
+    </div>
+    <div class="step" data-step="1">
+      <h1>Your admin account</h1>
+      <p class="muted">You'll sign in with this. Admins can add accounts for others later.</p>
+      <label class="field">Name<input type="text" id="wName" maxlength="32" autocomplete="off" spellcheck="false" placeholder="e.g. alex"><span class="muted small" style="font-weight:400">Lowercase letters, numbers, - and _.</span></label>
+      <label class="field">Password<input type="password" id="wPass" maxlength="200"></label>
+      <label class="field">Password again<input type="password" id="wPass2" maxlength="200"></label>
+      <p class="error small" id="wErr1"></p>
+      <div class="buttons"><button class="text" data-back>Back</button><button data-next id="wNext1">Next</button></div>
+    </div>
+    <div class="step" data-step="2">
+      <h1>A few choices</h1>
+      <label class="field">Port<input type="number" id="wPort" min="1024" max="65535" value="8080"><span class="muted small" style="font-weight:400">Keep 8080 unless another program uses it.</span></label>
+      <label class="switch"><input type="checkbox" id="wAutostart" checked><span class="track"></span><span class="label"><b>Start with Windows</b><span class="muted small">The server runs in the tray after you sign in</span></span></label>
+      <label class="switch"><input type="checkbox" id="wFirewall" checked><span class="track"></span><span class="label"><b>Let phones on my Wi-Fi connect</b><span class="muted small">Adds a Windows Firewall rule; Windows asks for permission</span></span></label>
+      <p class="error small" id="wErr2"></p>
+      <div class="buttons"><button class="text" data-back>Back</button><button id="wFinish">Set up and start</button></div>
+    </div>
+    <div class="step" data-step="3">
+      <h1>All set</h1>
+      <p class="muted">The server is starting. Open Tachiyomi Web and sign in as <b id="wDoneName"></b>.</p>
+      <div class="list" id="wUrls"></div>
+      <p class="muted small" id="wFwNote"></p>
+      <div class="buttons"><button class="text" id="wClose">Go to the dashboard</button><button id="wOpen"><svg><use href="#i-open"/></svg>Open in browser</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="scrim" id="dlg"><div class="dialog" id="dlgBox"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+let state = null;
+let seq = 0;
+const waiting = {};
+const post = (cmd, data = {}) => window.ipc.postMessage(JSON.stringify({ cmd, ...data }));
+const call = (cmd, data = {}) => new Promise((ok) => { const id = ++seq; waiting[id] = ok; post(cmd, { id, ...data }); });
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const icon = (n) => `<svg><use href="#i-${n}"/></svg>`;
+
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('on'), 2600);
+}
+function copy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  ta.remove();
+  toast('Copied');
+}
+
+// ---------- tabs ----------
+function go(tab) {
+  $$('nav a[data-tab]').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+  $$('section').forEach((s) => s.classList.toggle('on', (s.dataset.id || s.id) === tab));
+  if (tab === 'log' && $('#follow').checked) $('#log').scrollTop = 1e9;
+  if (tab === 'settings') fillSettings();
+  if (tab === 'accounts') post('accounts');
+}
+$$('nav a[data-tab]').forEach((a) => (a.onclick = () => go(a.dataset.tab)));
+document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
+$('#hideBtn').onclick = () => post('hide');
+
+// ---------- messages from the app ----------
+window.host = (m) => {
+  if (m.type === 'state') return render(m);
+  if (m.type === 'log') return addLog(m.lines, m.reset);
+  if (m.type === 'accounts') return renderAccounts(m.list);
+  if (m.type === 'result' && waiting[m.id]) { waiting[m.id](m); delete waiting[m.id]; }
+};
+
+function fmtUptime(s) {
+  if (s == null) return '';
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d ? `for ${d} d ${h % 24} h` : h ? `for ${h} h ${m % 60} min` : `for ${m} min`;
+}
+
+function render(s) {
+  const first = !state;
+  state = s;
+  $('#version').textContent = 'Version ' + s.version;
+  const dot = $('#dot');
+  dot.className = 'dot ' + ({ running: 'ok', starting: 'busy', stopping: 'busy', failed: 'bad' }[s.status] || '');
+  $('#statusText').textContent = {
+    running: `Running on port ${s.runningPort} ${fmtUptime(s.uptime)}`,
+    starting: 'Starting…',
+    stopping: 'Stopping…',
+    failed: 'Stopped with an error',
+    stopped: 'Stopped',
+  }[s.status];
+  const active = ['running', 'starting', 'stopping'].includes(s.status);
+  $('#startBtn').hidden = active;
+  $('#stopBtn').hidden = !active;
+  $('#restartBtn').hidden = !active;
+  $('#browserBtn').disabled = s.status !== 'running';
+  $('#errorBanner').hidden = s.status !== 'failed';
+  $('#errorText').textContent = s.error;
+  $('#noAccounts').hidden = !s.needsSetup || $('#wizard').classList.contains('on');
+
+  const urls = s.lan.length ? s.lan : [];
+  $('#lanList').innerHTML = urls.length
+    ? urls.map((u) => `<div class="url"><span class="mono selectable">${esc(u)}</span><button class="icon" title="Copy" data-copy="${esc(u)}">${icon('copy')}</button><button class="icon" title="Open" data-open="${esc(u)}">${icon('open')}</button></div>`).join('')
+    : '<p class="muted">This PC isn\'t connected to a network right now.</p>';
+  $('#localLink').textContent = s.local;
+  if (s.firewall === true) {
+    $('#fwText').textContent = 'Windows Firewall lets devices on private networks in. If a phone can\'t connect, make sure your Wi-Fi is set to Private in Windows Settings.';
+    $('#fwBtn').textContent = 'Remove rule';
+    $('#fwBtn').dataset.act = 'remove';
+  } else {
+    $('#fwText').textContent = 'If phones can\'t connect, Windows Firewall may be blocking them. Allowing it asks for administrator permission once.';
+    $('#fwBtn').textContent = 'Allow through firewall';
+    $('#fwBtn').dataset.act = 'add';
+  }
+  $('#extCount').textContent = s.extensions;
+  const r = { ready: ['ok', 'Ready'], starting: ['busy', 'Starting'], slow: ['bad', 'Not responding'], off: ['', 'Off'] }[s.runner] || ['', s.runner];
+  $('#runnerDot').className = 'dot ' + r[0];
+  $('#runnerText').textContent = r[1];
+  $('#javaText').textContent = s.javaBundled ? 'Uses the Java that came with TachiyomiWeb Server. Install extensions in the website: Browse → Extensions.' : 'Java 21 was not found next to this program: extensions need it.';
+  $('#qAutostart').checked = s.autostart;
+  $('#qAwake').checked = s.config.keepAwake;
+  if (first && s.needsSetup) openWizard();
+}
+
+// ---------- server page ----------
+$('#startBtn').onclick = () => post('start');
+$('#stopBtn').onclick = () => post('stop');
+$('#restartBtn').onclick = () => post('restart');
+$('#browserBtn').onclick = () => post('browser');
+$('#localLink').onclick = (e) => { e.preventDefault(); post('browser'); };
+document.addEventListener('click', (e) => {
+  const c = e.target.closest('[data-copy]');
+  if (c) copy(c.dataset.copy);
+  const o = e.target.closest('[data-open]');
+  if (o) post('open', { url: o.dataset.open });
+});
+$('#fwBtn').onclick = async () => {
+  const b = $('#fwBtn');
+  b.disabled = true;
+  const r = await call(b.dataset.act === 'remove' ? 'firewallRemove' : 'firewallAdd');
+  b.disabled = false;
+  toast(r.message);
+};
+async function saveQuick(change) {
+  const c = { ...state.config, ...change.config };
+  const r = await call('saveSettings', { config: c, autostart: change.autostart ?? state.autostart });
+  if (!r.ok) toast(r.message);
+}
+$('#qAutostart').onchange = (e) => saveQuick({ autostart: e.target.checked });
+$('#qAwake').onchange = (e) => saveQuick({ config: { keepAwake: e.target.checked } });
+
+// ---------- log ----------
+const logEl = $('#log');
+function addLog(lines, reset) {
+  if (reset) logEl.textContent = '';
+  const frag = document.createDocumentFragment();
+  for (const l of lines) {
+    const d = document.createElement('div');
+    d.textContent = l;
+    if (l.startsWith('— ')) d.className = 'note';
+    else if (/error|failed|exception/i.test(l)) d.className = 'err';
+    else if (l.startsWith('[runner]')) d.className = 'runner';
+    frag.appendChild(d);
+  }
+  logEl.appendChild(frag);
+  while (logEl.childNodes.length > 2000) logEl.firstChild.remove();
+  if ($('#follow').checked) logEl.scrollTop = 1e9;
+}
+$('#copyLog').onclick = () => copy(logEl.innerText);
+$('#openLogs').onclick = () => post('openLogs');
+
+// ---------- dialogs ----------
+function dialog(html, onOk) {
+  $('#dlgBox').innerHTML = html;
+  $('#dlg').classList.add('on');
+  const close = () => $('#dlg').classList.remove('on');
+  $('#dlgBox').querySelector('[data-cancel]').onclick = close;
+  const ok = $('#dlgBox').querySelector('[data-ok]');
+  const run = async () => {
+    ok.disabled = true;
+    const err = await onOk();
+    ok.disabled = false;
+    if (err) $('#dlgBox').querySelector('.error').textContent = err;
+    else close();
+  };
+  ok.onclick = run;
+  $('#dlgBox').onkeydown = (e) => { if (e.key === 'Enter') run(); if (e.key === 'Escape') close(); };
+  setTimeout(() => $('#dlgBox').querySelector('input')?.focus(), 30);
+}
+
+// ---------- accounts ----------
+function renderAccounts(list) {
+  $('#accList').innerHTML = list.length
+    ? list.map((a) => `<div class="item"><span class="avatar">${esc(a.name[0])}</span><div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="badge">ADMIN</span>' : ''}<div class="muted small">${a.created ? 'Since ' + new Date(a.created).toLocaleDateString() : ''}</div></div>
+      <button class="icon" title="New password" data-pw="${esc(a.name)}">${icon('key')}</button>
+      <button class="icon" title="${a.admin ? 'Remove admin' : 'Make admin'}" data-admin="${esc(a.name)}" data-on="${a.admin ? '' : '1'}">${icon('star')}</button>
+      <button class="icon" title="Remove" data-del="${esc(a.name)}">${icon('delete')}</button></div>`).join('')
+    : '<p class="muted">No accounts yet.</p>';
+}
+$('#addAccBtn').onclick = () =>
+  dialog(`<h2>Add an account</h2>
+    <label class="field">Name<input type="text" id="dName" maxlength="32" spellcheck="false"></label>
+    <label class="field">Password<input type="password" id="dPass" maxlength="200"></label>
+    <label class="switch"><input type="checkbox" id="dAdmin"><span class="track"></span><span class="label"><b>Admin</b><span class="muted small">Can manage accounts</span></span></label>
+    <p class="error small"></p><div class="buttons"><button class="text" data-cancel>Cancel</button><button data-ok>Add</button></div>`,
+    async () => {
+      const r = await call('addAccount', { name: $('#dName').value.trim(), password: $('#dPass').value, admin: $('#dAdmin').checked });
+      if (!r.ok) return r.message;
+      toast(r.message);
+      post('accounts');
+    });
+$('#accList').onclick = (e) => {
+  const pw = e.target.closest('[data-pw]');
+  const ad = e.target.closest('[data-admin]');
+  const del = e.target.closest('[data-del]');
+  if (pw) {
+    const name = pw.dataset.pw;
+    dialog(`<h2>New password for ${esc(name)}</h2><label class="field">Password<input type="password" id="dPass" maxlength="200"></label>
+      <p class="muted small">Their devices are signed out.</p><p class="error small"></p><div class="buttons"><button class="text" data-cancel>Cancel</button><button data-ok>Change</button></div>`,
+      async () => { const r = await call('setPassword', { name, password: $('#dPass').value }); if (!r.ok) return r.message; toast(r.message); });
+  } else if (ad) {
+    call('setAdmin', { name: ad.dataset.admin, admin: !!ad.dataset.on }).then((r) => { toast(r.message); post('accounts'); });
+  } else if (del) {
+    const name = del.dataset.del;
+    dialog(`<h2>Remove ${esc(name)}?</h2><p class="muted">They can't sign in any more. Their synced library stays in the data folder until you delete it.</p>
+      <p class="error small"></p><div class="buttons"><button class="text" data-cancel>Cancel</button><button class="danger" data-ok>Remove</button></div>`,
+      async () => { const r = await call('removeAccount', { name }); if (!r.ok) return r.message; toast('Removed ' + name); post('accounts'); });
+  }
+};
+
+// ---------- settings ----------
+function fillSettings() {
+  if (!state) return;
+  const c = state.config;
+  $('#sPort').value = c.port;
+  $('#sMemory').value = c.runnerMemory;
+  $('#sStartOnOpen').checked = c.startOnOpen;
+  $('#sTray').checked = c.closeToTray;
+  $('#sAutostart').checked = state.autostart;
+  $('#sAwake').checked = c.keepAwake;
+  $('#sBackups').checked = c.backups;
+  $('#sKeep').value = c.backupKeep;
+  $('#sEnv').value = c.extraEnv;
+  $('#dataDir').textContent = state.dataDir;
+}
+$('#saveBtn').onclick = async () => {
+  const port = Number($('#sPort').value);
+  if (!(port >= 1024 && port <= 65535)) return toast('Pick a port from 1024 to 65535');
+  const config = {
+    ...state.config,
+    port,
+    runnerMemory: $('#sMemory').value.trim(),
+    startOnOpen: $('#sStartOnOpen').checked,
+    closeToTray: $('#sTray').checked,
+    keepAwake: $('#sAwake').checked,
+    backups: $('#sBackups').checked,
+    backupKeep: Math.max(1, Number($('#sKeep').value) || 7),
+    extraEnv: $('#sEnv').value,
+  };
+  const r = await call('saveSettings', { config, autostart: $('#sAutostart').checked });
+  toast(r.message);
+};
+$('#openData').onclick = () => post('openData');
+
+// ---------- wizard ----------
+let step = 0;
+function openWizard() { $('#wizard').classList.add('on'); showStep(0); }
+function showStep(n) {
+  step = n;
+  $$('.wiz .step').forEach((s) => s.classList.toggle('on', Number(s.dataset.step) === n));
+  $$('.wiz .step.on').forEach((s) => { s.classList.remove('fade-in'); void s.offsetWidth; s.classList.add('fade-in'); });
+  $$('.steps i').forEach((d, i) => d.classList.toggle('on', i <= n));
+  setTimeout(() => $('.wiz .step.on input')?.focus(), 30);
+}
+$$('[data-back]').forEach((b) => (b.onclick = () => showStep(step - 1)));
+$$('[data-next]').forEach((b) => (b.onclick = () => {
+  if (step === 1) {
+    const name = $('#wName').value.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name)) return ($('#wErr1').textContent = 'Use lowercase letters, numbers, - and _ (start with a letter or number).');
+    if ($('#wPass').value.length < 8) return ($('#wErr1').textContent = 'Use at least 8 characters for the password.');
+    if ($('#wPass').value !== $('#wPass2').value) return ($('#wErr1').textContent = "The passwords don't match.");
+    $('#wErr1').textContent = '';
+  }
+  showStep(step + 1);
+}));
+$('#wizard').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const b = $('.wiz .step.on [data-next], .wiz .step.on #wFinish');
+  b?.click();
+});
+$('#wName').addEventListener('input', (e) => (e.target.value = e.target.value.toLowerCase()));
+$('#wFinish').onclick = async () => {
+  const port = Number($('#wPort').value);
+  if (!(port >= 1024 && port <= 65535)) return ($('#wErr2').textContent = 'Pick a port from 1024 to 65535.');
+  const b = $('#wFinish');
+  b.disabled = true;
+  b.textContent = 'Setting up…';
+  const name = $('#wName').value.trim().toLowerCase();
+  const r = await call('setup', { name, password: $('#wPass').value, port, autostart: $('#wAutostart').checked });
+  b.disabled = false;
+  b.textContent = 'Set up and start';
+  if (!r.ok) return ($('#wErr2').textContent = r.message);
+  $('#wPass').value = $('#wPass2').value = '';
+  $('#wDoneName').textContent = name;
+  const urls = [`http://localhost:${port}`, ...(state?.lan.map((u) => u.replace(/:\d+$/, ':' + port)) ?? [])];
+  $('#wUrls').innerHTML = urls.map((u) => `<div class="url"><span class="mono selectable">${esc(u)}</span><button class="icon" title="Copy" data-copy="${esc(u)}">${icon('copy')}</button></div>`).join('');
+  showStep(3);
+  if ($('#wFirewall').checked) {
+    $('#wFwNote').textContent = 'Windows is asking for permission to let devices on your Wi-Fi in…';
+    const f = await call('firewallAdd');
+    $('#wFwNote').textContent = f.message;
+  }
+};
+$('#wOpen').onclick = () => post('browser');
+$('#wClose').onclick = () => { $('#wizard').classList.remove('on'); render(state); };
+
+// ---------- start ----------
+setInterval(() => { if (!document.hidden) post('refresh'); }, 3000);
+document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea, .selectable')) e.preventDefault(); });
+post('ready');
+</script>
+</body>
+</html>

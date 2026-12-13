@@ -4,7 +4,14 @@ A manga reader for the browser, based on Tachiyomi: the website, its server, and
 runs Tachiyomi extensions. Run it on a computer or server, then open it from any browser, or from the
 Android and Windows apps.
 
-## With Docker (recommended)
+## On Windows (easiest)
+
+You don't need this zip: download `TachiyomiWeb-Server-Setup-v….exe` from the same release and run it. It installs
+the server with Node.js and Java included, and **TachiyomiWeb Server** (in the Start menu) makes your account, starts
+the server and shows the addresses to open on your phone. Your data is kept in
+`%LOCALAPPDATA%\TachiyomiWeb Server\data`.
+
+## With Docker (recommended on Linux and NAS boxes)
 
 ```sh
 docker compose up -d --build

@@ -1,0 +1,22 @@
+[package]
+name = "server-manager"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "TachiyomiWeb Server for Windows: runs the Tachiyomi Web server, with a first-run wizard, tray icon and accounts"
+
+[[bin]]
+name = "TachiyomiWebServer"
+path = "src/main.rs"
+
+[dependencies]
+shared = { path = "../shared" }
+tao.workspace = true
+wry.workspace = true
+tray-icon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+if-addrs = "0.16"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

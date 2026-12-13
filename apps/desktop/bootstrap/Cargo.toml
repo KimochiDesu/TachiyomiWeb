@@ -1,0 +1,9 @@
+[package]
+name = "bootstrap"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The TachiyomiWeb Server setup file: unpacks setup's window program from its payload and runs it"
+
+[dependencies]
+shared = { path = "../shared" }

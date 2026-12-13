@@ -1,4 +1,4 @@
-# Builds a release when a version tag (v1.2.3) is pushed: the server zip and the Android app, uploaded to the
+# Builds a release when a version tag (v1.2.3) is pushed: the server zip, the Android app and the Windows downloads, uploaded to the
 # GitHub release of that tag with release/NOTES.md as its text. See RELEASING.md.
 name: Release
 
@@ -73,3 +73,10 @@ jobs:
       - name: Forget the signing key
         if: always()
         run: rm -rf apps/android/signing
+
+  # the Windows setup file and desktop app, built on GitHub's Windows machines and added to the same release
+  windows:
+    needs: release
+    uses: ./.github/workflows/windows.yml
+    with:
+      release: ${{ github.ref_name }}

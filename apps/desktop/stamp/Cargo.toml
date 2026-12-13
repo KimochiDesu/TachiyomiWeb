@@ -1,0 +1,9 @@
+[package]
+name = "stamp"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Build helper: puts the app icon and a manifest into Windows programs"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

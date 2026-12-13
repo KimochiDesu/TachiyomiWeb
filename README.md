@@ -53,6 +53,12 @@ Not affiliated with Mihon, Tachiyomi or any of those sites.
 
 ## Quick start
 
+**On a Windows PC**: download `TachiyomiWeb-Server-Setup-v….exe` from the [latest release](https://github.com/KimochiDesu/TachiyomiWeb/releases/latest)
+and run it. It installs everything the server needs (Node.js and Java come with it) and opens **TachiyomiWeb Server**,
+which makes your account, starts the server and shows the address to open on your phone. See [On Windows](#on-windows) below.
+
+**On any computer or server, with Docker**:
+
 1. Download `TachiyomiWeb-Server-v….zip` from the [latest release](https://github.com/KimochiDesu/TachiyomiWeb/releases/latest)
    and unzip it on the computer or server that will keep your library.
 2. Start it with Docker and add yourself as the first (admin) account:
@@ -70,6 +76,35 @@ Not affiliated with Mihon, Tachiyomi or any of those sites.
 The rest of this page is the full guide.
 
 ## Running it on your server
+
+### On Windows
+
+`TachiyomiWeb-Server-Setup-v….exe` installs the server for you, without Docker, a terminal or administrator rights:
+
+<p align="center">
+  <img src="site/images/windows-server.jpg" width="560" alt="TachiyomiWeb Server: the server running, with the address to open on phones">
+  <img src="site/images/windows-setup.jpg" width="260" alt="The setup">
+</p>
+
+- It installs into `%LOCALAPPDATA%\Programs\TachiyomiWeb Server` (you can pick another folder), with its own Node.js
+  and Java runtime, and adds **TachiyomiWeb Server** to the Start menu (and the desktop, if you like).
+- On first start, **TachiyomiWeb Server** asks for your admin account and the port (8080), then starts the server.
+- Its window shows whether the server runs, how many extensions are installed, and the addresses to open on phones and
+  other PCs on the same Wi-Fi (`http://<this PC>:<port>`), with copy and open buttons. **Open in browser** opens the site.
+- **Allow through firewall** adds a Windows Firewall rule for the server so other devices can reach it (Windows asks
+  for administrator permission for that one step).
+- **Accounts** adds people, sets new passwords, makes admins and removes accounts. **Log** shows what the server says.
+- **Settings**: port, start the server when the app opens, keep running in the tray when the window is closed,
+  start with Windows (in the tray, with the server running), keep the PC awake while serving, the runner's memory,
+  nightly backups and how many to keep, and extra settings as `NAME=value` lines (the variables in the table below).
+- Closing the window keeps the server running in the tray (right-click the icon to open, stop or quit).
+
+Your accounts, libraries, extensions and backups live in `%LOCALAPPDATA%\TachiyomiWeb Server\data`. Installing a new
+version over the old one keeps them, and so does uninstalling (Settings → Apps), unless you tick **Delete my data** there.
+Run the setup file with `--quiet` to install without a window (`--dir <folder>`, `--no-desktop`, `--launch`), and
+`uninstall.exe --quiet [--delete-data]` to remove it the same way.
+
+### Anywhere else
 
 Without Docker, you need **Node.js 20+** and, for extensions, a **Java 21 JDK** and **Gradle 9**. (On this machine both are unpacked in `.tools/`, and the scripts find them there.)
 
@@ -192,9 +227,25 @@ updates must be signed with the same key. It installs over the earlier WebView a
 
 ### Windows
 
-A window onto your server (its address is asked on first start), with its own sign-in and storage:
-`apps/windows/build.ps1` → `apps/windows/out/TachiyomiWeb-Windows.zip`. Unzip anywhere and run `TachiyomiWeb.exe`.
-Uses the WebView2 runtime built into Windows 10/11. Change the server from the window menu (Alt+Space or right-click the title bar). F11 is full screen.
+**TachiyomiWeb** (`TachiyomiWeb-Desktop-Windows-v….zip`): a window onto your server, with its own sign-in and storage.
+Unzip it anywhere and run `TachiyomiWeb.exe`; it asks for your server's address on first start. Uses the WebView2
+runtime built into Windows 10/11. Change the server from the window menu (Alt+Space or right-click the title bar) or with
+Ctrl+Shift+S, F11 is full screen, and when the server can't be reached it says so, with **Try again** and **Change server**.
+
+### Building the Windows programs
+
+The desktop programs are written in Rust, in `apps/desktop/`: the desktop app (`reader`), the server manager
+(`server-manager`), the setup and uninstaller (`setup`, started by the small `bootstrap` that carries the files), and
+`stamp`, which puts the icon into them. With Node.js, [Rust](https://rustup.rs), a Java 21 JDK and Gradle 9:
+
+```powershell
+node scripts/build-desktop.mjs
+```
+
+builds the website, the extension runner and the programs, downloads Node.js and the Java runtime (pinned versions,
+checked against their SHA-256), and writes `TachiyomiWeb-Server-Setup-v<version>.exe` and
+`TachiyomiWeb-Desktop-Windows-v<version>.zip` to `apps/desktop/out/`. `--no-site` reuses the website and runner already
+built. Tagged releases build them on GitHub (`.github/workflows/windows.yml`), which can also be run by hand.
 
 ## Releases
 
