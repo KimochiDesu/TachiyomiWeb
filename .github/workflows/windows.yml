@@ -1,10 +1,16 @@
 # Builds the Windows downloads (scripts/build-desktop.mjs): the server's setup file and the desktop app.
-# Run by hand (Actions → Windows → Run workflow) to get them as a workflow artifact, or by release.yml,
-# which passes the release tag: they are then attached to that release and added to its SHA256SUMS.txt.
+# Run by hand (Actions → Windows → Run workflow) to get them as a workflow artifact, or to attach them to an
+# existing release by giving its tag; release.yml runs it with the tag of the release it made. Attached files are
+# also added to the release's SHA256SUMS.txt.
 name: Windows
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Tag of a GitHub release to attach the files to (e.g. v1.3.1); empty for a workflow artifact only
+        type: string
+        required: false
   workflow_call:
     inputs:
       release:
