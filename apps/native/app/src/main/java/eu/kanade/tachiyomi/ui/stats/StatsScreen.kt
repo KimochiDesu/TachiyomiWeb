@@ -60,6 +60,8 @@ class StatsScreen : Screen() {
             StatsScreenContent(
                 state = state as? StatsScreenState.Success ?: return@Scaffold,
                 paddingValues = paddingValues,
+                // Tachiyomi Web: activity (streaks, the last 12 weeks) and anime, as the website's Stats
+                extra = { TwStatsSections() },
             )
         }
     }

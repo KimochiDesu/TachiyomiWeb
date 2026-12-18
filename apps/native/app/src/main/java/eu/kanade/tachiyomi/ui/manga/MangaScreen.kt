@@ -107,6 +107,8 @@ class MangaScreen(
         val context = LocalContext.current
         val haptic = LocalHapticFeedback.current
         val scope = rememberCoroutineScope()
+        var twShareChoice by remember { mutableStateOf(false) }
+        var twRecommend by remember { mutableStateOf(false) }
         val lifecycleOwner = LocalLifecycleOwner.current
         val screenModel = rememberScreenModel {
             MangaScreenModel(context, lifecycleOwner.lifecycle, mangaId, fromSource, smartSearchConfig != null)
@@ -146,6 +148,34 @@ class MangaScreen(
                 .launchIn(this)
         }
         // SY <--
+
+        if (twShareChoice) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { twShareChoice = false },
+                title = { androidx.compose.material3.Text("Share") },
+                text = {
+                    androidx.compose.foundation.layout.Column {
+                        androidx.compose.material3.TextButton(onClick = {
+                            twShareChoice = false
+                            twRecommend = true
+                        }) { androidx.compose.material3.Text("Recommend to people on your server") }
+                        androidx.compose.material3.TextButton(onClick = {
+                            twShareChoice = false
+                            shareManga(context, screenModel.manga, screenModel.source)
+                        }) { androidx.compose.material3.Text("Share the link") }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { twShareChoice = false }) { androidx.compose.material3.Text("Cancel") } },
+            )
+        }
+        if (twRecommend) {
+            val m = successState.manga
+            eu.kanade.tachiyomi.ui.anime.SocialPeopleDialog("Recommend “${m.title}”", "Send", withNote = true, onDismiss = { twRecommend = false }) { to, note ->
+                eu.kanade.tachiyomi.data.anime.TwSocial.share(to, eu.kanade.tachiyomi.data.anime.TwSocial.seriesOf(m), note)
+                context.toast("Sent: they'll see it under Social")
+            }
+        }
 
         MangaScreen(
             state = successState,
@@ -198,7 +228,10 @@ class MangaScreen(
             onContinueReading = { continueReading(context, screenModel.getNextUnreadChapter()) },
             onSearch = { query, global -> scope.launch { performSearch(navigator, query, global) } },
             onCoverClicked = screenModel::showCoverDialog,
-            onShareClicked = { shareManga(context, screenModel.manga, screenModel.source) }.takeIf { isHttpSource },
+            // Tachiyomi Web: signed in, Share also offers to recommend it to people on your server
+            onShareClicked = {
+                if (eu.kanade.tachiyomi.data.anime.TwSocial.enabled) twShareChoice = true else shareManga(context, screenModel.manga, screenModel.source)
+            }.takeIf { isHttpSource },
             onDownloadActionClicked = screenModel::runDownloadAction.takeIf { !successState.source.isLocalOrStub() },
             onEditCategoryClicked = screenModel::showChangeCategoryDialog.takeIf { successState.manga.favorite },
             onEditFetchIntervalClicked = screenModel::showSetFetchIntervalDialog.takeIf {

@@ -138,6 +138,15 @@ class SocialScreen : Screen() {
                 TopAppBar(
                     navigationIcon = { IconButton(onClick = { navigator.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
                     title = { Text("Social") },
+                    actions = {
+                        if (s.admin) {
+                            IconButton(onClick = { navigator.push(SocialReportsScreen()) }) {
+                                androidx.compose.material3.BadgedBox(badge = {
+                                    if (s.openReports > 0) androidx.compose.material3.Badge { Text("${s.openReports}") }
+                                }) { Icon(Icons.Outlined.Flag, contentDescription = "Reports (${s.openReports} open)") }
+                            }
+                        }
+                    },
                 )
             },
         ) { padding ->
@@ -215,8 +224,14 @@ class SocialScreen : Screen() {
                                             }
                                             navigator.push(AnimeDetailsScreen(rec.id))
                                         } else {
-                                            // manga: find it in your manga sources
-                                            navigator.push(eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen(sh.series.title))
+                                            // manga: open it from its source, as on the website; else find it by its title
+                                            val id = TwSocial.localManga(sh.series)
+                                            if (id != null) {
+                                                navigator.push(eu.kanade.tachiyomi.ui.manga.MangaScreen(id))
+                                            } else {
+                                                context.toast("Its extension isn't installed on this phone: searching for it")
+                                                navigator.push(eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen(sh.series.title))
+                                            }
                                         }
                                     }.onFailure { context.toast(it.message ?: "Couldn't open it") }
                                 }
@@ -848,6 +863,117 @@ class SocialChatScreen(private val with: String) : Screen() {
                 )
             }
           }
+        }
+    }
+}
+
+/** Admins: what people reported in Social (as Settings → Account on the website). */
+class SocialReportsScreen : Screen() {
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val s by TwSocial.state.collectAsState()
+        var reports by remember { mutableStateOf<List<TwSocial.Report>?>(null) }
+        var showDone by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(s.openReports) {
+            runCatching { TwSocial.reports() }
+                .onSuccess { reports = it }
+                .onFailure {
+                    reports = emptyList()
+                    context.toast(it.message ?: "Couldn't load the reports")
+                }
+        }
+        SocialOverlays()
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    navigationIcon = { IconButton(onClick = { navigator.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                    title = { Text("Reports") },
+                )
+            },
+        ) { padding ->
+            val list = reports
+            when {
+                list == null -> Unit
+                list.isEmpty() -> Box(Modifier.padding(padding).fillMaxSize()) {
+                    Empty("Nobody reported anything", "People report accounts and messages from Social; they show up here.", null, null)
+                }
+                else -> {
+                    val open = list.filter { it.status == "open" }
+                    val done = list.filter { it.status != "open" }
+                    LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        if (open.isEmpty()) item { Text("Nothing open.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        items((if (showDone) open + done else open), key = { it.id }) { r ->
+                            ReportRow(r) { action ->
+                                scope.launch {
+                                    runCatching { TwSocial.actOnReport(r.id, action) }
+                                        .onSuccess { updated ->
+                                            reports = reports?.map { if (it.id == r.id) updated else it }
+                                            context.toast(
+                                                when (action) {
+                                                    "delete-message" -> "Message deleted"
+                                                    "resolve" -> "Marked as handled"
+                                                    else -> "Dismissed"
+                                                },
+                                            )
+                                        }
+                                        .onFailure { context.toast(it.message ?: "Couldn't do it") }
+                                }
+                            }
+                        }
+                        if (done.isNotEmpty()) {
+                            item {
+                                TextButton(onClick = { showDone = !showDone }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                    Text(if (showDone) "Hide handled reports" else "Show handled reports (${done.size})")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ReportRow(r: TwSocial.Report, act: (String) -> Unit) {
+        val open = r.status == "open"
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            PersonPicture(TwSocial.person(r.user))
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(TwSocial.name(r.user), fontWeight = FontWeight.SemiBold)
+                Text(
+                    "reported by ${TwSocial.name(r.from)} · ${timeText(r.at)}",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (r.messageText != null) {
+                    Text(
+                        "“${r.messageText}”${if (r.inEveryone) " (in Everyone)" else " (in a private chat)"}",
+                        fontStyle = FontStyle.Italic, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                Text(r.reason.ifBlank { "No reason given" }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+                if (open) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        if (r.messageText != null) {
+                            androidx.compose.material3.AssistChip(onClick = { act("delete-message") }, label = { Text("Delete message") })
+                        }
+                        androidx.compose.material3.AssistChip(onClick = { act("resolve") }, label = { Text("Handled") })
+                        androidx.compose.material3.AssistChip(onClick = { act("dismiss") }, label = { Text("Dismiss") })
+                    }
+                } else {
+                    Text(
+                        (if (r.status == "resolved") "Handled" else "Dismissed") + (r.by?.let { " by ${TwSocial.name(it)}" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

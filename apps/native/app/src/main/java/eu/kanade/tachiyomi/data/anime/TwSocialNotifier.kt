@@ -99,6 +99,17 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                     notifyInvite(context, p, reminder = true)
                 }
             }
+            // admins: new reports
+            val reportsKey = "reports:$me"
+            if (s.admin && s.openReports > prefs.getInt(reportsKey, 0)) {
+                show(context, "reports", null) {
+                    setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                    setContentTitle(if (s.openReports == 1) "1 report to look at" else "${s.openReports} reports to look at")
+                    setContentText("People reported messages or accounts in Social")
+                }
+            }
+            if (s.openReports == 0) cancelTag(context, "reports")
+            edit.putInt(reportsKey, s.openReports)
             prefs.all.keys.filter { it.startsWith("remind:") && s.invites.none { p -> "remind:${p.id}" == it } }.forEach { edit.remove(it) }
             known.filter { id -> s.invites.none { it.id == id } }.forEach { cancelTag(context, "party:$it") }
             edit.putStringSet("invites:$me", s.invites.map { it.id }.toSet())

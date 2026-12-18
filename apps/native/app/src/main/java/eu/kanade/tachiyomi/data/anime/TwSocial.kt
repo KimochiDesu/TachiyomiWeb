@@ -92,6 +92,22 @@ object TwSocial {
         val typing: Map<String, Pair<String, Long>> = emptyMap(),
         /** what you recommended (to see how people answered) */
         val sent: List<Share> = emptyList(),
+        /** an admin of the server: sees the reports */
+        val admin: Boolean = false,
+        val openReports: Int = 0,
+    )
+
+    /** A report to the admins: about [user], or one of their messages ([message]: id, text, where). */
+    data class Report(
+        val id: String,
+        val from: String,
+        val user: String,
+        val messageText: String?,
+        val inEveryone: Boolean,
+        val reason: String,
+        val at: Long,
+        val status: String,
+        val by: String?,
     )
 
     /** the conversation on screen: its messages count as read and don't notify */
@@ -203,6 +219,8 @@ object TwSocial {
                     Conversation(c.getString("with"), message(c.getJSONObject("last")), c.optInt("unread"), c.optLong("theirRead"))
                 },
                 sent = (0 until sent.length()).map { share(sent.getJSONObject(it)) },
+                admin = o.optBoolean("admin"),
+                openReports = o.optInt("openReports"),
                 mutes = strings(o.optJSONArray("mutes")).toSet(),
             )
         }.onFailure { _state.value = _state.value.copy(available = false) }
@@ -257,6 +275,10 @@ object TwSocial {
             }
             "seen" -> scope.launch { load() }
             "mutes" -> _state.value = _state.value.copy(mutes = strings(ev.optJSONArray("mutes")).toSet())
+            "report" -> {
+                _state.value = _state.value.copy(openReports = _state.value.openReports + 1)
+                notifyNew()
+            }
             "typing" -> {
                 val with = ev.optString("with")
                 val until = System.currentTimeMillis() + 6000
@@ -413,6 +435,27 @@ object TwSocial {
             }
     }
 
+    private fun report(o: JSONObject): Report {
+        val m = o.optJSONObject("message")
+        return Report(
+            o.getString("id"), o.optString("from"), o.optString("user"), m?.optString("text"), m?.optString("conversation") == EVERYONE,
+            o.optString("reason"), o.optLong("at"), o.optString("status"), o.optString("by").ifBlank { null },
+        )
+    }
+
+    /** Admins: the reports, newest first. */
+    suspend fun reports(): List<Report> = withContext(Dispatchers.IO) {
+        val a = call("GET", "/reports").optJSONArray("reports") ?: JSONArray()
+        (0 until a.length()).map { report(a.getJSONObject(it)) }
+    }
+
+    /** Admins: "delete-message", "resolve" or "dismiss". */
+    suspend fun actOnReport(id: String, action: String): Report = withContext(Dispatchers.IO) {
+        val r = report(call("POST", "/reports/$id", JSONObject().put("action", action)).getJSONObject("report"))
+        load()
+        r
+    }
+
     /** Tell the server's admins about an account, or one of its messages. */
     suspend fun report(user: String, reason: String, message: String? = null) = withContext(Dispatchers.IO) {
         val body = JSONObject().put("user", user).put("reason", reason)
@@ -427,8 +470,43 @@ object TwSocial {
         dismissInvite(id)
     }
 
-    suspend fun share(to: List<String>, series: Series, note: String) = withContext(Dispatchers.IO) {
-        call("POST", "/share", JSONObject().put("to", JSONArray(to)).put("items", JSONArray().put(series.toJson())).put("note", note))
+    suspend fun share(to: List<String>, series: Series, note: String) = share(to, listOf(series), note)
+
+    /** Sends series (manga or anime, up to 50) to people: they show up under For you for them. */
+    suspend fun share(to: List<String>, items: List<Series>, note: String) = withContext(Dispatchers.IO) {
+        val list = JSONArray()
+        items.take(50).forEach { list.put(it.toJson()) }
+        call("POST", "/share", JSONObject().put("to", JSONArray(to)).put("items", list).put("note", note))
+        load()
+    }
+
+    /** A manga as Social shares it: the website opens it with the same source and address. */
+    fun seriesOf(m: tachiyomi.domain.manga.model.Manga): Series {
+        val source = Injekt.get<tachiyomi.domain.source.service.SourceManager>().get(m.source)
+        return Series(
+            m.source.toString(), m.url, m.title, m.thumbnailUrl, m.author,
+            source?.let { s -> s.name + if (s.lang.isNotBlank() && s.lang != "all") " (${s.lang.uppercase()})" else "" },
+            "manga",
+        )
+    }
+
+    /**
+     * A recommended manga in this phone's library database (added if needed, not to the library itself), to open it;
+     * null when its extension isn't installed here.
+     */
+    suspend fun localManga(series: Series): Long? = withContext(Dispatchers.IO) {
+        val sourceId = series.sourceId.toLongOrNull() ?: return@withContext null
+        val sources = Injekt.get<tachiyomi.domain.source.service.SourceManager>()
+        if (sources.get(sourceId) == null || sources.get(sourceId) is tachiyomi.domain.source.model.StubSource) return@withContext null
+        Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(series.url, sourceId)?.let { return@withContext it.id }
+        Injekt.get<tachiyomi.domain.manga.interactor.NetworkToLocalManga>()(
+            tachiyomi.domain.manga.model.Manga.create().copy(
+                url = series.url,
+                ogTitle = series.title,
+                source = sourceId,
+                ogThumbnailUrl = series.thumbnailUrl?.takeIf { it.startsWith("http") },
+            ),
+        ).id
     }
 
     suspend fun markSeen() = withContext(Dispatchers.IO) {

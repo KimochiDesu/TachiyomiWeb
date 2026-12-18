@@ -32,8 +32,23 @@ function serverRoutes(): Plugin {
   };
 }
 
+/**
+ * offline-files.json: every file of the build, so the service worker saves them all up front. Without it a screen
+ * loaded on demand (Downloads, Settings…) and never opened online wouldn't open offline.
+ */
+function offlineFiles(): Plugin {
+  return {
+    name: 'tachiyomi-web-offline-files',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map') && f !== 'index.html').map((f) => '/' + f);
+      this.emitFile({ type: 'asset', fileName: 'offline-files.json', source: JSON.stringify(files) });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), serverRoutes()],
+  plugins: [react(), serverRoutes(), offlineFiles()],
   // the version the site shows (About), from package.json like the app's
   define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) },
   // .tools holds the SDKs and the running emulator, whose locked files crash the watcher

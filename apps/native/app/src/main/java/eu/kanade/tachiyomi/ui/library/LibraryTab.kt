@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -105,6 +106,22 @@ data object LibraryTab : Tab {
         val state by screenModel.state.collectAsState()
 
         val snackbarHostState = remember { SnackbarHostState() }
+        // Tachiyomi Web: the selected manga to recommend to people on your server
+        var twRecommend by remember { androidx.compose.runtime.mutableStateOf<List<tachiyomi.domain.manga.model.Manga>?>(null) }
+        twRecommend?.let { list ->
+            if (list.isEmpty()) {
+                twRecommend = null
+                context.toast("Local and merged entries can't be recommended")
+            } else {
+                eu.kanade.tachiyomi.ui.anime.SocialPeopleDialog(
+                    if (list.size == 1) "Recommend “${list[0].title}”" else "Recommend ${list.size} series", "Send",
+                    withNote = true, onDismiss = { twRecommend = null },
+                ) { to, note ->
+                    eu.kanade.tachiyomi.data.anime.TwSocial.share(to, list.map { eu.kanade.tachiyomi.data.anime.TwSocial.seriesOf(it) }, note)
+                    context.toast("Sent: they'll see it under Social")
+                }
+            }
+        }
 
         val onClickRefresh: (Category?) -> Boolean = { category ->
             // SY -->
@@ -208,6 +225,10 @@ data object LibraryTab : Tab {
                     onClickAddToMangaDex = screenModel::syncMangaToDex.takeIf { state.showAddToMangadex },
                     onClickResetInfo = screenModel::resetInfo.takeIf { state.showResetInfo },
                     // SY <--
+                    onClickRecommend = {
+                        twRecommend = state.selectedManga.filter { it.source != MERGED_SOURCE_ID && !it.isLocal() }
+                        screenModel.clearSelection()
+                    }.takeIf { eu.kanade.tachiyomi.data.anime.TwSocial.enabled },
                 )
             },
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },

@@ -32,6 +32,7 @@ import kotlin.time.toDuration
 fun StatsScreenContent(
     state: StatsScreenState.Success,
     paddingValues: PaddingValues,
+    extra: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
 ) {
     LazyColumn(
         contentPadding = paddingValues,
@@ -40,6 +41,7 @@ fun StatsScreenContent(
         item {
             OverviewSection(state.overview)
         }
+        extra?.invoke(this)
         item {
             TitlesStats(state.titles)
         }

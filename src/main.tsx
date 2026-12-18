@@ -22,6 +22,13 @@ prepareAccount()
   );
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  window.addEventListener('load', () =>
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then(() => navigator.serviceWorker.ready)
+      // save the whole site for offline use (only what's missing is fetched)
+      .then((reg) => reg.active?.postMessage({ type: 'save-offline' }))
+      .catch(() => {}),
+  );
 }
 navigator.storage?.persist?.().catch(() => {});

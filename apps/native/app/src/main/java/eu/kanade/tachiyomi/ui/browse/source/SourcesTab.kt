@@ -57,6 +57,12 @@ fun Screen.sourcesTab(
                             icon = Icons.Outlined.FilterList,
                             onClick = { navigator.push(SourcesFilterScreen()) },
                         ),
+                    ).plus(
+                        // Tachiyomi Web: which sources work, as on the website
+                        AppBar.OverflowAction(
+                            title = "Source health",
+                            onClick = { navigator.push(SourceHealthScreen()) },
+                        ),
                     )
                 }
                 else -> it

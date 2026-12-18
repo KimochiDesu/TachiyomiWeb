@@ -413,6 +413,9 @@ export async function handleSocial(req, res, path) {
         sent: data.shares.filter((s) => s.from === me).sort((a, b) => b.at - a.at).slice(0, 100),
         conversations: conversations(me),
         mutes: data.mutes[me] ?? [],
+        // admins see the reports (and how many are open)
+        admin: !!req.user?.admin,
+        openReports: req.user?.admin ? data.reports.filter((r) => r.status === 'open').length : 0,
         // watch parties you're invited to and not in
         invites: (sweepParties(), [...parties.values()].filter((p) => p.invited.has(me) && !p.members.has(me)).map(partyView)),
       });

@@ -1,10 +1,30 @@
 // Offline app shell for Tachiyomi Web. Pages/covers of downloaded chapters live in IndexedDB.
-const CACHE = 'tachiyomi-web-v5';
+// Every file of the build (offline-files.json) is saved up front, and again after each update of the site, so the
+// whole site opens without a connection, not just the screens already opened.
+const CACHE = 'tachiyomi-web-v6';
+
+/** Saves the files of the current build that aren't saved yet, and drops those of older builds. */
+async function saveAll() {
+  const res = await fetch('/offline-files.json', { cache: 'no-store' });
+  if (!res.ok) return;
+  const files = await res.json();
+  const c = await caches.open(CACHE);
+  const have = await c.keys();
+  const wanted = new Set(files);
+  await Promise.all(have.filter((r) => new URL(r.url).pathname.startsWith('/assets/') && !wanted.has(new URL(r.url).pathname)).map((r) => c.delete(r)));
+  const saved = new Set(have.map((r) => new URL(r.url).pathname));
+  await Promise.all(files.filter((f) => !saved.has(f)).map((f) => c.add(f).catch(() => {})));
+}
 // answered live by the server every time: never cached here (/__ is sign-in and accounts)
 const LIVE = ['/proxy', '/ext/', '/sync', '/recs', '/__'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/icon.svg', '/manifest.webmanifest'])));
+  e.waitUntil(
+    caches
+      .open(CACHE)
+      .then((c) => c.addAll(['/', '/icon.svg', '/manifest.webmanifest']))
+      .then(() => saveAll().catch(() => {})),
+  );
   self.skipWaiting();
 });
 
@@ -14,8 +34,14 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// the page asks after each load: a new build's files are saved then (sw.js itself doesn't change between builds)
+self.addEventListener('message', (e) => {
+  if (e.data?.type === 'save-offline') e.waitUntil(saveAll().catch(() => {}));
+});
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
+  if (url.pathname === '/offline-files.json') return;
   if (e.request.method !== 'GET' || url.origin !== location.origin || LIVE.some((p) => url.pathname.startsWith(p))) return;
   if (e.request.mode === 'navigate') {
     // network first for the page, fall back to the cached shell when offline

@@ -73,6 +73,11 @@ getReadDuration:
 SELECT coalesce(sum(time_read), 0)
 FROM history;
 
+-- Tachiyomi Web: when each chapter was last read, for the reading streaks in Stats
+getAllReadAt:
+SELECT last_read FROM history
+WHERE last_read > 0;
+
 -- Tachiyomi Web: changes since the last sync, for quick automatic syncs
 countReadSince:
 SELECT count(*) FROM history

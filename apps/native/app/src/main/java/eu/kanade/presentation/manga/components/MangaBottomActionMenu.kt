@@ -246,6 +246,8 @@ fun LibraryBottomActionMenu(
     onClickResetInfo: (() -> Unit)?,
     // SY <--
     modifier: Modifier = Modifier,
+    /** Tachiyomi Web: recommend the selected entries to people on your server */
+    onClickRecommend: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -275,6 +277,7 @@ fun LibraryBottomActionMenu(
                 onClickAddToMangaDex != null ||
                 onClickResetInfo != null ||
                 onClickCollectRecommendations != null ||
+                onClickRecommend != null ||
                 onMigrateClicked != null
             val configuration = LocalConfiguration.current
             val moveMarkPrev = remember { !configuration.isTabletUi() }
@@ -352,6 +355,15 @@ fun LibraryBottomActionMenu(
                             DropdownMenuItem(
                                 text = { Text(stringResource(MR.strings.action_mark_as_unread)) },
                                 onClick = onMarkAsUnreadClicked,
+                            )
+                        }
+                        if (onClickRecommend != null) {
+                            DropdownMenuItem(
+                                text = { Text("Recommend to people") },
+                                onClick = {
+                                    overFlowOpen = false
+                                    onClickRecommend()
+                                },
                             )
                         }
                         if (onClickCleanTitles != null) {

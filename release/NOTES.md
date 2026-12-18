@@ -14,9 +14,17 @@
 - **Reactions**: answer a recommendation with **Like** or **Added it**; the person who sent it sees it in Sent and gets told.
 - **Watch party invites** can carry a message ("starting in 5!"), and **Remind me** puts an invite away for 10 minutes: it comes back with a notification if the party's still on.
 
+## Website
+
+- **Works offline after one visit**: every screen is now saved by the browser, not only the ones already opened, so with no connection the site still opens and downloaded chapters can be read.
+
 ## Android app
 
 - **Same Social as the website**: real profile pictures, profiles, reports, read receipts, typing, reactions, the Sent tab, "Seen 5 min ago", and invite messages and reminders.
+- **Recommend manga** from a manga's Share button, or several at once from the library (select, ⋮, Recommend to people). A recommended manga now opens the series itself.
+- **Reports for admins**: the flag at the top of Social, with the same actions as the website, and a notification when one comes in.
+- **Stats** now has reading streaks, the last 12 weeks of chapters and episodes, and anime (in library, episodes watched, watch time), as on the website.
+- **Source health** (Browse → Sources → ⋮): checks which sources work, and offers to migrate entries off broken ones.
 - **New chapters your server found** now notify in the app too (the "Chapter updates" channel), from the same 15-minute check; tapping opens Updates.
 
 - **Chat in the app**: Social has a Chat tab with everyone on the server, unread counts and the conversation itself, and Mute/Unmute for each.
