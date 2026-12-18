@@ -659,13 +659,10 @@ object AnimeRoutes {
         val cs = source as? ConfigurableAnimeSource ?: return send(ex, 200, JsonArray(emptyList()))
         if (method == "POST") {
             val b = body(ex)
-            val prefs = buildScreen(cs)
-            val pref = prefs.getOrNull(b["position"]!!.jsonPrimitive.int) ?: throw IllegalArgumentException("No such setting")
-            val value = jsonToPrefValue(pref, b["value"]!!)
-            if (pref.callChangeListener(value)) pref.saveNewValue(value)
+            val result = PrefChanges.apply(buildScreen(cs), PrefChanges.position(b), b["value"]!!) { buildScreen(cs) }
             Extensions.reloadSources(pkg)
             val fresh = Extensions.animeSources[id]?.first as? ConfigurableAnimeSource ?: cs
-            return send(ex, 200, JsonArray(buildScreen(fresh).map { it.toJson() }))
+            return send(ex, 200, PrefChanges.answer(b, buildScreen(fresh), result))
         }
         send(ex, 200, JsonArray(buildScreen(cs).map { it.toJson() }))
     }

@@ -535,6 +535,8 @@ export function RunnerExtensionSettings({ extension, source: openSource, onClose
   const [prefs, setPrefs] = useState<RunnerPreference[] | null>(null);
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<{ position: number; draft: any } | null>(null);
+  // a change the extension is still acting on (a login, say): the screen waits for its outcome
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!sourceId) return;
@@ -546,10 +548,15 @@ export function RunnerExtensionSettings({ extension, source: openSource, onClose
   }, [sourceId]);
 
   const save = async (position: number, value: unknown) => {
+    setSaving(true);
     try {
-      setPrefs(await setRunnerPreference(sourceId!, position, value, extension.kind));
+      const { preferences, messages } = await setRunnerPreference(sourceId!, position, value, extension.kind);
+      setPrefs(preferences);
+      for (const m of messages) toast(m, undefined, /fail|error|invalid/i.test(m) ? 7000 : 3500);
     } catch (e) {
       toast(`Couldn't save: ${errorMessage(e)}`);
+    } finally {
+      setSaving(false);
     }
   };
   const label = (p: RunnerPreference, v: any) => p.entries?.[p.entryValues?.indexOf(String(v)) ?? -1] ?? String(v ?? '');
@@ -585,10 +592,16 @@ export function RunnerExtensionSettings({ extension, source: openSource, onClose
           </div>
         ))}
       {sourceId && !prefs && !error && <Spinner />}
+      {saving && prefs && (
+        <div className="row" style={{ cursor: 'default' }} aria-live="polite">
+          <Spinner small />
+          <div className="body secondary-text">Saving…</div>
+        </div>
+      )}
       {error && <p className="error-text section">{error}</p>}
       {prefs?.map((p, i) => {
         if (!p.visible) return null;
-        const disabled = !p.enabled;
+        const disabled = !p.enabled || saving;
         const style = disabled ? { opacity: 0.5, pointerEvents: 'none' as const } : undefined;
         if (p.type === 'info')
           return (

@@ -23,6 +23,30 @@ public class Toast {
 
     public void show() {
         System.out.printf("made a Toast: \"%s\"\n", text.toString());
+        remember(text.toString());
+    }
+
+    // Tachiyomi Web: the latest toasts, numbered, so a settings change can show what the extension said (a failed
+    // login says why only in a toast).
+    private static final java.util.ArrayDeque<String> recent = new java.util.ArrayDeque<>();
+    private static long shown = 0;
+
+    private static synchronized void remember(String text) {
+        recent.addLast(text);
+        if (recent.size() > 50) recent.removeFirst();
+        shown++;
+    }
+
+    /** How many toasts were shown so far; pass it to {@link #shownSince} later. */
+    public static synchronized long shownCount() {
+        return shown;
+    }
+
+    /** The texts of the toasts shown after {@link #shownCount} returned {@code count}, oldest first. */
+    public static synchronized java.util.List<String> shownSince(long count) {
+        int n = (int) Math.min(shown - count, recent.size());
+        java.util.List<String> all = new java.util.ArrayList<>(recent);
+        return all.subList(all.size() - n, all.size());
     }
 
     public void cancel() {

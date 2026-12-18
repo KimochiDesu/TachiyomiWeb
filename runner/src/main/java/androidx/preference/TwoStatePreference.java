@@ -19,11 +19,24 @@ public class TwoStatePreference extends Preference {
         setDefaultValue(false);
     }
 
+    // kept in the SharedPreferences, as on Android (setChecked persists it)
     @JsonIgnore
-    public boolean isChecked() { throw new RuntimeException("Stub!"); }
+    private boolean checked;
 
     @JsonIgnore
-    public void setChecked(boolean checked) { throw new RuntimeException("Stub!"); }
+    public boolean isChecked() {
+        if (getKey() != null && getSharedPreferences() != null) {
+            Object def = getDefaultValue();
+            return getSharedPreferences().getBoolean(getKey(), def instanceof Boolean ? (Boolean) def : checked);
+        }
+        return checked;
+    }
+
+    @JsonIgnore
+    public void setChecked(boolean checked) {
+        this.checked = checked;
+        if (getKey() != null && getSharedPreferences() != null) getSharedPreferences().edit().putBoolean(getKey(), checked).apply();
+    }
 
     @JsonIgnore
     public CharSequence getSummaryOn() {

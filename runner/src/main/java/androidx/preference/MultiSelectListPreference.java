@@ -10,6 +10,7 @@ package androidx.preference;
 import android.content.Context;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
+import java.util.HashSet;
 import java.util.Set;
 
 public class MultiSelectListPreference extends DialogPreference {
@@ -39,18 +40,35 @@ public class MultiSelectListPreference extends DialogPreference {
         return entryValues;
     }
 
+    // kept in the SharedPreferences, as on Android (setValues persists it)
     @JsonIgnore
+    private Set<String> values = new HashSet<>();
+
+    @JsonIgnore
+    @SuppressWarnings("unchecked")
     public void setValues(Set<String> values) {
-        throw new RuntimeException("Stub!");
+        this.values = new HashSet<>(values);
+        if (getKey() != null && getSharedPreferences() != null) getSharedPreferences().edit().putStringSet(getKey(), new HashSet<>(values)).apply();
     }
 
     @JsonIgnore
+    @SuppressWarnings("unchecked")
     public Set<String> getValues() {
-        throw new RuntimeException("Stub!");
+        if (getKey() != null && getSharedPreferences() != null) {
+            Object def = getDefaultValue();
+            Set<String> saved = getSharedPreferences().getStringSet(getKey(), def instanceof Set ? (Set<String>) def : values);
+            return saved == null ? new HashSet<>() : new HashSet<>(saved);
+        }
+        return new HashSet<>(values);
     }
 
     public int findIndexOfValue(String value) {
-        throw new RuntimeException("Stub!");
+        if (value != null && entryValues != null) {
+            for (int i = entryValues.length - 1; i >= 0; i--) {
+                if (entryValues[i].toString().equals(value)) return i;
+            }
+        }
+        return -1;
     }
 
     /** Tachidesk specific API */

@@ -458,6 +458,11 @@ export function getRunnerPreferences(sourceId: string, kind?: 'manga' | 'anime')
   return call<RunnerPreference[]>(prefsPath(sourceId, kind));
 }
 
+/**
+ * Saves one setting. The runner first waits for work the extension started from it (Jellyfin logs in when the address,
+ * user name or password change, then lists the libraries), so the screen that comes back shows its outcome; messages
+ * are what the extension said meanwhile, the toasts it would show on Android ("Login failed: ...").
+ */
 export function setRunnerPreference(sourceId: string, position: number, value: unknown, kind?: 'manga' | 'anime') {
-  return call<RunnerPreference[]>(prefsPath(sourceId, kind), { position, value });
+  return call<{ preferences: RunnerPreference[]; messages: string[] }>(prefsPath(sourceId, kind), { position, value, messages: true });
 }

@@ -49,14 +49,30 @@ public class ListPreference extends Preference {
         this.entryValues = entryValues;
     }
 
+    // The value lives in the SharedPreferences, as on Android (setValue persists it). Extensions set it from their own
+    // code, e.g. Jellyfin clears the chosen library after a login; before the preference is on a screen it's kept here.
     @JsonIgnore
-    public void setValueIndex(int index) { throw new RuntimeException("Stub!"); }
+    private String value;
 
     @JsonIgnore
-    public String getValue() { throw new RuntimeException("Stub!"); }
+    public void setValueIndex(int index) {
+        if (entryValues != null) setValue(entryValues[index].toString());
+    }
 
     @JsonIgnore
-    public void setValue(String value) { throw new RuntimeException("Stub!"); }
+    public String getValue() {
+        if (getKey() != null && getSharedPreferences() != null) {
+            Object def = getDefaultValue();
+            return getSharedPreferences().getString(getKey(), def instanceof String ? (String) def : value);
+        }
+        return value;
+    }
+
+    @JsonIgnore
+    public void setValue(String value) {
+        this.value = value;
+        if (getKey() != null && getSharedPreferences() != null) getSharedPreferences().edit().putString(getKey(), value).apply();
+    }
 
     /** Tachidesk specific API */
     @Override
