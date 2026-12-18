@@ -10,7 +10,7 @@ resolver = "2"
 members = ["shared", "reader", "server-manager", "setup", "bootstrap", "stamp"]
 
 [workspace.package]
-version = "1.3.1"
+version = "1.4.0"
 edition = "2021"
 
 [workspace.dependencies]
