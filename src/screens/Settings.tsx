@@ -255,8 +255,12 @@ function ServerUpdatePrefs() {
       {pushSupported() ? (
         <>
           <SwitchRow
-            label="Notify this device about new chapters"
-            sub={s.pushCount ? `${s.pushCount} device${s.pushCount === 1 ? '' : 's'} signed up` : 'When the server finds new chapters'}
+            label="Notifications on this device"
+            sub={
+              s.pushCount
+                ? `${s.pushCount} device${s.pushCount === 1 ? '' : 's'} signed up`
+                : 'New chapters the server finds, and recommendations and messages from people on this server'
+            }
             value={pushHere}
             onChange={async (on) => {
               if (busy) return;
@@ -273,10 +277,18 @@ function ServerUpdatePrefs() {
               }
             }}
           />
+          {pushHere && (
+            <SwitchRow
+              label="Recommendations, messages and watch parties"
+              sub="From people on this server (Social), on every device signed up. Mute a single conversation in Social → Chat"
+              value={s.social}
+              onChange={(social) => change({ social })}
+            />
+          )}
           {pushHere && <Pref title="Send a test notification" onClick={() => testPush().then((r) => toast(r.sent ? 'Sent' : 'No device got it'), (e) => toast(errorMessage(e)))} />}
         </>
       ) : (
-        <Pref title="Notifications about new chapters need the site opened over https (or installed as an app on iPhone)." />
+        <Pref title="Notifications (new chapters, Social) need the site opened over https (or installed as an app on iPhone)." />
       )}
     </>
   );

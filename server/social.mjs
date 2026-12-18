@@ -1,6 +1,8 @@
 // People on the same server: sharing series with each other, who's online, and chat.
 //   GET    /__social/state                   accounts (with online), series shared with me, conversations
-//   GET    /__social/events                  live updates (server-sent events); while it's open you show as online
+//   GET    /__social/events?tab=<id>&visible=1  live updates (server-sent events); while it's open you show as online
+//   POST   /__social/visible                 { tab, visible }  the website's tab came on screen or went away
+//   POST   /__social/mute                    { with: userId|'everyone', muted }  a conversation that doesn't notify
 //   POST   /__social/share                   { to: [userId], items: [series], note }
 //   POST   /__social/shares/seen             { ids? }  (none: all)
 //   DELETE /__social/shares/<id>
@@ -13,12 +15,18 @@
 //   POST   /__social/party/<id>/chat         { text }  a message to the party (event 'party-chat'; not kept)
 // Watch parties live in memory only: the people in one see each other's play, pause and seek (events 'party',
 // 'party-state', 'party-invite', 'party-end').
+// Notifications: a share, a chat message or a watch party invite also reaches the person's devices as a web push
+// (the subscriptions of server/updater.mjs), unless one of their website tabs is on screen (it shows a toast there) or
+// the conversation is muted. A burst from one conversation (or of shares from one person) makes one notification a
+// minute at most: the next one says how many are waiting ("3 new messages"). Mutes are kept per account, as the
+// other person's id or 'everyone', and given in /state, so the website and the app share them.
 // Accounts are referred to by their id, which stays the same when an account is renamed.
 // Kept in <SYNC_DATA>/social.json. Needs accounts: without them there's nobody to share with.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { listUsers } from './users.mjs';
+import { pushToAccount } from './updater.mjs';
 
 const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'social.json');
 const MAX_TEXT = 2000;
@@ -39,6 +47,11 @@ const sent = new Map(); // userId -> recent message times
 /** id -> watch party { id, host, members: Set, invited: Set, series, episode, state: { playing, position, at, by } } */
 const parties = new Map();
 const PARTY_IDLE = 6 * 3600e3;
+/** userId -> (website tab id -> on screen) */
+const tabs = new Map();
+const PUSH_GAP = 60_000;
+/** `${to}|${topic}` -> { last, waiting, timer, make, still } */
+const pushes = new Map();
 
 function load() {
   if (data) return data;
@@ -51,6 +64,7 @@ function load() {
   data.messages ??= {};
   data.reads ??= {};
   data.lastSeen ??= {};
+  data.mutes ??= {};
   for (const [id, t] of Object.entries(data.lastSeen)) lastSeen.set(id, t);
   return data;
 }
@@ -112,6 +126,91 @@ function emitAll(event, except) {
 /** Remember that this account is using the site (any signed-in request). */
 export function touchSocial(user) {
   if (user?.id) lastSeen.set(user.id, Date.now());
+}
+
+const looking = (id) => [...(tabs.get(id)?.values() ?? [])].some(Boolean);
+const isMuted = (me, other) => (data.mutes[me] ?? []).includes(other);
+const nameOf = (id) => {
+  const u = accounts().find((x) => x.id === id);
+  return u ? u.displayName || u.name : 'Someone';
+};
+
+/** Sends unless one of their website tabs is on screen; whether it went out. */
+function deliver(to, message) {
+  if (looking(to)) return false;
+  const u = accounts().find((x) => x.id === to);
+  if (!u) return false;
+  pushToAccount(u.name, { ...message, renotify: true }).catch((e) => console.warn('push:', e.message));
+  return true;
+}
+
+/**
+ * A notification for `to` about `topic`: the first one goes out now; more within a minute wait, then go out as one
+ * (made by `make` at that time, when `still` says it's still worth it: not read or muted in the meantime).
+ */
+function notify(to, topic, make, still = () => true) {
+  const key = `${to}|${topic}`;
+  const now = Date.now();
+  const p = pushes.get(key);
+  if (!p || now - p.last >= PUSH_GAP) {
+    if (pushes.size > 2000) for (const [k, v] of pushes) if (!v.timer && now - v.last >= PUSH_GAP) pushes.delete(k);
+    // what wasn't sent (seen on screen) doesn't hold the next one back
+    if (still() && deliver(to, make())) pushes.set(key, { last: now, waiting: false, timer: null });
+    else pushes.delete(key);
+    return;
+  }
+  Object.assign(p, { waiting: true, make, still });
+  p.timer ??= setTimeout(() => {
+    p.timer = null;
+    p.last = Date.now();
+    if (p.waiting && p.still()) deliver(to, p.make());
+    p.waiting = false;
+  }, p.last + PUSH_GAP - now);
+}
+
+/** unread messages of a conversation, for one of its people */
+function unreadOf(me, key) {
+  const read = data.reads[me]?.[key] ?? 0;
+  return (data.messages[key] ?? []).filter((m) => m.at > read && m.from !== me).length;
+}
+
+function notifyMessage(to, other, key, message) {
+  if (isMuted(to, other)) return;
+  const everyone = other === EVERYONE;
+  notify(
+    to,
+    `m:${key}`,
+    () => {
+      const n = unreadOf(to, key);
+      const last = (data.messages[key] ?? []).filter((m) => m.from !== to).at(-1) ?? message;
+      return {
+        title: everyone ? (n > 1 ? 'Everyone' : `${nameOf(last.from)} · Everyone`) : nameOf(other),
+        body: n > 1 ? `${n} new messages` : last.text.slice(0, 200),
+        url: `/social?tab=chat&with=${encodeURIComponent(other)}`,
+        tag: `chat-${other}`,
+      };
+    },
+    () => !isMuted(to, other) && unreadOf(to, key) > 0,
+  );
+}
+
+function notifyShares(to, from) {
+  const unseen = () => data.shares.filter((s) => s.to === to && s.from === from && !s.seen);
+  notify(
+    to,
+    `s:${from}`,
+    () => {
+      const list = unseen();
+      const one = list.length === 1 ? list[0] : null;
+      return {
+        title: `${nameOf(from)} recommended${one ? '' : ` ${list.length} series`}`,
+        body: one ? `${one.series.title}${one.note ? ` · “${one.note.slice(0, 120)}”` : ''}` : list.slice(0, 4).map((s) => s.series.title).join(', '),
+        url: '/social',
+        tag: `share-${from}`,
+      };
+    },
+    () => unseen().length > 0,
+  );
 }
 
 const convKey = (a, b) => (b === EVERYONE ? EVERYONE : [a, b].sort().join(':'));
@@ -201,7 +300,16 @@ async function handleParty(req, res, me, parts) {
       touched: Date.now(),
     };
     parties.set(p.id, p);
-    for (const id of to) emit(id, { type: 'party-invite', party: partyView(p), from: me });
+    for (const id of to) {
+      emit(id, { type: 'party-invite', party: partyView(p), from: me });
+      const ep = episode.name || (episode.number >= 0 ? `Episode ${episode.number}` : '');
+      notify(id, `p:${p.id}`, () => ({
+        title: `${nameOf(me)} invited you to watch together`,
+        body: [series.title, ep].filter(Boolean).join(' · '),
+        url: `/social?party=${encodeURIComponent(p.id)}`,
+        tag: `party-${p.id}`,
+      }), () => parties.has(p.id) && !p.members.has(id));
+    }
     return send(res, 200, { party: partyView(p) });
   }
   const p = parties.get(parts[1]);
@@ -263,6 +371,7 @@ export async function handleSocial(req, res, path) {
         shares: data.shares.filter((s) => s.to === me).sort((a, b) => b.at - a.at),
         sent: data.shares.filter((s) => s.from === me).sort((a, b) => b.at - a.at).slice(0, 100),
         conversations: conversations(me),
+        mutes: data.mutes[me] ?? [],
         // watch parties you're invited to and not in
         invites: (sweepParties(), [...parties.values()].filter((p) => p.invited.has(me) && !p.members.has(me)).map(partyView)),
       });
@@ -276,12 +385,23 @@ export async function handleSocial(req, res, path) {
       res.write('retry: 5000\ndata: {"type":"hello"}\n\n');
       const cameOnline = mine.size === 0;
       mine.add(res);
+      // a website tab says who it is and whether it's on screen (the app doesn't: it notifies by itself)
+      const tab = url.searchParams.get('tab');
+      const tabId = tab && tab.length <= 64 ? tab : null;
+      if (tabId) {
+        if (!tabs.has(me)) tabs.set(me, new Map());
+        tabs.get(me).set(tabId, url.searchParams.get('visible') === '1');
+      }
       lastSeen.set(me, Date.now());
       if (cameOnline) emitAll({ type: 'presence', id: me, online: true, lastSeen: Date.now() }, me);
       const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
       const close = () => {
         clearInterval(ping);
         mine.delete(res);
+        if (tabId) {
+          tabs.get(me)?.delete(tabId);
+          if (!tabs.get(me)?.size) tabs.delete(me);
+        }
         lastSeen.set(me, Date.now());
         save();
         // a reload closes and reopens the stream: wait a moment before telling the others
@@ -296,6 +416,26 @@ export async function handleSocial(req, res, path) {
       req.on('close', close);
       res.on('error', close);
       return;
+    }
+
+    if (parts[0] === 'visible' && m === 'POST') {
+      const b = await readJson(req);
+      const t = tabs.get(me);
+      if (t && typeof b.tab === 'string' && t.has(b.tab)) t.set(b.tab, !!b.visible);
+      return send(res, 200, { ok: true });
+    }
+
+    if (parts[0] === 'mute' && m === 'POST') {
+      const b = await readJson(req);
+      const other = b.with === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.with && u.id !== me)?.id;
+      if (!other) return send(res, 404, { error: 'No such account' });
+      const list = (data.mutes[me] ?? []).filter((x) => x !== other);
+      if (b.muted) list.push(other);
+      if (list.length) data.mutes[me] = list;
+      else delete data.mutes[me];
+      save();
+      emit(me, { type: 'mutes', mutes: list });
+      return send(res, 200, { mutes: list });
     }
 
     if (parts[0] === 'party') return await handleParty(req, res, me, parts);
@@ -319,6 +459,7 @@ export async function handleSocial(req, res, path) {
           made.push(share);
           emit(id, { type: 'share', share });
         }
+        notifyShares(id, me);
         const theirs = data.shares.filter((s) => s.to === id);
         if (theirs.length > KEEP_SHARES) {
           const drop = new Set(theirs.sort((a, b2) => a.at - b2.at).slice(0, theirs.length - KEEP_SHARES).map((s) => s.id));
@@ -387,9 +528,11 @@ export async function handleSocial(req, res, path) {
       save();
       if (to === EVERYONE) {
         for (const id of streams.keys()) emit(id, { type: 'message', with: EVERYONE, message });
+        for (const u of accounts()) if (u.id !== me) notifyMessage(u.id, EVERYONE, key, message);
       } else {
         emit(to, { type: 'message', with: me, message });
         emit(me, { type: 'message', with: to, message });
+        notifyMessage(to, me, key, message);
       }
       return send(res, 200, { message });
     }

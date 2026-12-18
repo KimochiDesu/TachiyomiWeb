@@ -1235,8 +1235,24 @@ kbd {
 .chat-thread-head .primary-text {
   font-size: 15px;
 }
-.chat-thread-head .icon-btn {
+/* Back: only where the list and the conversation don't fit side by side */
+.chat-thread-head > .icon-btn:first-child {
   display: none;
+}
+.chat-row .muted-icon {
+  font-size: 16px;
+  vertical-align: -3px;
+  margin-left: 6px;
+  opacity: 0.6;
+}
+.chat-row-menu {
+  display: inline-flex;
+  margin-right: -8px;
+}
+.notify-prompt {
+  gap: 12px;
+  flex-wrap: wrap;
+  cursor: default;
 }
 .chat-messages {
   flex: 1;
@@ -1316,7 +1332,7 @@ kbd {
   .chat-people {
     border-right: 0;
   }
-  .chat-thread-head .icon-btn {
+  .chat-thread-head > .icon-btn:first-child {
     display: inline-flex;
   }
 }

@@ -1,6 +1,34 @@
 package eu.kanade.tachiyomi.ui.anime
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -56,7 +84,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Tachiyomi Web: what people on your server shared with you, and watch parties you're invited to. */
+/** Tachiyomi Web: what people on your server shared with you, watch parties you're invited to, and chat. */
 class SocialScreen : Screen() {
 
     @OptIn(ExperimentalMaterial3Api::class)
@@ -68,17 +96,20 @@ class SocialScreen : Screen() {
         val s by TwSocial.state.collectAsState()
         var loaded by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf<String?>(null) }
+        var tab by rememberSaveable { mutableIntStateOf(0) }
         DisposableEffect(Unit) {
             TwSocial.connect()
             onDispose { TwSocial.disconnect() }
         }
+        // what's on screen doesn't notify
+        WhileOnScreen({ TwSocial.screens++ }, { TwSocial.screens-- })
         LaunchedEffect(Unit) {
             TwSocial.load()
             loaded = true
         }
         // what's on screen counts as seen
-        LaunchedEffect(s.shares.count { !it.seen }) {
-            if (s.shares.any { !it.seen }) {
+        LaunchedEffect(s.shares.count { !it.seen }, tab) {
+            if (tab == 0 && s.shares.any { !it.seen }) {
                 delay(800)
                 TwSocial.markSeen()
             }
@@ -92,12 +123,22 @@ class SocialScreen : Screen() {
                 )
             },
         ) { padding ->
+          Column(Modifier.padding(padding).fillMaxSize()) {
+            if (TwSocial.enabled && loaded && s.available) {
+                val unseen = s.shares.count { !it.seen } + s.invites.size
+                val unread = s.conversations.sumOf { it.unread }
+                PrimaryTabRow(selectedTabIndex = tab) {
+                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(if (unseen > 0) "For you ($unseen)" else "For you") })
+                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(if (unread > 0) "Chat ($unread)" else "Chat") })
+                }
+            }
             when {
                 !TwSocial.enabled -> Empty("Not signed in", "Sign in to your Tachiyomi Web account (More) to share with people on your server.", null, null)
                 !loaded -> Unit
-                !s.available -> Empty("Social isn't available", "Sharing needs accounts on your Tachiyomi Web server.", null, null)
+                !s.available -> Empty("Social isn't available", "Sharing and chat need accounts on your Tachiyomi Web server.", null, null)
+                tab == 1 -> SocialChatList(s) { navigator.push(SocialChatScreen(it)) }
                 s.shares.isEmpty() && s.invites.isEmpty() -> Empty("Nothing yet", "When someone on your server shares a series or an anime with you, it shows up here.", null, null)
-                else -> LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
                     if (s.invites.isNotEmpty()) item { Header("Watch parties") }
                     items(s.invites, key = { "p" + it.id }) { p ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -171,6 +212,7 @@ class SocialScreen : Screen() {
                     }
                 }
             }
+          }
         }
     }
 
@@ -249,4 +291,265 @@ fun SocialPeopleDialog(title: String, action: String, withNote: Boolean, onDismi
             }) { Text(action) }
         },
     )
+}
+
+/** Runs [start] while the screen is on screen (started), [stop] when it leaves it or goes away. */
+@Composable
+internal fun WhileOnScreen(start: () -> Unit, stop: () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        var on = false
+        val observer = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_START && !on) {
+                on = true
+                start()
+            } else if (e == Lifecycle.Event.ON_STOP && on) {
+                on = false
+                stop()
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            if (on) stop()
+        }
+    }
+}
+
+@Composable
+private fun Initial(name: String, everyone: Boolean = false, online: Boolean = false) {
+    Box(Modifier.size(40.dp)) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (everyone) {
+                Icon(Icons.Outlined.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            } else {
+                Text(name.take(1).uppercase(), color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (online) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape).background(Color(0xFF34A853)),
+            )
+        }
+    }
+}
+
+/** Everyone, then the people on the server: who's online, the last message, unread, muted. */
+@Composable
+private fun SocialChatList(s: TwSocial.Snapshot, open: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun conv(id: String) = s.conversations.find { it.with == id }
+    val others = s.people.filter { it.id != s.me }.sortedWith(
+        compareBy<TwSocial.Person>({ !it.online }, { -(conv(it.id)?.last?.at ?: 0L) }, { it.name.lowercase() }),
+    )
+    fun preview(m: TwSocial.Message) = "${if (m.from == s.me) "You" else TwSocial.name(m.from)}: ${m.text}"
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+        item(key = TwSocial.EVERYONE) {
+            ChatRow(
+                "Everyone", conv(TwSocial.EVERYONE)?.last?.let(::preview) ?: "Everyone on this server",
+                conv(TwSocial.EVERYONE)?.unread ?: 0, TwSocial.EVERYONE in s.mutes, everyone = true, online = false,
+                onClick = { open(TwSocial.EVERYONE) },
+                onMute = { m -> scope.launch { runCatching { TwSocial.setMuted(TwSocial.EVERYONE, m) }.onFailure { context.toast(it.message ?: "Couldn't change it") } } },
+            )
+        }
+        items(others, key = { it.id }) { p ->
+            ChatRow(
+                p.name, conv(p.id)?.last?.let(::preview) ?: if (p.online) "Online" else "Offline",
+                conv(p.id)?.unread ?: 0, p.id in s.mutes, everyone = false, online = p.online,
+                onClick = { open(p.id) },
+                onMute = { m -> scope.launch { runCatching { TwSocial.setMuted(p.id, m) }.onFailure { context.toast(it.message ?: "Couldn't change it") } } },
+            )
+        }
+        if (others.isEmpty()) {
+            item { Text("You're the only account on this server.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+@Composable
+private fun ChatRow(
+    title: String,
+    sub: String,
+    unread: Int,
+    muted: Boolean,
+    everyone: Boolean,
+    online: Boolean,
+    onClick: () -> Unit,
+    onMute: (Boolean) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Initial(title, everyone, online)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal)
+                if (muted) {
+                    Icon(
+                        Icons.Outlined.NotificationsOff, contentDescription = "Muted",
+                        Modifier.padding(start = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (unread > 0) {
+            Box(
+                Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 7.dp, vertical = 2.dp),
+            ) { Text("$unread", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall) }
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More options for $title") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (muted) "Unmute" else "Mute") },
+                    leadingIcon = { Icon(if (muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff, contentDescription = null) },
+                    onClick = {
+                        menu = false
+                        onMute(!muted)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** A conversation: with one person, or with everyone on the server. */
+class SocialChatScreen(private val with: String) : Screen() {
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val s by TwSocial.state.collectAsState()
+        val messages = s.threads[with]
+        var text by rememberSaveable { mutableStateOf("") }
+        var sending by remember { mutableStateOf(false) }
+        val list = rememberLazyListState()
+        val muted = with in s.mutes
+        val person = s.people.find { it.id == with }
+        DisposableEffect(Unit) {
+            TwSocial.connect()
+            onDispose { TwSocial.disconnect() }
+        }
+        // on screen: its messages are read as they come, and don't notify
+        WhileOnScreen(
+            {
+                TwSocial.openThread = with
+                scope.launch { runCatching { TwSocial.openMessages(with) }.onFailure { context.toast(it.message ?: "Couldn't load the messages") } }
+            },
+            { if (TwSocial.openThread == with) TwSocial.openThread = null },
+        )
+        LaunchedEffect(messages?.size) {
+            if (!messages.isNullOrEmpty()) list.scrollToItem(messages.size - 1)
+        }
+        fun send() {
+            val t = text.trim()
+            if (t.isEmpty() || sending) return
+            sending = true
+            scope.launch {
+                runCatching { TwSocial.sendMessage(with, t) }
+                    .onSuccess { text = "" }
+                    .onFailure { context.toast(it.message ?: "Couldn't send") }
+                sending = false
+            }
+        }
+
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    navigationIcon = { IconButton(onClick = { navigator.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                    title = {
+                        Column {
+                            Text(TwSocial.title(with), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val sub = when {
+                                with == TwSocial.EVERYONE -> s.people.count { it.online && it.id != s.me }.let { if (it > 0) "$it other${if (it == 1) "" else "s"} online" else "Nobody else is online" }
+                                person?.online == true -> "Online"
+                                else -> "Offline"
+                            }
+                            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            scope.launch {
+                                runCatching { TwSocial.setMuted(with, !muted) }
+                                    .onSuccess { context.toast(if (!muted) "Muted: no notifications from this conversation" else "Unmuted") }
+                                    .onFailure { context.toast(it.message ?: "Couldn't change it") }
+                            }
+                        }) {
+                            Icon(
+                                if (muted) Icons.Outlined.NotificationsOff else Icons.Outlined.Notifications,
+                                contentDescription = if (muted) "Unmute" else "Mute",
+                            )
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        messages == null -> Unit
+                        messages.isEmpty() -> Text(
+                            "No messages yet. Say hi!",
+                            Modifier.align(Alignment.Center),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        else -> LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                            items(messages.size, key = { messages[it].id }) { i ->
+                                val m = messages[i]
+                                val mine = m.from == s.me
+                                val showName = with == TwSocial.EVERYONE && !mine && messages.getOrNull(i - 1)?.from != m.from
+                                Bubble(m, mine, if (showName) TwSocial.name(m.from) else null)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        text,
+                        { text = it.take(2000) },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Message") },
+                        maxLines = 4,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { send() }),
+                    )
+                    IconButton(enabled = !sending && text.isNotBlank(), onClick = { send() }) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Bubble(m: TwSocial.Message, mine: Boolean, name: String?) {
+        val time = remember(m.at) {
+            val d = java.util.Date(m.at)
+            val today = android.text.format.DateUtils.isToday(m.at)
+            (if (today) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) else java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault())).format(d)
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+            Column(
+                Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp))
+                    .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                if (name != null) Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text(m.text, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
+            }
+        }
+    }
 }

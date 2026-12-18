@@ -140,6 +140,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         setupNotificationChannels()
         // Tachiyomi Web: the anime library's background check for new episodes
         runCatching { eu.kanade.tachiyomi.data.anime.AnimeUpdateJob.setup(this) }
+        // Tachiyomi Web: Social's notifications (recommendations, messages, invites) while the app is closed
+        runCatching { eu.kanade.tachiyomi.data.anime.TwSocialNotifier.setup(this) }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
@@ -282,11 +284,14 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
         // Tachiyomi Web: while on screen, sync within seconds of a change on either side
         eu.kanade.tachiyomi.data.sync.service.TachiyomiWebLiveSync.start(this@App)
+        // and hear about Social's news at once (notifications)
+        eu.kanade.tachiyomi.data.anime.TwSocial.connect()
     }
 
     override fun onStop(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStopped()
         eu.kanade.tachiyomi.data.sync.service.TachiyomiWebLiveSync.stop()
+        eu.kanade.tachiyomi.data.anime.TwSocial.disconnect()
     }
 
     override fun getPackageName(): String {

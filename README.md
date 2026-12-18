@@ -40,6 +40,8 @@ browser on any computer, on a tablet, or for your family, each with their own li
   background checks for new episodes and AniList/MyAnimeList tracking. The anime library syncs between both.
 - **Social**: share series and anime with other people on your server, see who's online, chat, and watch an episode
   together in a watch party (play, pause and seek reach everyone in it, on the website and in the app).
+  Recommendations, messages and watch party invites come as notifications (web push on the website, Android
+  notifications in the app), and any conversation can be muted, on either side, without losing its messages.
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.

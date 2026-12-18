@@ -49,7 +49,7 @@ self.addEventListener('fetch', (e) => {
   );
 });
 
-// new-chapter notifications from the server (server/updater.mjs)
+// notifications from the server: new chapters (server/updater.mjs), and Social's (server/social.mjs)
 self.addEventListener('push', (e) => {
   let msg = {};
   try {
@@ -61,6 +61,8 @@ self.addEventListener('push', (e) => {
       icon: '/icon.svg',
       badge: '/icon.svg',
       tag: msg.tag || 'tachiyomi-web',
+      // Social: "Bob: 3 new messages" replacing "Bob: hi" still sounds
+      renotify: !!msg.renotify && !!msg.tag,
       data: { url: msg.url || '/updates' },
     }),
   );

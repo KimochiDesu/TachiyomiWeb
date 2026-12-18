@@ -546,6 +546,15 @@ class MainActivity : BaseActivity() {
                 }
                 null
             }
+            // Tachiyomi Web: a Social notification (a conversation's, or recommendations and invites)
+            INTENT_SOCIAL -> {
+                navigator.popUntilRoot()
+                navigator.push(eu.kanade.tachiyomi.ui.anime.SocialScreen())
+                intent.getStringExtra(eu.kanade.tachiyomi.data.anime.TwSocialNotifier.EXTRA_WITH)?.let {
+                    navigator.push(eu.kanade.tachiyomi.ui.anime.SocialChatScreen(it))
+                }
+                null
+            }
             else -> return false
         }
 
@@ -569,6 +578,7 @@ class MainActivity : BaseActivity() {
 
     companion object {
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
+        const val INTENT_SOCIAL = "cloud.k1mochi.tachiyomiweb.SOCIAL"
         const val INTENT_SEARCH_QUERY = "query"
         const val INTENT_SEARCH_FILTER = "filter"
     }

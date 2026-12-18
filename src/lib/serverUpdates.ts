@@ -5,6 +5,8 @@ export interface ServerUpdates {
   hours: number;
   months: number;
   skipCompleted: boolean;
+  /** Social's notifications (recommendations, messages, watch party invites) on the devices signed up */
+  social: boolean;
   lastRun: number;
   lastResult: { at: number; checked: number; newChapters: number; failed: number } | null;
   running: boolean;
@@ -29,7 +31,7 @@ export async function getServerUpdates(): Promise<ServerUpdates | null> {
   }
 }
 
-export const setServerUpdates = (patch: Partial<Pick<ServerUpdates, 'enabled' | 'hours' | 'months' | 'skipCompleted'>>): Promise<ServerUpdates> => call('updates', patch);
+export const setServerUpdates = (patch: Partial<Pick<ServerUpdates, 'enabled' | 'hours' | 'months' | 'skipCompleted' | 'social'>>): Promise<ServerUpdates> => call('updates', patch);
 export const runServerUpdate = (): Promise<ServerUpdates> => call('updates/run', {});
 
 // ---------- notifications ----------

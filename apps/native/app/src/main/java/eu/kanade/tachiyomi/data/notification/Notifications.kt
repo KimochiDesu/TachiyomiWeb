@@ -19,6 +19,9 @@ object Notifications {
      * Common notification channel and ids used anywhere.
      */
     const val CHANNEL_COMMON = "common_channel"
+
+    /** Tachiyomi Web: recommendations, chat messages and watch party invites from people on the server */
+    const val CHANNEL_SOCIAL = "tw_social_channel"
     const val ID_DOWNLOAD_IMAGE = 2
 
     /**
@@ -169,6 +172,10 @@ object Notifications {
                 buildNotificationChannel(CHANNEL_EXTENSIONS_UPDATE, IMPORTANCE_DEFAULT) {
                     setGroup(GROUP_APK_UPDATES)
                     setName(context.stringResource(MR.strings.channel_ext_updates))
+                },
+                buildNotificationChannel(CHANNEL_SOCIAL, IMPORTANCE_HIGH) {
+                    setName("Social")
+                    setDescription("Recommendations, messages and watch party invites from people on your Tachiyomi Web server")
                 },
                 // SY -->
                 buildNotificationChannel(CHANNEL_LIBRARY_EHENTAI, IMPORTANCE_LOW) {

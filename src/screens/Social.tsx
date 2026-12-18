@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/manga';
-import { Empty, Icon, IconButton, Spinner, Tabs, TopBar } from '../components/ui';
+import { Empty, Icon, IconButton, OverflowMenu, Spinner, Tabs, TopBar } from '../components/ui';
 import { upsertNetworkManga } from '../lib/library';
 import { mangaPath } from '../lib/routes';
 import { animePath, partyEpisodeId, upsertAnime, watchPath } from '../lib/anime';
 import { errorMessage, toast } from '../lib/store';
+import { enablePush, getServerUpdates, pushEnabledHere, pushSupported, setServerUpdates } from '../lib/serverUpdates';
 import {
   closeThread,
   dismissInvite,
@@ -18,6 +19,7 @@ import {
   personById,
   personName,
   sendMessage,
+  setMuted,
   useLoadSocial,
   useSocial,
   type Party,
@@ -53,6 +55,13 @@ export default function Social() {
   const setTab = (t: Tab) => setParams(t === 'foryou' ? {} : { tab: t }, { replace: true });
   const unseen = s.shares.filter((x) => !x.seen).length;
   const unread = s.conversations.reduce((n, c) => n + c.unread, 0);
+  // from a notification about a watch party that has ended since
+  const party = params.get('party');
+  useEffect(() => {
+    if (!party || !s.loaded) return;
+    if (!s.invites.some((p) => p.id === party)) toast('This watch party has ended');
+    setParams({}, { replace: true });
+  }, [party, s.loaded]);
 
   return (
     <div>
@@ -75,6 +84,7 @@ export default function Social() {
         <Empty message="Recommendations and chat need accounts on this server." />
       ) : tab === 'foryou' ? (
         <>
+          <NotifyPrompt />
           {s.invites.length > 0 && <Invites invites={s.invites} />}
           <ShareList shares={s.shares} incoming />
         </>
@@ -83,6 +93,65 @@ export default function Social() {
       ) : (
         <Chat />
       )}
+    </div>
+  );
+}
+
+const PROMPT_KEY = 'tw-social-notify-prompt';
+
+/** Offers notifications on this device (the same sign-up as new chapters' in Settings), until they're on or declined. */
+function NotifyPrompt() {
+  const [key, setKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (!pushSupported() || Notification.permission === 'denied' || localStorage.getItem(PROMPT_KEY) || (await pushEnabledHere())) return;
+      const u = await getServerUpdates();
+      if (alive && u?.pushKey) setKey(u.pushKey);
+    })().catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!key) return null;
+  const later = () => {
+    localStorage.setItem(PROMPT_KEY, 'no');
+    setKey(null);
+  };
+  const on = async () => {
+    setBusy(true);
+    try {
+      await enablePush(key);
+      const u = await getServerUpdates();
+      if (u && !u.social) await setServerUpdates({ social: true });
+      toast('Notifications are on for this device');
+      setKey(null);
+    } catch (e) {
+      toast(errorMessage(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="list container" style={{ maxWidth: 820 }}>
+      <div className="row notify-prompt">
+        <Icon name="notifications" />
+        <div className="body">
+          <div className="primary-text" style={{ whiteSpace: 'normal' }}>
+            Get notified on this device
+          </div>
+          <div className="secondary-text small-text" style={{ whiteSpace: 'normal' }}>
+            When someone recommends something, sends you a message or invites you to a watch party, and about new chapters. Change it in
+            Settings → Library.
+          </div>
+        </div>
+        <button className="btn" onClick={later}>
+          Not now
+        </button>
+        <button className="btn filled" disabled={busy} onClick={on}>
+          Turn on
+        </button>
+      </div>
     </div>
   );
 }
@@ -235,6 +304,8 @@ function Chat() {
         }
         unread={conv(EVERYONE)?.unread}
         active={current === EVERYONE}
+        muted={s.mutes.includes(EVERYONE)}
+        onMute={(m) => mute(EVERYONE, m)}
         onClick={() => select(EVERYONE)}
       />
       {others.map((p) => (
@@ -245,6 +316,8 @@ function Chat() {
           lead={<PersonAvatar person={p} />}
           unread={conv(p.id)?.unread}
           active={current === p.id}
+          muted={s.mutes.includes(p.id)}
+          onMute={(m) => mute(p.id, m)}
           onClick={() => select(p.id)}
         />
       ))}
@@ -260,6 +333,13 @@ function Chat() {
   );
 }
 
+function mute(withId: string, muted: boolean) {
+  setMuted(withId, muted).then(
+    () => toast(muted ? 'Muted: no notifications from this conversation' : 'Unmuted'),
+    (e) => toast(errorMessage(e)),
+  );
+}
+
 function othersOnline(n: number) {
   return n ? `${n} other${n === 1 ? '' : 's'} online` : 'Nobody else is online';
 }
@@ -269,15 +349,46 @@ function preview(m: { from: string; text: string }, me: string) {
   return `${who}: ${m.text}`;
 }
 
-function PersonRow({ title, sub, lead, unread, active, onClick }: { title: string; sub: string; lead: React.ReactNode; unread?: number; active?: boolean; onClick: () => void }) {
+function PersonRow({
+  title,
+  sub,
+  lead,
+  unread,
+  active,
+  muted,
+  onMute,
+  onClick,
+}: {
+  title: string;
+  sub: string;
+  lead: React.ReactNode;
+  unread?: number;
+  active?: boolean;
+  muted?: boolean;
+  onMute: (muted: boolean) => void;
+  onClick: () => void;
+}) {
   return (
-    <div className={`row${active ? ' selected' : ''}`} onClick={onClick}>
+    <div className={`row chat-row${active ? ' selected' : ''}${muted ? ' muted-conv' : ''}`} onClick={onClick}>
       {lead}
       <div className="body">
-        <div className="primary-text">{title}</div>
+        <div className="primary-text">
+          {title}
+          {muted && (
+            <span title="Muted" aria-label="Muted">
+              <Icon name="notifications_off" className="muted-icon" />
+            </span>
+          )}
+        </div>
         <div className="secondary-text">{sub}</div>
       </div>
       {!!unread && <span className="unread-count">{unread}</span>}
+      <span className="chat-row-menu" onClick={(e) => e.stopPropagation()}>
+        <OverflowMenu
+          label={`More options for ${title}`}
+          items={[{ label: muted ? 'Unmute' : 'Mute', icon: muted ? 'notifications' : 'notifications_off', onClick: () => onMute(!muted) }]}
+        />
+      </span>
     </div>
   );
 }
@@ -332,6 +443,12 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           <div className="primary-text">{withId === EVERYONE ? 'Everyone' : personName(other)}</div>
           <div className="secondary-text small-text">{withId === EVERYONE ? othersOnline(s.people.filter((p) => p.online && p.id !== s.me).length) : other ? lastSeenText(other) : ''}</div>
         </div>
+        <span style={{ flex: 1 }} />
+        <IconButton
+          icon={s.mutes.includes(withId) ? 'notifications_off' : 'notifications'}
+          label={s.mutes.includes(withId) ? 'Unmute' : 'Mute'}
+          onClick={() => mute(withId, !s.mutes.includes(withId))}
+        />
       </div>
       <div className="chat-messages">
         {!messages ? (

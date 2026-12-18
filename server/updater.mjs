@@ -5,11 +5,12 @@
 // Only series read (or added) in the last few months are checked (3 by default, as the website's own updates), and
 // a series in several accounts' libraries is fetched once for all of them: light on the sources and the runner.
 //
-// Per account, in SYNC_DATA/users/<name>/updates.json: { enabled, hours, months, skipCompleted, lastRun, lastResult,
-// push: [subscriptions] }. The server's VAPID keys (for web push) are made once in SYNC_DATA/vapid.json.
+// Per account, in SYNC_DATA/users/<name>/updates.json: { enabled, hours, months, skipCompleted, social, lastRun, lastResult,
+// push: [subscriptions] }. The same subscriptions also get Social's notifications (server/social.mjs) unless social is false.
+// The server's VAPID keys (for web push) are made once in SYNC_DATA/vapid.json.
 //
-//   GET  /__account/updates            { enabled, hours, months, skipCompleted, lastRun, lastResult, running, pushKey, pushCount }
-//   POST /__account/updates            { enabled?, hours?, months?, skipCompleted? }   change them
+//   GET  /__account/updates            { enabled, hours, months, skipCompleted, social, lastRun, lastResult, running, pushKey, pushCount }
+//   POST /__account/updates            { enabled?, hours?, months?, skipCompleted?, social? }   change them
 //   POST /__account/updates/run        check now
 //   POST /__account/push               { subscription }   this browser wants notifications
 //   POST /__account/push/remove        { endpoint }
@@ -24,7 +25,7 @@ import { commitChanges, storeFor } from './sync.mjs';
 import { NAME_RE } from './users.mjs';
 
 const ROOT = resolve(process.env.SYNC_DATA ?? 'data/sync');
-const DEFAULTS = { enabled: true, hours: 12, months: 3, skipCompleted: true };
+const DEFAULTS = { enabled: true, hours: 12, months: 3, skipCompleted: true, social: true };
 const HOURS = [6, 12, 24, 48, 168];
 const MONTHS = [0, 1, 3, 6, 12];
 const PER_SOURCE = 2; // requests at a time to one source
@@ -326,6 +327,13 @@ async function pushAll(name, prefs, message) {
   return sent;
 }
 
+/** A notification to every device of an account that signed up for them (Social's, in server/social.mjs). */
+export async function pushToAccount(name, message) {
+  const prefs = readPrefs(name);
+  if (!prefs.push?.length || prefs.social === false) return 0;
+  return pushAll(name, prefs, message);
+}
+
 // ---------- HTTP ----------
 function send(res, status, obj) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -353,6 +361,7 @@ function status(name) {
     hours: p.hours,
     months: p.months,
     skipCompleted: p.skipCompleted,
+    social: p.social !== false,
     lastRun: p.lastRun ?? 0,
     lastResult: p.lastResult ?? null,
     running: !!running,
@@ -375,6 +384,7 @@ export async function handleUpdates(req, res, path) {
       if (HOURS.includes(body.hours)) patch.hours = body.hours;
       if (MONTHS.includes(body.months)) patch.months = body.months;
       if (typeof body.skipCompleted === 'boolean') patch.skipCompleted = body.skipCompleted;
+      if (typeof body.social === 'boolean') patch.social = body.social;
       updatePrefs(name, patch);
       return send(res, 200, status(name)), true;
     }
@@ -394,7 +404,7 @@ export async function handleUpdates(req, res, path) {
       return send(res, 200, status(name)), true;
     }
     if (path === '/__account/push/test') {
-      const sent = await pushAll(name, readPrefs(name), { title: 'Tachiyomi Web', body: 'Notifications work: new chapters will show up like this.', url: '/updates', tag: 'test' });
+      const sent = await pushAll(name, readPrefs(name), { title: 'Tachiyomi Web', body: 'Notifications work: new chapters, recommendations and messages will show up like this.', url: '/updates', tag: 'test' });
       return send(res, 200, { sent }), true;
     }
     return send(res, 404, { error: 'Not found' }), true;

@@ -65,6 +65,8 @@ export interface SocialState {
   open: string | null;
   /** watch parties you're invited to and haven't joined */
   invites: Party[];
+  /** conversations that don't notify (a person's id, or EVERYONE); shared with the app through the server */
+  mutes: string[];
 }
 
 /** Watching an episode together: play, pause and seek reach everyone in it. */
@@ -133,6 +135,7 @@ export const socialStore = createStore<SocialState>({
   threads: {},
   open: null,
   invites: [],
+  mutes: [],
 });
 
 async function call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
@@ -158,7 +161,7 @@ export function personById(id: string) {
 export async function loadSocial() {
   try {
     const s = await call('GET', '/state');
-    socialStore.set((prev) => ({ ...prev, ...s, invites: s.invites ?? [], available: true, loaded: true }));
+    socialStore.set((prev) => ({ ...prev, ...s, invites: s.invites ?? [], mutes: s.mutes ?? [], available: true, loaded: true }));
   } catch {
     socialStore.set((prev) => ({ ...prev, available: false, loaded: true }));
   }
@@ -176,8 +179,9 @@ function onEvent(e: MessageEvent) {
   const s = socialStore.get();
   switch (ev.type) {
     case 'hello':
-      // (re)connected: catch up on anything missed while away
+      // (re)connected: catch up on anything missed while away (a reconnect reuses the first address: say again whether this tab is on screen)
       loadSocial();
+      call('POST', '/visible', { tab: TAB, visible: !!onScreen() }).catch(() => {});
       break;
     case 'presence':
       socialStore.set((p) => ({ ...p, people: p.people.map((x) => (x.id === ev.id ? { ...x, online: ev.online, lastSeen: ev.lastSeen } : x)) }));
@@ -207,6 +211,9 @@ function onEvent(e: MessageEvent) {
     case 'party-chat':
       partyListeners.forEach((fn) => fn(ev));
       break;
+    case 'mutes':
+      socialStore.set((p) => ({ ...p, mutes: ev.mutes ?? [] }));
+      break;
     case 'read':
       socialStore.set((p) => ({ ...p, conversations: p.conversations.map((c) => (c.with === ev.with ? { ...c, unread: 0 } : c)) }));
       break;
@@ -223,7 +230,8 @@ function onEvent(e: MessageEvent) {
         return { ...p, threads, conversations };
       });
       if (watching && !mine) call('GET', `/messages?with=${encodeURIComponent(key)}`).catch(() => {});
-      if (!mine && !watching) {
+      // a muted conversation still counts as unread, but quietly
+      if (!mine && !watching && !s.mutes.includes(key)) {
         const who = personName(personById(ev.message.from));
         toast(key === EVERYONE ? `${who} (everyone): ${ev.message.text.slice(0, 60)}` : `${who}: ${ev.message.text.slice(0, 60)}`);
       }
@@ -232,12 +240,19 @@ function onEvent(e: MessageEvent) {
   }
 }
 
+/** This tab, to the server: while one of your tabs is on screen, Social's notifications don't go to your devices. */
+const TAB = Math.random().toString(36).slice(2, 12);
+const onScreen = () => (document.visibilityState === 'visible' ? 1 : 0);
+
 /** Connects while signed in to a server with accounts; you show as online while a tab is open. */
 export function startSocial() {
+  document.addEventListener('visibilitychange', () => {
+    if (events) call('POST', '/visible', { tab: TAB, visible: !!onScreen() }).catch(() => {});
+  });
   const go = () => {
     const a = accountStore.get();
     if (!a.loaded || !a.me || events) return;
-    events = new EventSource('/__social/events');
+    events = new EventSource(`/__social/events?tab=${TAB}&visible=${onScreen()}`);
     events.onmessage = onEvent;
     events.onerror = () => {
       // without accounts (or signed out) the stream is refused: stop trying
@@ -302,6 +317,23 @@ export async function openThread(withId: string) {
   socialStore.set((p) => ({ ...p, open: withId, conversations: p.conversations.map((c) => (c.with === withId ? { ...c, unread: 0 } : c)) }));
   const r = await call<{ messages: Message[] }>('GET', `/messages?with=${encodeURIComponent(withId)}`);
   socialStore.set((p) => ({ ...p, threads: { ...p.threads, [withId]: r.messages } }));
+}
+
+export function isMuted(withId: string) {
+  return socialStore.get().mutes.includes(withId);
+}
+
+/** Mutes or unmutes a conversation: it still counts as unread, but doesn't notify (here, on other devices or in the app). */
+export async function setMuted(withId: string, muted: boolean) {
+  const before = socialStore.get().mutes;
+  socialStore.set((p) => ({ ...p, mutes: muted ? [...p.mutes.filter((x) => x !== withId), withId] : p.mutes.filter((x) => x !== withId) }));
+  try {
+    const r = await call<{ mutes: string[] }>('POST', '/mute', { with: withId, muted });
+    socialStore.set((p) => ({ ...p, mutes: r.mutes }));
+  } catch (e) {
+    socialStore.set((p) => ({ ...p, mutes: before }));
+    throw e;
+  }
 }
 
 export function closeThread() {
