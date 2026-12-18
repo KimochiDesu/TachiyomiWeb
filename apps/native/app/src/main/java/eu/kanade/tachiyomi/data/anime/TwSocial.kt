@@ -56,11 +56,29 @@ object TwSocial {
         }
     }
 
-    data class Message(val id: String, val from: String, val text: String, val at: Long)
+    /**
+     * [mentions]: in Everyone, the people it @mentions; [image]: a picture's id ([imageUrl]); [reactions]: emoji (or
+     * the server's own :name:) to who reacted
+     */
+    data class Message(
+        val id: String,
+        val from: String,
+        val text: String,
+        val at: Long,
+        val mentions: List<String> = emptyList(),
+        val image: String? = null,
+        val reactions: Map<String, List<String>> = emptyMap(),
+    ) {
+        /** what it says in a list or a notification */
+        val preview: String get() = text.ifBlank { if (image != null) "📷 Picture" else "" }
+    }
+
+    /** One of the server's own emojis, used as :name: */
+    data class CustomEmoji(val name: String, val image: String)
 
     /** [with] is a person's id, or [EVERYONE] */
     /** [theirRead]: when the other person last read it (read receipts; 0 for everyone) */
-    data class Conversation(val with: String, val last: Message, val unread: Int, val theirRead: Long = 0)
+    data class Conversation(val with: String, val last: Message, val unread: Int, val theirRead: Long = 0, val mentions: Int = 0)
 
     /** [reaction]: how the person it was sent to answered ("like", "added" or null) */
     data class Share(val id: String, val from: String, val series: Series, val note: String, val at: Long, val seen: Boolean, val reaction: String? = null, val to: String = "")
@@ -95,6 +113,8 @@ object TwSocial {
         /** an admin of the server: sees the reports */
         val admin: Boolean = false,
         val openReports: Int = 0,
+        /** the server's own emojis */
+        val emojis: List<CustomEmoji> = emptyList(),
     )
 
     /** A report to the admins: about [user], or one of their messages ([message]: id, text, where). */
@@ -190,7 +210,21 @@ object TwSocial {
         )
     }
 
-    private fun message(o: JSONObject) = Message(o.getString("id"), o.optString("from"), o.optString("text"), o.optLong("at"))
+    private fun message(o: JSONObject) = Message(
+        o.getString("id"), o.optString("from"), o.optString("text"), o.optLong("at"),
+        o.optJSONArray("mentions")?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList(),
+        o.optString("image").ifBlank { null },
+        reactions(o.optJSONObject("reactions")),
+    )
+
+    private fun reactions(o: JSONObject?): Map<String, List<String>> {
+        if (o == null) return emptyMap()
+        return o.keys().asSequence().associateWith { k -> o.optJSONArray(k)?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList() }
+            .filterValues { it.isNotEmpty() }
+    }
+
+    private fun emojis(a: org.json.JSONArray?): List<CustomEmoji> =
+        if (a == null) emptyList() else List(a.length()) { a.getJSONObject(it).let { e -> CustomEmoji(e.optString("name"), e.optString("image")) } }
 
     private fun strings(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.getString(it) }
 
@@ -216,10 +250,11 @@ object TwSocial {
                 invites = (0 until invites.length()).map { party(invites.getJSONObject(it)) },
                 conversations = (0 until conversations.length()).map {
                     val c = conversations.getJSONObject(it)
-                    Conversation(c.getString("with"), message(c.getJSONObject("last")), c.optInt("unread"), c.optLong("theirRead"))
+                    Conversation(c.getString("with"), message(c.getJSONObject("last")), c.optInt("unread"), c.optLong("theirRead"), c.optInt("mentions"))
                 },
                 sent = (0 until sent.length()).map { share(sent.getJSONObject(it)) },
                 admin = o.optBoolean("admin"),
+                emojis = emojis(o.optJSONArray("emojis")),
                 openReports = o.optInt("openReports"),
                 mutes = strings(o.optJSONArray("mutes")).toSet(),
             )
@@ -303,6 +338,14 @@ object TwSocial {
                     sent = s.sent.map { if (it.id == id) it.copy(reaction = r) else it },
                 )
             }
+            "message-reaction" -> {
+                val with = ev.optString("with")
+                val id = ev.optString("id")
+                val r = reactions(ev.optJSONObject("reactions"))
+                val s = _state.value
+                s.threads[with]?.let { t -> _state.value = s.copy(threads = s.threads + (with to t.map { if (it.id == id) it.copy(reactions = r) else it })) }
+            }
+            "emojis" -> _state.value = _state.value.copy(emojis = emojis(ev.optJSONArray("emojis")))
             "message-deleted" -> {
                 val with = ev.optString("with")
                 val id = ev.optString("id")
@@ -318,7 +361,7 @@ object TwSocial {
             }
             "read" -> {
                 val with = ev.optString("with")
-                _state.value = _state.value.copy(conversations = _state.value.conversations.map { if (it.with == with) it.copy(unread = 0) else it })
+                _state.value = _state.value.copy(conversations = _state.value.conversations.map { if (it.with == with) it.copy(unread = 0, mentions = 0) else it })
                 TwSocialNotifier.cancel(app, with)
             }
             "message" -> {
@@ -331,7 +374,12 @@ object TwSocial {
                 val old = s.conversations.find { it.with == key }
                 _state.value = s.copy(
                     threads = if (thread != null && thread.none { it.id == m.id }) s.threads + (key to thread + m) else s.threads,
-                    conversations = listOf(Conversation(key, m, if (mine || watching) 0 else (old?.unread ?: 0) + 1, old?.theirRead ?: 0)) +
+                    conversations = listOf(
+                        Conversation(
+                            key, m, if (mine || watching) 0 else (old?.unread ?: 0) + 1, old?.theirRead ?: 0,
+                            if (mine || watching) 0 else (old?.mentions ?: 0) + (if (s.me in m.mentions) 1 else 0),
+                        ),
+                    ) +
                         s.conversations.filter { it.with != key },
                     // whoever sent it isn't typing any more
                     typing = if (s.typing[key]?.first == m.from) s.typing - key else s.typing,
@@ -384,13 +432,13 @@ object TwSocial {
         val read = o.optLong("read")
         _state.value = _state.value.copy(
             threads = _state.value.threads + (with to list),
-            conversations = _state.value.conversations.map { if (it.with == with) it.copy(unread = 0, theirRead = maxOf(it.theirRead, read)) else it },
+            conversations = _state.value.conversations.map { if (it.with == with) it.copy(unread = 0, mentions = 0, theirRead = maxOf(it.theirRead, read)) else it },
         )
         TwSocialNotifier.cancel(app, with)
     }
 
-    suspend fun sendMessage(to: String, text: String) = withContext(Dispatchers.IO) {
-        val m = message(call("POST", "/messages", JSONObject().put("to", to).put("text", text)).getJSONObject("message"))
+    suspend fun sendMessage(to: String, text: String, image: String? = null) = withContext(Dispatchers.IO) {
+        val m = message(call("POST", "/messages", JSONObject().put("to", to).put("text", text).put("image", image)).getJSONObject("message"))
         val s = _state.value
         val thread = s.threads[to] ?: emptyList()
         if (thread.none { it.id == m.id }) {
@@ -399,6 +447,54 @@ object TwSocial {
                 conversations = listOf(Conversation(to, m, 0, s.conversations.find { it.with == to }?.theirRead ?: 0)) + s.conversations.filter { it.with != to },
             )
         }
+    }
+
+    /** The address of a picture sent in chat (or of a server emoji), and the header that lets the app load it. */
+    fun imageUrl(id: String): Pair<String, Map<String, String>> {
+        val req = AnimeSync.signedRequest("/__social/images/$id").build()
+        return req.url.toString() to req.headers.toMap()
+    }
+
+    /** A picture's bytes (to save it). */
+    suspend fun imageBytes(id: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            client.newCall(AnimeSync.signedRequest("/__social/images/$id").build()).execute().use { r -> if (r.isSuccessful) r.body.bytes() else null }
+        }.getOrNull()
+    }
+
+    fun emojiImage(name: String): String? = _state.value.emojis.find { it.name == name }?.image
+
+    /** Uploads a picture to send (the caller makes big photos smaller first): its id. */
+    suspend fun uploadImage(bytes: ByteArray): String = withContext(Dispatchers.IO) {
+        val req = AnimeSync.signedRequest("/__social/images")
+            .post(bytes.toRequestBody("application/octet-stream".toMediaType()))
+            .build()
+        client.newCall(req).execute().use { r ->
+            val o = runCatching { JSONObject(r.body.string()) }.getOrDefault(JSONObject())
+            if (!r.isSuccessful) error(o.optString("error").ifBlank { "The server answered ${r.code}" })
+            o.getString("id")
+        }
+    }
+
+    /** Admins: a new emoji of the server, used as :[name]: (the picture already made emoji-sized). */
+    suspend fun addEmoji(name: String, bytes: ByteArray) = withContext(Dispatchers.IO) {
+        val image = uploadImage(bytes)
+        val o = call("POST", "/emojis", JSONObject().put("name", name).put("image", image))
+        _state.value = _state.value.copy(emojis = emojis(o.optJSONArray("emojis")))
+    }
+
+    /** Adds or takes back a reaction to a message. */
+    suspend fun reactToMessage(with: String, id: String, emoji: String) = withContext(Dispatchers.IO) {
+        val r = reactions(call("POST", "/messages/$id/react", JSONObject().put("with", with).put("emoji", emoji)).optJSONObject("reactions"))
+        val s = _state.value
+        s.threads[with]?.let { t -> _state.value = s.copy(threads = s.threads + (with to t.map { if (it.id == id) it.copy(reactions = r) else it })) }
+    }
+
+    /** Deletes one of your messages, for everyone. */
+    suspend fun deleteMessage(with: String, id: String) = withContext(Dispatchers.IO) {
+        call("DELETE", "/messages/$id?with=${java.net.URLEncoder.encode(with, "UTF-8")}")
+        val s = _state.value
+        s.threads[with]?.let { t -> _state.value = s.copy(threads = s.threads + (with to t.filter { it.id != id })) }
     }
 
     /** Mutes or unmutes a conversation: it still counts as unread, but doesn't notify (here or on the website). */

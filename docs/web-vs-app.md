@@ -50,6 +50,11 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Reactions to recommendations | Yes | Yes |
 | Watch parties, with a message and "remind me" | Yes | Yes |
 | Profile pictures | Shown, open full size, download | Shown, open full size, save |
+| Pictures in chat (send, paste, view, save) | Yes | Yes |
+| Reactions to messages, emoji picker, :shortcodes: | Yes | Yes |
+| The server's own emojis | Yes (admins add them from the picker or Settings → Account) | Yes (admins add them from the picker) |
+| @mentions in Everyone | Yes | Yes |
+| Delete your own message | Yes | Yes |
 | Report a message or a person to the admins | Yes (admins see reports in Settings → Account) | Yes (admins: the flag at the top of Social) |
 | Online status | Online, or "Seen 5 min ago" | Online, or "Seen 5 min ago" |
 | Notifications | Web push, even with the site closed | At once while open, else every 15 minutes |

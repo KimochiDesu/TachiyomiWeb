@@ -43,7 +43,7 @@ function send(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-function readBody(req, max) {
+export function readBody(req, max) {
   return new Promise((ok, fail) => {
     const chunks = [];
     let size = 0;
@@ -72,7 +72,7 @@ async function readJson(req) {
   }
 }
 
-function imageType(buf) {
+export function imageType(buf) {
   if (buf.length > 8 && buf[0] === 0x89 && buf.toString('latin1', 1, 4) === 'PNG') return 'image/png';
   if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
   if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
@@ -81,7 +81,7 @@ function imageType(buf) {
 }
 
 /** GIFs, animated WebPs (from Giphy, Tenor, Discord…) and animated PNGs: kept as they are, so more room */
-function isAnimated(buf, type) {
+export function isAnimated(buf, type) {
   if (type === 'image/gif') return true;
   // VP8X header with the animation flag
   if (type === 'image/webp') return buf.toString('latin1', 12, 16) === 'VP8X' && (buf[20] & 0x02) !== 0;

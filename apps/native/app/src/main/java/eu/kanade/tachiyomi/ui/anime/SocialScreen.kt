@@ -9,6 +9,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.LibraryAddCheck
@@ -19,6 +24,10 @@ import eu.kanade.presentation.more.TachiyomiWebAvatar
 import eu.kanade.presentation.more.tachiyomiWebAvatarBytes
 import eu.kanade.tachiyomi.data.anime.TwSocialNotifier
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.imePadding
@@ -50,6 +59,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -97,6 +107,8 @@ import eu.kanade.tachiyomi.data.anime.TwSocial
 import eu.kanade.tachiyomi.ui.anime.player.AnimePlayerActivity
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.text.appendInlineContent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -331,7 +343,20 @@ class SocialScreen : Screen() {
         if (series.kind == "anime") {
             AnimeCover(series.thumbnailUrl, sourceId, Modifier.width(48.dp))
         } else {
-            Spacer(Modifier.width(48.dp))
+            // a manga's cover, as the library loads them: with its source's headers, or through your server when
+            // this phone doesn't have the source
+            Box(
+                Modifier.width(48.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8)).background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                if (!series.thumbnailUrl.isNullOrBlank()) {
+                    coil3.compose.AsyncImage(
+                        model = tachiyomi.domain.manga.model.MangaCover(0L, sourceId, false, series.thumbnailUrl, 0L),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
         }
     }
 }
@@ -472,7 +497,7 @@ internal fun timeText(at: Long): String {
 }
 
 /** Saves a picture to the phone's Pictures folder (Android 10 and later); false when it couldn't. */
-private fun savePicture(context: android.content.Context, bytes: ByteArray, name: String): Boolean {
+internal fun savePicture(context: android.content.Context, bytes: ByteArray, name: String): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
     val type = pictureType(bytes)
     val values = ContentValues().apply {
@@ -623,12 +648,12 @@ private fun SocialChatList(s: TwSocial.Snapshot, open: (String) -> Unit) {
     val others = s.people.filter { it.id != s.me }.sortedWith(
         compareBy<TwSocial.Person>({ !it.online }, { -(conv(it.id)?.last?.at ?: 0L) }, { it.name.lowercase() }),
     )
-    fun preview(m: TwSocial.Message) = "${if (m.from == s.me) "You" else TwSocial.name(m.from)}: ${m.text}"
+    fun preview(m: TwSocial.Message) = "${if (m.from == s.me) "You" else TwSocial.name(m.from)}: ${m.preview}"
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
         item(key = TwSocial.EVERYONE) {
             ChatRow(
                 "Everyone", conv(TwSocial.EVERYONE)?.last?.let(::preview) ?: "Everyone on this server",
-                conv(TwSocial.EVERYONE)?.unread ?: 0, TwSocial.EVERYONE in s.mutes, person = null,
+                conv(TwSocial.EVERYONE)?.unread ?: 0, TwSocial.EVERYONE in s.mutes, person = null, mentions = conv(TwSocial.EVERYONE)?.mentions ?: 0,
                 onClick = { open(TwSocial.EVERYONE) },
                 onMute = { m -> scope.launch { runCatching { TwSocial.setMuted(TwSocial.EVERYONE, m) }.onFailure { context.toast(it.message ?: "Couldn't change it") } } },
             )
@@ -656,6 +681,7 @@ private fun ChatRow(
     person: TwSocial.Person?,
     onClick: () -> Unit,
     onMute: (Boolean) -> Unit,
+    mentions: Int = 0,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -674,6 +700,13 @@ private fun ChatRow(
                 }
             }
             Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (mentions > 0) {
+            // someone @mentioned you
+            Box(
+                Modifier.padding(end = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary).padding(horizontal = 7.dp, vertical = 2.dp)
+                    .semantics { contentDescription = "$mentions mention${if (mentions == 1) "" else "s"} of you" },
+            ) { Text("@", color = MaterialTheme.colorScheme.onTertiary, style = MaterialTheme.typography.labelSmall) }
         }
         if (unread > 0) {
             Box(
@@ -699,7 +732,7 @@ private fun ChatRow(
 /** A conversation: with one person, or with everyone on the server. */
 class SocialChatScreen(private val with: String) : Screen() {
 
-    @OptIn(ExperimentalMaterial3Api::class)
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
@@ -707,8 +740,50 @@ class SocialChatScreen(private val with: String) : Screen() {
         val scope = rememberCoroutineScope()
         val s by TwSocial.state.collectAsState()
         val messages = s.threads[with]
-        var text by rememberSaveable { mutableStateOf("") }
+        var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
+        val text = field.text
         var sending by remember { mutableStateOf(false) }
+        // @mentions in Everyone: who matches what's typed after the @ before the cursor
+        val typed = if (with == TwSocial.EVERYONE && field.selection.collapsed) {
+            MENTION_TYPED.find(text.take(field.selection.start))
+        } else {
+            null
+        }
+        val suggestions = typed?.let { t ->
+            val q = t.groupValues[1].lowercase()
+            s.people.filter { it.id != s.me && it.user.isNotEmpty() }
+                .filter { it.user.startsWith(q) || it.name.lowercase().split(Regex("\\s+")).any { w -> w.startsWith(q) } }
+                .sortedWith(compareBy({ !it.online }, { it.name.lowercase() }))
+                .take(6)
+        }.orEmpty()
+        // :sm… → emojis, as on Discord
+        val typedEmoji = if (typed == null && field.selection.collapsed) EMOJI_TYPED.find(text.take(field.selection.start)) else null
+        val emojiHits = remember(typedEmoji?.groupValues?.get(1), s.emojis) {
+            typedEmoji?.let { eu.kanade.tachiyomi.data.anime.TwEmoji.search(context, it.groupValues[1], s.emojis, 8) }.orEmpty()
+        }
+        fun insert(insertText: String, replaceBack: Int = 0) {
+            val end = field.selection.end
+            val start = (field.selection.start - replaceBack).coerceAtLeast(0)
+            val next = text.substring(0, start) + insertText + text.substring(end)
+            field = androidx.compose.ui.text.input.TextFieldValue(next, androidx.compose.ui.text.TextRange(start + insertText.length))
+        }
+        var picture by remember { mutableStateOf<ByteArray?>(null) }
+        var picker by remember { mutableStateOf(false) }
+        var reactFor by remember { mutableStateOf<String?>(null) }
+        var viewing by remember { mutableStateOf<String?>(null) }
+        val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) scope.launch { picture = preparePicture(context, uri) ?: run { context.toast("Couldn't read that picture"); null } }
+        }
+        fun react(id: String, e: String) {
+            scope.launch { runCatching { TwSocial.reactToMessage(with, id, e) }.onFailure { context.toast(it.message ?: "Couldn't react") } }
+        }
+        fun mention(p: TwSocial.Person) {
+            val t = typed ?: return
+            val end = field.selection.start
+            val start = end - t.groupValues[1].length - 1
+            val next = text.substring(0, start) + "@${p.user} " + text.substring(end)
+            field = androidx.compose.ui.text.input.TextFieldValue(next, androidx.compose.ui.text.TextRange(start + p.user.length + 2))
+        }
         val list = rememberLazyListState()
         val muted = with in s.mutes
         val person = s.people.find { it.id == with }
@@ -733,18 +808,27 @@ class SocialChatScreen(private val with: String) : Screen() {
             if (!messages.isNullOrEmpty()) list.scrollToItem(messages.size - 1)
         }
         fun send() {
-            val t = text.trim()
-            if (t.isEmpty() || sending) return
+            if ((text.isBlank() && picture == null) || sending) return
             sending = true
             scope.launch {
-                runCatching { TwSocial.sendMessage(with, t) }
-                    .onSuccess { text = "" }
+                runCatching {
+                    val t = withContext(Dispatchers.IO) { eu.kanade.tachiyomi.data.anime.TwEmoji.replaceShortcodes(context, text.trim(), s.emojis) }
+                    val image = picture?.let { TwSocial.uploadImage(it) }
+                    TwSocial.sendMessage(with, t, image)
+                }
+                    .onSuccess {
+                        field = androidx.compose.ui.text.input.TextFieldValue("")
+                        picture = null
+                    }
                     .onFailure { context.toast(it.message ?: "Couldn't send") }
                 sending = false
             }
         }
 
         SocialOverlays()
+        if (picker) EmojiPickerSheet(onPick = { e -> insert(e) }, onDismiss = { picker = false })
+        reactFor?.let { id -> EmojiPickerSheet(onPick = { e -> react(id, e); reactFor = null }, onDismiss = { reactFor = null }) }
+        viewing?.let { id -> PictureViewer(id) { viewing = null } }
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -801,7 +885,15 @@ class SocialChatScreen(private val with: String) : Screen() {
                                 val m = messages[i]
                                 val mine = m.from == s.me
                                 val showName = with == TwSocial.EVERYONE && !mine && messages.getOrNull(i - 1)?.from != m.from
-                                Bubble(m, mine, if (showName) TwSocial.name(m.from) else null)
+                                Bubble(
+                                    m, mine, if (showName) TwSocial.name(m.from) else null, s.people.takeIf { with == TwSocial.EVERYONE }, s.me, s.emojis,
+                                    onReact = { e -> react(m.id, e) },
+                                    onMoreReactions = { reactFor = m.id },
+                                    onDelete = {
+                                        scope.launch { runCatching { TwSocial.deleteMessage(with, m.id) }.onFailure { context.toast(it.message ?: "Couldn't delete it") } }
+                                    },
+                                    onOpenImage = { viewing = it },
+                                )
                                 if (m.id == seenId) {
                                     Text(
                                         if (m.id == lastMine) "Seen" else "Seen up to here",
@@ -813,20 +905,74 @@ class SocialChatScreen(private val with: String) : Screen() {
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (emojiHits.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
+                        emojiHits.forEach { h ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable {
+                                    eu.kanade.tachiyomi.data.anime.TwEmoji.used(context, h.emoji)
+                                    insert("${h.emoji} ", (typedEmoji?.groupValues?.get(1)?.length ?: 0) + 1)
+                                }.padding(horizontal = 16.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                EmojiGlyph(h.emoji, 28.dp)
+                                Text(h.label, Modifier.padding(start = 12.dp))
+                            }
+                        }
+                    }
+                }
+                picture?.let { bytes ->
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
+                        coil3.compose.AsyncImage(
+                            model = bytes, contentDescription = "The picture to send",
+                            modifier = Modifier.heightIn(max = 120.dp).widthIn(max = 200.dp).clip(RoundedCornerShape(8.dp)),
+                        )
+                        IconButton(onClick = { picture = null }) { Icon(Icons.Outlined.Close, contentDescription = "Don't send the picture") }
+                    }
+                }
+                if (suggestions.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
+                        suggestions.forEach { p ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { mention(p) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PersonPicture(p, 32.dp)
+                                Column(Modifier.padding(start = 12.dp)) {
+                                    Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("@${p.user}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { pickImage.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                        Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "Send a picture")
+                    }
                     OutlinedTextField(
-                        text,
+                        field,
                         {
-                            text = it.take(2000)
-                            if (it.isNotBlank()) TwSocial.sendTyping(with)
+                            field = if (it.text.length > 2000) it.copy(text = it.text.take(2000)) else it
+                            if (it.text.isNotBlank() && it.text != text) TwSocial.sendTyping(with)
                         },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("Message") },
+                        // a picture from the keyboard (GIFs, stickers) or pasted
+                        modifier = Modifier.weight(1f).contentReceiver { content ->
+                            val uri = content.clipEntry.clipData.let { c -> (0 until c.itemCount).firstNotNullOfOrNull { c.getItemAt(it).uri } }
+                            if (uri != null) {
+                                scope.launch { picture = preparePicture(context, uri) ?: run { context.toast("Couldn't read that picture"); null } }
+                                null
+                            } else {
+                                content
+                            }
+                        },
+                        placeholder = { Text(if (with == TwSocial.EVERYONE) "Message (@ to mention someone)" else "Message") },
+                        trailingIcon = { IconButton(onClick = { picker = true }) { Icon(Icons.Outlined.Mood, contentDescription = "Emoji") } },
                         maxLines = 4,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { send() }),
                     )
-                    IconButton(enabled = !sending && text.isNotBlank(), onClick = { send() }) {
+                    IconButton(enabled = !sending && (text.isNotBlank() || picture != null), onClick = { send() }) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
                     }
                 }
@@ -834,35 +980,154 @@ class SocialChatScreen(private val with: String) : Screen() {
         }
     }
 
-    /** A message; someone else's: hold it to report it. */
+    /** A message: hold it to react, to delete it (yours) or report it (someone else's). */
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
-    private fun Bubble(m: TwSocial.Message, mine: Boolean, name: String?) {
+    private fun Bubble(
+        m: TwSocial.Message,
+        mine: Boolean,
+        name: String?,
+        people: List<TwSocial.Person>?,
+        me: String,
+        emojis: List<TwSocial.CustomEmoji>,
+        onReact: (String) -> Unit,
+        onMoreReactions: () -> Unit,
+        onDelete: () -> Unit,
+        onOpenImage: (String) -> Unit,
+    ) {
+        val mentionsMe = me.isNotEmpty() && me in m.mentions
+        val primary = MaterialTheme.colorScheme.primary
+        val meBg = MaterialTheme.colorScheme.tertiaryContainer
+        val meFg = MaterialTheme.colorScheme.onTertiaryContainer
+        val jumbo = remember(m.text, emojis) { m.text.isNotBlank() && eu.kanade.tachiyomi.data.anime.TwEmoji.onlyEmoji(m.text, emojis) }
+        val emojiSize = if (jumbo) 48.dp else 22.dp
+        // the server's :emojis: as pictures and, in Everyone, the @names of people on the server (yours stand out more)
+        val inline = remember(m.text, emojis, jumbo) {
+            emojis.filter { ":${it.name}:" in m.text }.associate { e ->
+                ":${e.name}:" to androidx.compose.foundation.text.InlineTextContent(
+                    androidx.compose.ui.text.Placeholder(
+                        emojiSize.value.sp, emojiSize.value.sp, androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter,
+                    ),
+                ) { SocialImage(e.image, Modifier.fillMaxSize()) }
+            }
+        }
+        val body = remember(m.text, people, me, inline) {
+            androidx.compose.ui.text.buildAnnotatedString {
+                var last = 0
+                for (hit in RICH.findAll(m.text)) {
+                    val custom = hit.groups[3]
+                    if (custom != null) {
+                        val key = ":${custom.value}:"
+                        if (key !in inline) continue
+                        append(m.text.substring(last, hit.range.first))
+                        appendInlineContent(key, key)
+                        last = hit.range.last + 1
+                        continue
+                    }
+                    val g = hit.groups[2] ?: continue
+                    val p = people?.find { it.user == g.value.lowercase() } ?: continue
+                    val start = g.range.first - 1
+                    append(m.text.substring(last, start))
+                    val style = if (p.id == me) {
+                        androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold, color = meFg, background = meBg)
+                    } else {
+                        androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold, color = primary)
+                    }
+                    withStyle(style) { append("@" + g.value) }
+                    last = g.range.last + 1
+                }
+                append(m.text.substring(last))
+            }
+        }
         val time = remember(m.at) { timeText(m.at) }
         var menu by remember { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
           Box {
             Column(
                 Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp))
-                    .combinedClickable(onClick = {}, onLongClick = if (mine) null else ({ menu = true }), onLongClickLabel = if (mine) null else "Report")
-                    .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .combinedClickable(onClick = {}, onLongClick = { menu = true }, onLongClickLabel = "React")
+                    .background(
+                        when {
+                            jumbo && m.image == null -> androidx.compose.ui.graphics.Color.Transparent
+                            mine -> MaterialTheme.colorScheme.primaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                    )
+                    .then(if (mentionsMe) Modifier.border(2.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(16.dp)) else Modifier)
+                    .padding(if (m.image != null) 4.dp else 0.dp)
+                    .padding(horizontal = if (m.image != null) 0.dp else 12.dp, vertical = if (m.image != null) 0.dp else 8.dp),
             ) {
-                if (name != null) Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                Text(m.text, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-                Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text("Report this message") },
-                    leadingIcon = { Icon(Icons.Outlined.Flag, contentDescription = null) },
-                    onClick = {
-                        menu = false
-                        SocialUi.report = m.from to m
-                    },
+                if (name != null) {
+                    Text(
+                        name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = if (m.image != null) 8.dp else 0.dp),
+                    )
+                }
+                m.image?.let { id ->
+                    SocialImage(
+                        id,
+                        Modifier.widthIn(max = 260.dp).heightIn(max = 300.dp).clip(RoundedCornerShape(12.dp)).clickable { onOpenImage(id) },
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    )
+                }
+                if (m.text.isNotBlank()) {
+                    Text(
+                        body,
+                        inlineContent = inline,
+                        fontSize = if (jumbo) 40.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                        lineHeight = if (jumbo) 48.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                        color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = if (m.image != null) 8.dp else 0.dp, vertical = if (m.image != null) 4.dp else 0.dp),
+                    )
+                }
+                Text(
+                    time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.End).padding(horizontal = if (m.image != null) 8.dp else 0.dp),
                 )
             }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                // quick reactions, then the rest
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    QUICK_REACTIONS.forEach { e ->
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).clickable {
+                                menu = false
+                                onReact(e)
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(e, fontSize = 22.sp) }
+                    }
+                }
+                DropdownMenuItem(
+                    text = { Text("More reactions") },
+                    leadingIcon = { Icon(Icons.Outlined.AddReaction, contentDescription = null) },
+                    onClick = {
+                        menu = false
+                        onMoreReactions()
+                    },
+                )
+                if (mine) {
+                    DropdownMenuItem(
+                        text = { Text("Delete for everyone") },
+                        leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                        onClick = {
+                            menu = false
+                            onDelete()
+                        },
+                    )
+                } else {
+                    DropdownMenuItem(
+                        text = { Text("Report this message") },
+                        leadingIcon = { Icon(Icons.Outlined.Flag, contentDescription = null) },
+                        onClick = {
+                            menu = false
+                            SocialUi.report = m.from to m
+                        },
+                    )
+                }
+            }
           }
+          ReactionsRow(m, me, mine, onReact)
         }
     }
 }
@@ -977,3 +1242,15 @@ class SocialReportsScreen : Screen() {
         }
     }
 }
+
+/** an @mention in a message: the sign-in name (a–z 0–9 - _), as the server finds them */
+private val MENTION = Regex("(^|[^\\w@])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,31})(?![\\w-])")
+
+/** an @mention, or one of the server's :emojis: */
+private val RICH = Regex("(^|[^\\w@])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,31})(?![\\w-])|:([a-z0-9_]{2,32}):")
+
+/** an :emoji being typed (two letters at least), up to the cursor */
+private val EMOJI_TYPED = Regex("(?:^|[^\\w:]):([a-zA-Z0-9_+-]{2,32})$")
+
+/** an @mention being typed, up to the cursor */
+private val MENTION_TYPED = Regex("(?:^|[^\\w@])@([a-zA-Z0-9_-]{0,32})$")

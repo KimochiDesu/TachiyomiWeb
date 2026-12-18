@@ -85,7 +85,9 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                 val key = "conv:$me:${c.with}"
                 if (c.last.from == me || c.last.at <= maxOf(since, prefs.getLong(key, 0L))) continue
                 edit.putLong(key, c.last.at)
-                if (c.with in s.mutes || TwSocial.openThread == c.with) continue
+                if (TwSocial.openThread == c.with) continue
+                // an @mention of you in Everyone is said even with Everyone muted
+                if (c.with in s.mutes && c.mentions == 0) continue
                 notifyChat(context, c)
             }
 
@@ -213,17 +215,24 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
         private fun notifyChat(context: Context, c: TwSocial.Conversation) {
             val everyone = c.with == TwSocial.EVERYONE
             val many = c.unread > 1
-            val title = when {
+            var title = when {
                 !everyone -> TwSocial.name(c.with)
                 many -> "Everyone"
                 else -> "${TwSocial.name(c.last.from)} · Everyone"
             }
-            val text = if (many) "${c.unread} new messages" else c.last.text
+            var text = if (many) "${c.unread} new messages" else c.last.preview
+            if (everyone && c.mentions > 0) {
+                // mentioned: who, and what they said
+                val me = TwSocial.state.value.me
+                val last = TwSocial.state.value.threads[c.with]?.lastOrNull { me in it.mentions } ?: c.last.takeIf { me in it.mentions }
+                title = if (c.mentions > 1) "${c.mentions} mentions in Everyone" else "${TwSocial.name((last ?: c.last).from)} mentioned you"
+                text = last?.preview ?: text
+            }
             show(context, "chat:${c.with}", c.with) {
                 setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 setContentTitle(title)
                 setContentText(text)
-                setStyle(NotificationCompat.BigTextStyle().bigText(if (many) "$text\n${TwSocial.name(c.last.from)}: ${c.last.text}" else text))
+                setStyle(NotificationCompat.BigTextStyle().bigText(if (many && c.mentions == 0) "$text\n${TwSocial.name(c.last.from)}: ${c.last.preview}" else text))
                 setWhen(c.last.at)
             }
         }

@@ -134,7 +134,7 @@ fun MoreScreen(
                 item {
                     TextPreferenceWidget(
                         title = "Social",
-                        subtitle = "Shares and watch parties from people on your server",
+                        subtitle = "Chat, recommendations and watch parties with people on your server",
                         icon = Icons.Outlined.Groups,
                         onPreferenceClick = onClickSocial,
                     )

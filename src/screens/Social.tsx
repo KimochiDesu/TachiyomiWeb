@@ -32,6 +32,9 @@ import {
   type Share,
 } from '../lib/social';
 import { Avatar } from './AccountSettings';
+import { EmojiGlyph, EmojiPicker } from '../components/EmojiPicker';
+import { loadEmoji, onlyEmoji, rememberEmoji, replaceShortcodes, searchEmoji, useEmojiData } from '../lib/emoji';
+import { deleteMessage, imageUrl, reactToMessage, uploadImage, type Message } from '../lib/social';
 
 type Tab = 'foryou' | 'chat' | 'sent';
 
@@ -470,6 +473,7 @@ function Chat() {
           </span>
         }
         unread={conv(EVERYONE)?.unread}
+        mentions={conv(EVERYONE)?.mentions}
         active={current === EVERYONE}
         muted={s.mutes.includes(EVERYONE)}
         onMute={(m) => mute(EVERYONE, m)}
@@ -507,13 +511,80 @@ function mute(withId: string, muted: boolean) {
   );
 }
 
+/**
+ * A message's text: the server's own :emojis: as pictures and, in Everyone, the @names of people on the server as
+ * mentions (yours stand out more).
+ */
+function RichText({ text, me, mentions, jumbo }: { text: string; me: string; mentions: boolean; jumbo?: boolean }) {
+  const s = useSocial();
+  const parts: React.ReactNode[] = [];
+  const re = /(^|[^\w@])@([a-z0-9][a-z0-9_-]{0,31})(?![\w-])|:([a-z0-9_]{2,32}):/gi;
+  let last = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (m[3]) {
+      const name = m[3].toLowerCase();
+      if (!s.emojis.some((e) => e.name === name)) continue;
+      parts.push(text.slice(last, m.index));
+      parts.push(<EmojiGlyph key={m.index} emoji={`:${name}:`} size={jumbo ? 48 : 22} />);
+      last = m.index + m[0].length;
+      continue;
+    }
+    const p = mentions ? s.people.find((x) => x.name === m![2].toLowerCase()) : undefined;
+    if (!p) continue;
+    const start = m.index + m[1].length;
+    parts.push(text.slice(last, start));
+    parts.push(
+      <span
+        key={start}
+        className={`mention${p.id === me ? ' me' : ''}`}
+        title={personName(p)}
+        onClick={(e) => {
+          e.stopPropagation();
+          showProfile(p.id);
+        }}
+      >
+        @{p.name}
+      </span>,
+    );
+    last = start + m[2].length + 1;
+  }
+  if (!parts.length) return <>{text}</>;
+  parts.push(text.slice(last));
+  return <>{parts}</>;
+}
+
+/** The reactions under a message: who reacted (hover), and yours to take back or add to. */
+function Reactions({ m, me, onToggle }: { m: Message; me: string; onToggle: (emoji: string) => void }) {
+  const list = Object.entries(m.reactions ?? {});
+  if (!list.length) return null;
+  return (
+    <div className="reactions">
+      {list.map(([emoji, who]) => (
+        <button
+          type="button"
+          key={emoji}
+          className={`reaction${who.includes(me) ? ' mine' : ''}`}
+          title={`${who.map((id) => (id === me ? 'You' : personName(personById(id)))).join(', ')} reacted with ${emoji}`}
+          onClick={() => {
+            rememberEmoji(emoji);
+            onToggle(emoji);
+          }}
+        >
+          <EmojiGlyph emoji={emoji} size={18} />
+          <span>{who.length}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function othersOnline(n: number) {
   return n ? `${n} other${n === 1 ? '' : 's'} online` : 'Nobody else is online';
 }
 
 function preview(m: { from: string; text: string }, me: string) {
   const who = m.from === me ? 'You' : personName(personById(m.from));
-  return `${who}: ${m.text}`;
+  return `${who}: ${m.text || '📷 Picture'}`;
 }
 
 function PersonRow({
@@ -521,6 +592,7 @@ function PersonRow({
   sub,
   lead,
   unread,
+  mentions,
   active,
   muted,
   onMute,
@@ -530,6 +602,7 @@ function PersonRow({
   sub: string;
   lead: React.ReactNode;
   unread?: number;
+  mentions?: number;
   active?: boolean;
   muted?: boolean;
   onMute: (muted: boolean) => void;
@@ -549,6 +622,11 @@ function PersonRow({
         </div>
         <div className="secondary-text">{sub}</div>
       </div>
+      {!!mentions && (
+        <span className="unread-count mention-count" title={`${mentions} mention${mentions === 1 ? '' : 's'} of you`}>
+          @
+        </span>
+      )}
       {!!unread && <span className="unread-count">{unread}</span>}
       <span className="chat-row-menu" onClick={(e) => e.stopPropagation()}>
         <OverflowMenu
@@ -572,6 +650,70 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // @mentions in Everyone: who matches what's typed after the @ before the cursor
+  const [caret, setCaret] = useState(0);
+  const [pick, setPick] = useState(0);
+  const [noSuggest, setNoSuggest] = useState(false);
+  const emojiData = useEmojiData();
+  const [picture, setPicture] = useState<{ file: Blob; url: string } | null>(null);
+  const [picker, setPicker] = useState<DOMRect | null>(null);
+  const [reactPicker, setReactPicker] = useState<{ id: string; anchor: DOMRect } | null>(null);
+  const [viewer, setViewer] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => () => void (picture && URL.revokeObjectURL(picture.url)), [picture]);
+  const addPicture = (f: Blob | null | undefined) => {
+    if (!f) return;
+    if (!f.type.startsWith('image/')) return toast('Only pictures can be sent');
+    setPicture({ file: f, url: URL.createObjectURL(f) });
+    box.current?.focus();
+  };
+  const typed = withId === EVERYONE ? /(?:^|[^\w@])@([a-z0-9_-]{0,32})$/i.exec(text.slice(0, caret)) : null;
+  // :sm… → emojis, as on Discord (two letters at least)
+  const typedEmoji = !typed ? /(?:^|[^\w:]):([a-z0-9_+-]{2,32})$/i.exec(text.slice(0, caret)) : null;
+  const emojiSuggestions = typedEmoji && emojiData && !noSuggest ? searchEmoji(emojiData, typedEmoji[1], s.emojis, 8) : [];
+  const insertAtCaret = (insert: string, replaceBack = 0) => {
+    const el = box.current;
+    const start = (el?.selectionStart ?? text.length) - replaceBack;
+    const end = el?.selectionEnd ?? text.length;
+    const next = text.slice(0, start) + insert + text.slice(end);
+    const at = start + insert.length;
+    setText(next);
+    setCaret(at);
+    setPick(0);
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(at, at);
+    });
+  };
+  const pickEmoji = (e: string) => {
+    rememberEmoji(e);
+    insertAtCaret(`${e} `, (typedEmoji?.[1].length ?? -1) + 1);
+  };
+  const suggestions =
+    typed && !noSuggest
+      ? s.people
+          .filter((p) => p.id !== s.me)
+          .filter((p) => {
+            const q = typed[1].toLowerCase();
+            return p.name.startsWith(q) || personName(p).toLowerCase().split(/\s+/).some((w) => w.startsWith(q));
+          })
+          .sort((a, b) => Number(b.online) - Number(a.online) || personName(a).localeCompare(personName(b)))
+          .slice(0, 6)
+      : [];
+  const mention = (p: { name: string }) => {
+    if (!typed) return;
+    const start = caret - typed[1].length - 1;
+    const next = `${text.slice(0, start)}@${p.name} ${text.slice(caret)}`;
+    const at = start + p.name.length + 2;
+    setText(next);
+    setCaret(at);
+    setPick(0);
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(at, at);
+    });
+  };
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
   }, [messages?.length]);
@@ -588,12 +730,14 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const send = async () => {
-    const t = text.trim();
-    if (!t) return;
+    const t = replaceShortcodes(text.trim(), emojiData ?? (text.includes(':') ? await loadEmoji() : null));
+    if (!t && !picture) return;
     setBusy(true);
     try {
-      await sendMessage(withId, t);
+      const image = picture ? await uploadImage(picture.file) : undefined;
+      await sendMessage(withId, t, image);
       setText('');
+      setPicture(null);
     } catch (e) {
       toast(errorMessage(e));
     } finally {
@@ -646,16 +790,47 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
             const mine = m.from === s.me;
             const prev = messages[i - 1];
             const showName = withId === EVERYONE && !mine && prev?.from !== m.from;
+            const jumbo = !!m.text && onlyEmoji(m.text);
             return (
               <div key={m.id} className={`bubble-row${mine ? ' mine' : ''}`}>
-                <div className={`bubble${mine ? ' mine' : ''}`} title={new Date(m.at).toLocaleString()}>
-                  {showName && <div className="bubble-name">{personName(personById(m.from))}</div>}
-                  <span className="bubble-text">{m.text}</span>
-                  <span className="bubble-time">{timeText(m.at)}</span>
+                <div className="bubble-stack">
+                  <div
+                    className={`bubble${mine ? ' mine' : ''}${m.mentions?.includes(s.me) ? ' mentions-me' : ''}${m.image ? ' has-image' : ''}${jumbo ? ' jumbo' : ''}`}
+                    title={new Date(m.at).toLocaleString()}
+                  >
+                    {showName && <div className="bubble-name">{personName(personById(m.from))}</div>}
+                    {m.image && (
+                      <button type="button" className="bubble-image" onClick={() => setViewer(m.image!)} aria-label="Open the picture">
+                        <img src={imageUrl(m.image)} alt="Picture" loading="lazy" />
+                      </button>
+                    )}
+                    {m.text && (
+                      <span className="bubble-text">
+                        <RichText text={m.text} me={s.me} mentions={withId === EVERYONE} jumbo={jumbo} />
+                      </span>
+                    )}
+                    <span className="bubble-time">{timeText(m.at)}</span>
+                  </div>
+                  <Reactions m={m} me={s.me} onToggle={(e) => reactToMessage(withId, m.id, e).catch((err) => toast(errorMessage(err)))} />
                 </div>
-                {!mine && (
-                  <IconButton icon="flag" label="Report this message" className="bubble-report" onClick={() => reportStore.set({ user: m.from, message: { id: m.id, text: m.text } })} />
-                )}
+                <div className="bubble-actions">
+                  <IconButton
+                    icon="add_reaction"
+                    label="Add a reaction"
+                    onClick={(e) => setReactPicker({ id: m.id, anchor: (e.currentTarget as HTMLElement).getBoundingClientRect() })}
+                  />
+                  {mine ? (
+                    <IconButton
+                      icon="delete"
+                      label="Delete this message"
+                      onClick={() => {
+                        if (confirm('Delete this message for everyone?')) deleteMessage(withId, m.id).catch((err) => toast(errorMessage(err)));
+                      }}
+                    />
+                  ) : (
+                    <IconButton icon="flag" label="Report this message" onClick={() => reportStore.set({ user: m.from, message: { id: m.id, text: m.text || '📷 Picture' } })} />
+                  )}
+                </div>
                 {mine && m.id === seenId && <div className="bubble-seen">{m.id === lastMine ? 'Seen' : `Seen up to here`}</div>}
               </div>
             );
@@ -663,31 +838,176 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
         )}
         <div ref={end} />
       </div>
+      {reactPicker && (
+        <EmojiPicker
+          anchor={reactPicker.anchor}
+          onClose={() => setReactPicker(null)}
+          onPick={(e) => reactToMessage(withId, reactPicker.id, e).catch((err) => toast(errorMessage(err)))}
+        />
+      )}
+      {picker && <EmojiPicker anchor={picker} keepOpen onClose={() => setPicker(null)} onPick={(e) => insertAtCaret(e)} />}
+      {viewer && (
+        <Dialog onClose={() => setViewer(null)} flush actions={
+          <>
+            <a className="btn text" href={imageUrl(viewer)} download={`picture-${viewer.slice(0, 8)}`}>
+              Download
+            </a>
+            <button className="btn text" onClick={() => setViewer(null)}>
+              Close
+            </button>
+          </>
+        }>
+          <img className="picture-view" src={imageUrl(viewer)} alt="Picture" />
+        </Dialog>
+      )}
+      {emojiSuggestions.length > 0 && (
+        <div className="mention-list" role="listbox" aria-label="Emoji">
+          {emojiSuggestions.map((r, i) => (
+            <div
+              key={r.emoji}
+              role="option"
+              aria-selected={i === pick % emojiSuggestions.length}
+              className={`row mention-option${i === pick % emojiSuggestions.length ? ' selected' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pickEmoji(r.emoji);
+              }}
+            >
+              <EmojiGlyph emoji={r.emoji} size={24} />
+              <div className="body">
+                <div className="primary-text">{r.label}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {picture && (
+        <div className="chat-picture">
+          <img src={picture.url} alt="The picture to send" />
+          <IconButton type="button" icon="close" label="Don't send the picture" onClick={() => setPicture(null)} />
+        </div>
+      )}
+      {suggestions.length > 0 && (
+        <div className="mention-list" role="listbox" aria-label="Mention someone">
+          {suggestions.map((p, i) => (
+            <div
+              key={p.id}
+              role="option"
+              aria-selected={i === pick % suggestions.length}
+              className={`row mention-option${i === pick % suggestions.length ? ' selected' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                mention(p);
+              }}
+            >
+              <PersonAvatar person={p} size={28} />
+              <div className="body">
+                <div className="primary-text">{personName(p)}</div>
+                <div className="secondary-text small-text">@{p.name}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       <form
-        className="chat-input"
+        className={`chat-input${dragging ? ' dragging' : ''}`}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes('Files')) return;
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          setDragging(false);
+          const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('image/'));
+          if (!f) return;
+          e.preventDefault();
+          addPicture(f);
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           send();
         }}
       >
+        <label className="icon-btn" title="Send a picture" aria-label="Send a picture">
+          <Icon name="add_photo_alternate" />
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            hidden
+            onChange={(e) => {
+              addPicture(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+        </label>
         <textarea
+          ref={box}
+          onPaste={(e) => {
+            const f = [...e.clipboardData.items].find((x) => x.kind === 'file' && x.type.startsWith('image/'))?.getAsFile();
+            if (f) {
+              e.preventDefault();
+              addPicture(f);
+            }
+          }}
           className="textfield"
           rows={1}
           maxLength={2000}
-          placeholder="Message"
+          placeholder={withId === EVERYONE ? 'Message (@ to mention someone)' : 'Message'}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
+            setCaret(e.target.selectionStart ?? e.target.value.length);
+            setNoSuggest(false);
+            setPick(0);
             if (e.target.value.trim()) sendTyping(withId);
           }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onKeyDown={(e) => {
+            if (emojiSuggestions.length) {
+              const n = emojiSuggestions.length;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setPick((p) => (((p + (e.key === 'ArrowDown' ? 1 : -1)) % n) + n) % n);
+                return;
+              }
+              if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault();
+                pickEmoji(emojiSuggestions[pick % n].emoji);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setNoSuggest(true);
+                return;
+              }
+            }
+            if (suggestions.length) {
+              const n = suggestions.length;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setPick((p) => (((p + (e.key === 'ArrowDown' ? 1 : -1)) % n) + n) % n);
+                return;
+              }
+              if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault();
+                mention(suggestions[pick % n]);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setNoSuggest(true);
+                return;
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               send();
             }
           }}
         />
-        <IconButton icon="send" label="Send" onClick={send} disabled={busy || !text.trim()} />
+        <IconButton type="button" icon="mood" label="Emoji" onClick={(e) => setPicker((e.currentTarget as HTMLElement).getBoundingClientRect())} />
+        <IconButton icon="send" label="Send" onClick={send} disabled={busy || (!text.trim() && !picture)} />
       </form>
     </div>
   );

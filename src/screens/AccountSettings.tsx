@@ -4,7 +4,7 @@ import { CheckRow, ConfirmDialog, Dialog, Icon, Spinner } from '../components/ui
 import { accountApi, accountStore, avatarUrl, prepareAvatar, signOut, type AccountUser, type AppDevice, type Me } from '../lib/account';
 import { errorMessage, toast } from '../lib/store';
 import { syncNow } from '../lib/sync';
-import { actOnReport, getReports, type Report } from '../lib/social';
+import { actOnReport, addEmoji, getReports, imageUrl, removeEmoji, useLoadSocial, useSocial, type Report } from '../lib/social';
 
 const COLORS = ['#5C6BC0', '#26A69A', '#EF5350', '#AB47BC', '#FFA726', '#42A5F5', '#66BB6A', '#EC407A'];
 
@@ -95,6 +95,76 @@ function Reports({ users }: { users: AccountUser[] }) {
           {showDone ? 'Hide handled reports' : `Show handled reports (${done.length})`}
         </button>
       )}
+    </>
+  );
+}
+
+/** Admins: the server's own emojis, used as :name: in Social (messages and reactions), as on Discord. */
+function ServerEmojis() {
+  useLoadSocial();
+  const s = useSocial();
+  const [name, setName] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const valid = /^[a-z0-9_]{2,32}$/.test(name);
+  const add = async () => {
+    if (!file || !valid) return;
+    setBusy(true);
+    try {
+      await addEmoji(name, file);
+      toast(`Added :${name}:`);
+      setName('');
+      setFile(null);
+      if (fileRef.current) fileRef.current.value = '';
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="list-header">Emojis{s.emojis.length ? ` (${s.emojis.length})` : ''}</div>
+      <p className="small-text muted section">The server’s own emojis: everyone can use them in Social as :name:, in messages and reactions. A square picture works best (GIFs move).</p>
+      <div className="section emoji-add">
+        <label className="btn tonal">
+          <Icon name="add_photo_alternate" /> {file ? file.name.slice(0, 24) : 'Choose a picture'}
+          <input
+            ref={fileRef}
+            type="file"
+            hidden
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            onChange={(e) => {
+              const f = e.target.files?.[0] ?? null;
+              setFile(f);
+              if (f && !name) setName(f.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32));
+            }}
+          />
+        </label>
+        <input className="textfield" placeholder="name" aria-label="Emoji name" value={name} maxLength={32} onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} />
+        <button className="btn filled" disabled={busy || !file || !valid} onClick={add}>
+          Add
+        </button>
+      </div>
+      {s.emojis.map((e) => (
+        <div key={e.name} className="row" style={{ cursor: 'default' }}>
+          <img className="custom-emoji" src={imageUrl(e.image)} alt="" style={{ width: 32, height: 32 }} />
+          <div className="body">
+            <div className="primary-text">:{e.name}:</div>
+          </div>
+          <button
+            className="icon-btn"
+            title={`Remove :${e.name}:`}
+            aria-label={`Remove :${e.name}:`}
+            onClick={() => {
+              if (confirm(`Remove :${e.name}:? Messages that use it show the name instead.`)) removeEmoji(e.name).catch((err) => toast(errorMessage(err)));
+            }}
+          >
+            <Icon name="delete" />
+          </button>
+        </div>
+      ))}
     </>
   );
 }
@@ -318,6 +388,7 @@ export default function AccountSettings() {
             Everyone has their own library, history and reading progress. Extensions are shared; only admins install and remove them.
           </p>
           {users && <Reports users={users} />}
+          {users && <ServerEmojis />}
         </>
       )}
 

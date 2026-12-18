@@ -31,12 +31,22 @@ import kotlinx.coroutines.withContext
 fun AnimeCover(url: String?, sourceId: Long, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val request = remember(url, sourceId) {
-        val headers = (AnimeSources.get(sourceId) as? AnimeHttpSource)?.let { runCatching { it.headers }.getOrNull() }
+        val source = AnimeSources.get(sourceId)
+        val headers = (source as? AnimeHttpSource)?.let { runCatching { it.headers }.getOrNull() }
+        // an anime source this phone doesn't have (a recommendation): through your server, which has it
+        val viaServer = if (source == null && !url.isNullOrBlank() && url.startsWith("http")) {
+            eu.kanade.tachiyomi.data.sync.service.TachiyomiWebCovers.animeRequest(sourceId, url)
+        } else {
+            null
+        }
         ImageRequest.Builder(context)
-            .data(url)
+            .data(viaServer?.url?.toString() ?: url)
+            .apply {
+                if (viaServer != null) httpHeaders(NetworkHeaders.Builder().set("X-API-Token", viaServer.header("X-API-Token") ?: "").build())
+            }
             .crossfade(true)
             .apply {
-                if (headers != null) {
+                if (headers != null && viaServer == null) {
                     httpHeaders(NetworkHeaders.Builder().apply { headers.forEach { (k, v) -> set(k, v) } }.build())
                 }
             }

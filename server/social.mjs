@@ -8,7 +8,14 @@
 //   POST   /__social/shares/<id>/react       { reaction: 'like'|'added'|null }  the person it was sent to answers
 //   DELETE /__social/shares/<id>
 //   GET    /__social/messages?with=<userId|everyone>   { messages, read }  read: when the other person last read it
-//   POST   /__social/messages                { to: userId|'everyone', text }
+//   POST   /__social/messages                { to: userId|'everyone', text, image? }  in Everyone, @name mentions someone
+//   DELETE /__social/messages/<id>?with=<userId|everyone>   your own message (event 'message-deleted')
+//   POST   /__social/messages/<id>/react     { with, emoji }  add or take back a reaction (event 'message-reaction')
+//   POST   /__social/images                  a picture (PNG, JPEG, WebP or GIF) to send: { id }; then send it in a message
+//   GET    /__social/images/<id>             a picture of a conversation you're in (or a custom emoji)
+//   GET    /__social/emojis                  the server's own emojis { emojis: [{ name, image }] } (also in /state)
+//   POST   /__social/emojis                  admins: { name, image } (an uploaded picture) a new :name:
+//   DELETE /__social/emojis/<name>           admins
 //   POST   /__social/typing                  { to: userId|'everyone' }  (event 'typing' to them, for a few seconds)
 //   POST   /__social/report                  { user, message?, reason }  to the server's admins
 //   GET    /__social/reports                 admins: the reports
@@ -28,13 +35,23 @@
 // other person's id or 'everyone', and given in /state, so the website and the app share them.
 // Accounts are referred to by their id, which stays the same when an account is renamed.
 // Kept in <SYNC_DATA>/social.json. Needs accounts: without them there's nobody to share with.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { listUsers } from './users.mjs';
 import { pushToAccount } from './updater.mjs';
+import { imageType, isAnimated, readBody } from './account.mjs';
 
 const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'social.json');
+/** pictures sent in chat, and the server's own emojis */
+const IMAGES = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'social-images');
+const MAX_IMAGE = 4 * 1024 * 1024; // the website and the app make big ones smaller first
+const MAX_ANIMATED = 10 * 1024 * 1024;
+const MAX_EMOJI = 512 * 1024;
+const IMAGES_PER_10_MIN = 40;
+const MAX_EMOJIS = 300;
+const MAX_REACTIONS = 20; // different emojis on one message
+const EMOJI_NAME = /^[a-z0-9_]{2,32}$/;
 const MAX_TEXT = 2000;
 const MAX_NOTE = 500;
 const MAX_ITEMS = 50;
@@ -78,6 +95,10 @@ function load() {
   data.lastSeen ??= {};
   data.mutes ??= {};
   data.reports ??= [];
+  /** id -> { owner, type, at, size, used: conversation key | 'emoji' | null (sent nowhere yet) } */
+  data.images ??= {};
+  /** the server's own emojis: [{ name, image, by, at }] */
+  data.emojis ??= [];
   for (const [id, t] of Object.entries(data.lastSeen)) lastSeen.set(id, t);
   return data;
 }
@@ -122,6 +143,48 @@ function readJson(req) {
 }
 
 const accounts = () => listUsers();
+
+// ---- pictures, reactions, emojis ----
+
+const imageFile = (id) => join(IMAGES(), id);
+const uploads = new Map(); // userId -> recent upload times
+
+function dropImage(id) {
+  if (!id || !data.images[id]) return;
+  delete data.images[id];
+  rmSync(imageFile(id), { force: true });
+}
+
+/** uploads never sent (closed before sending), after an hour */
+function sweepImages() {
+  const old = Date.now() - 3600e3;
+  for (const [id, i] of Object.entries(data.images)) if (!i.used && i.at < old) dropImage(id);
+}
+
+/** who may see a picture: the people of its conversation (everyone for Everyone and emojis), or who uploaded it */
+function canSee(me, i) {
+  if (i.owner === me || i.used === EVERYONE || i.used === 'emoji') return true;
+  return !!i.used && i.used.split(':').includes(me);
+}
+
+/** a reaction: one emoji (a few code points: skin tones, flags, families) or one of the server's :name: */
+function cleanEmoji(e) {
+  if (typeof e !== 'string') return null;
+  const custom = /^:([a-z0-9_]{2,32}):$/.exec(e);
+  if (custom) return data.emojis.some((x) => x.name === custom[1]) ? e : null;
+  if (e.length > 32 || /[\p{L}\p{N}\s<>&]/u.test(e.replace(/[#*0-9]\uFE0F?\u20E3/gu, ''))) return null;
+  return /\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3/u.test(e) ? e : null;
+}
+
+/** the people a conversation's events go to, with what they call it */
+function convPeople(key) {
+  return key === EVERYONE ? [...streams.keys()].map((id) => [id, EVERYONE]) : key.split(':').map((id) => [id, otherOf(key, id)]);
+}
+
+/** what a message looks like in a list or a notification */
+const messageText = (m) => m.text || (m.image ? '📷 Picture' : '');
+
+const emojiView = () => data.emojis.map((e) => ({ name: e.name, image: e.image }));
 const online = (id) => (streams.get(id)?.size ?? 0) > 0;
 
 function person(u) {
@@ -198,12 +261,46 @@ function notifyMessage(to, other, key, message) {
       const last = (data.messages[key] ?? []).filter((m) => m.from !== to).at(-1) ?? message;
       return {
         title: everyone ? (n > 1 ? 'Everyone' : `${nameOf(last.from)} · Everyone`) : nameOf(other),
-        body: n > 1 ? `${n} new messages` : last.text.slice(0, 200),
+        body: n > 1 ? `${n} new messages` : messageText(last).slice(0, 200),
         url: `/social?tab=chat&with=${encodeURIComponent(other)}`,
         tag: `chat-${other}`,
       };
     },
     () => !isMuted(to, other) && unreadOf(to, key) > 0,
+  );
+}
+
+/**
+ * The accounts a message in Everyone mentions: @name, by sign-in name (the one in the address, a–z 0–9 - _). They're
+ * told even with Everyone muted.
+ */
+function mentionsIn(text, me) {
+  const names = new Set([...text.matchAll(/(?:^|[^\w@])@([a-z0-9][a-z0-9_-]{0,31})(?![\w-])/gi)].map((x) => x[1].toLowerCase()));
+  if (!names.size) return [];
+  return accounts().filter((u) => names.has(u.name) && u.id !== me).map((u) => u.id).slice(0, 20);
+}
+
+/** unread messages in Everyone that mention `me` */
+const unreadMentions = (me) => {
+  const read = data.reads[me]?.[EVERYONE] ?? 0;
+  return (data.messages[EVERYONE] ?? []).filter((m) => m.at > read && m.mentions?.includes(me)).length;
+};
+
+function notifyMention(to, message) {
+  notify(
+    to,
+    'mention',
+    () => {
+      const n = unreadMentions(to);
+      const last = (data.messages[EVERYONE] ?? []).filter((m) => m.mentions?.includes(to)).at(-1) ?? message;
+      return {
+        title: n > 1 ? `${n} mentions in Everyone` : `${nameOf(last.from)} mentioned you`,
+        body: messageText(last).slice(0, 200),
+        url: `/social?tab=chat&with=${EVERYONE}`,
+        tag: 'mention',
+      };
+    },
+    () => unreadMentions(to) > 0,
   );
 }
 
@@ -258,7 +355,10 @@ function conversations(me) {
     const other = otherOf(key, me);
     // read receipts: when the other person last read it (not for everyone)
     const theirRead = other === EVERYONE ? 0 : (data.reads[other]?.[key] ?? 0);
-    out.push({ with: other, last, unread: list.filter((m) => m.at > read && m.from !== me).length, theirRead });
+    const unread = list.filter((m) => m.at > read && m.from !== me);
+    // unread messages that mention me (Everyone only)
+    const mentions = unread.filter((m) => m.mentions?.includes(me)).length;
+    out.push({ with: other, last, unread: unread.length, mentions, theirRead });
   }
   return out.sort((a, b) => b.last.at - a.last.at);
 }
@@ -416,6 +516,7 @@ export async function handleSocial(req, res, path) {
         // admins see the reports (and how many are open)
         admin: !!req.user?.admin,
         openReports: req.user?.admin ? data.reports.filter((r) => r.status === 'open').length : 0,
+        emojis: emojiView(),
         // watch parties you're invited to and not in
         invites: (sweepParties(), [...parties.values()].filter((p) => p.invited.has(me) && !p.members.has(me)).map(partyView)),
       });
@@ -494,7 +595,7 @@ export async function handleSocial(req, res, path) {
         for (const [key, list] of Object.entries(data.messages)) {
           if (key !== EVERYONE && !key.split(':').includes(me)) continue;
           const found = list.find((x) => x.id === b.message && x.from === user.id);
-          if (found) message = { id: found.id, text: found.text, at: found.at, conversation: key === EVERYONE ? EVERYONE : 'direct' };
+          if (found) message = { id: found.id, text: messageText(found), at: found.at, conversation: key === EVERYONE ? EVERYONE : 'direct' };
         }
         if (!message) return send(res, 404, { error: 'No such message' });
       }
@@ -528,7 +629,7 @@ export async function handleSocial(req, res, path) {
         for (const [key, list] of Object.entries(data.messages)) {
           const i = list.findIndex((x) => x.id === r.message.id);
           if (i < 0) continue;
-          list.splice(i, 1);
+          dropImage(list.splice(i, 1)[0].image);
           const people = key === EVERYONE ? [...streams.keys()] : key.split(':');
           for (const id of people) emit(id, { type: 'message-deleted', with: key === EVERYONE ? EVERYONE : otherOf(key, id), id: r.message.id });
         }
@@ -650,10 +751,107 @@ export async function handleSocial(req, res, path) {
       return send(res, 200, { messages: list.slice(-200), read: other === EVERYONE ? 0 : (data.reads[other]?.[key] ?? 0) });
     }
 
+    if (parts[0] === 'images' && parts.length === 1 && m === 'POST') {
+      const now = Date.now();
+      const recent = (uploads.get(me) ?? []).filter((t) => now - t < 600e3);
+      if (recent.length >= IMAGES_PER_10_MIN) return send(res, 429, { error: 'Too many pictures: wait a few minutes' });
+      const buf = await readBody(req, MAX_ANIMATED);
+      const type = imageType(buf);
+      if (!type) return send(res, 400, { error: 'Send a PNG, JPEG, WebP or GIF picture' });
+      if (!isAnimated(buf, type) && buf.length > MAX_IMAGE) return send(res, 400, { error: 'Too large (at most 4 MB)' });
+      uploads.set(me, [...recent, now]);
+      sweepImages();
+      const id = randomUUID().replace(/-/g, '');
+      mkdirSync(IMAGES(), { recursive: true });
+      writeFileSync(imageFile(id), buf);
+      data.images[id] = { owner: me, type, at: now, size: buf.length, used: null };
+      save();
+      return send(res, 200, { id, type });
+    }
+
+    if (parts[0] === 'images' && parts.length === 2 && m === 'GET') {
+      const i = /^[a-f0-9]{32}$/.test(parts[1]) ? data.images[parts[1]] : null;
+      if (!i || !canSee(me, i) || !existsSync(imageFile(parts[1]))) return send(res, 404, { error: 'No such picture' });
+      res.writeHead(200, { 'Content-Type': i.type, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" });
+      return res.end(readFileSync(imageFile(parts[1])));
+    }
+
+    if (parts[0] === 'emojis' && parts.length === 1 && m === 'GET') return send(res, 200, { emojis: emojiView() });
+
+    if (parts[0] === 'emojis' && parts.length === 1 && m === 'POST') {
+      if (!req.user?.admin) return send(res, 403, { error: 'Only admins add emojis' });
+      const b = await readJson(req);
+      const name = String(b.name ?? '').toLowerCase().replace(/^:|:$/g, '');
+      if (!EMOJI_NAME.test(name)) return send(res, 400, { error: 'Names are 2–32 characters: a–z, 0–9 and _' });
+      if (data.emojis.some((e) => e.name === name)) return send(res, 400, { error: `There's already a :${name}:` });
+      if (data.emojis.length >= MAX_EMOJIS) return send(res, 400, { error: `At most ${MAX_EMOJIS} emojis` });
+      const i = typeof b.image === 'string' ? data.images[b.image] : null;
+      if (!i || i.owner !== me || i.used) return send(res, 400, { error: 'Add the picture again' });
+      if (i.size > MAX_EMOJI && i.type !== 'image/gif') return send(res, 400, { error: 'Too large for an emoji (at most 512 KB)' });
+      i.used = 'emoji';
+      data.emojis.push({ name, image: b.image, by: me, at: Date.now() });
+      save();
+      for (const id of streams.keys()) emit(id, { type: 'emojis', emojis: emojiView() });
+      return send(res, 200, { emojis: emojiView() });
+    }
+
+    if (parts[0] === 'emojis' && parts.length === 2 && m === 'DELETE') {
+      if (!req.user?.admin) return send(res, 403, { error: 'Only admins remove emojis' });
+      const e = data.emojis.find((x) => x.name === parts[1]);
+      if (!e) return send(res, 404, { error: 'No such emoji' });
+      data.emojis = data.emojis.filter((x) => x !== e);
+      dropImage(e.image);
+      save();
+      for (const id of streams.keys()) emit(id, { type: 'emojis', emojis: emojiView() });
+      return send(res, 200, { emojis: emojiView() });
+    }
+
+    // a message of yours, or a reaction to one
+    if (parts[0] === 'messages' && parts.length >= 2) {
+      const raw = parts[2] === 'react' && m === 'POST' ? await readJson(req) : {};
+      const withId = parts[2] === 'react' ? raw.with : url.searchParams.get('with');
+      const other = withId === EVERYONE ? EVERYONE : accounts().find((u) => u.id === withId)?.id;
+      if (!other) return send(res, 404, { error: 'No such conversation' });
+      const key = convKey(me, other);
+      const list = data.messages[key] ?? [];
+      const msg = list.find((x) => x.id === parts[1]);
+      if (!msg) return send(res, 404, { error: 'That message is gone' });
+
+      if (parts.length === 2 && m === 'DELETE') {
+        if (msg.from !== me) return send(res, 403, { error: 'You can delete only your own messages' });
+        list.splice(list.indexOf(msg), 1);
+        dropImage(msg.image);
+        save();
+        for (const [id, w] of convPeople(key)) emit(id, { type: 'message-deleted', with: w, id: msg.id });
+        return send(res, 200, { ok: true });
+      }
+
+      if (parts[2] === 'react' && m === 'POST') {
+        const emoji = cleanEmoji(raw.emoji);
+        if (!emoji) return send(res, 400, { error: 'Not an emoji' });
+        const r = (msg.reactions ??= {});
+        const who = r[emoji] ?? [];
+        if (who.includes(me)) {
+          r[emoji] = who.filter((x) => x !== me);
+          if (!r[emoji].length) delete r[emoji];
+        } else {
+          if (!r[emoji] && Object.keys(r).length >= MAX_REACTIONS) return send(res, 400, { error: `At most ${MAX_REACTIONS} different reactions` });
+          r[emoji] = [...who, me];
+        }
+        if (!Object.keys(r).length) delete msg.reactions;
+        save();
+        for (const [id, w] of convPeople(key)) emit(id, { type: 'message-reaction', with: w, id: msg.id, reactions: msg.reactions ?? {} });
+        return send(res, 200, { reactions: msg.reactions ?? {} });
+      }
+    }
+
     if (parts[0] === 'messages' && m === 'POST') {
       const b = await readJson(req);
       const text = typeof b.text === 'string' ? b.text.trim() : '';
-      if (!text) return send(res, 400, { error: 'Write something first' });
+      // a picture: one you uploaded and haven't sent yet
+      const image = typeof b.image === 'string' && data.images[b.image]?.owner === me && !data.images[b.image].used ? b.image : null;
+      if (b.image && !image) return send(res, 400, { error: 'That picture is gone: add it again' });
+      if (!text && !image) return send(res, 400, { error: 'Write something first' });
       if (text.length > MAX_TEXT) return send(res, 400, { error: `Messages are at most ${MAX_TEXT} characters` });
       const to = b.to === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.to)?.id;
       if (!to) return send(res, 404, { error: 'No such account' });
@@ -663,14 +861,25 @@ export async function handleSocial(req, res, path) {
       sent.set(me, [...recent, now]);
       const key = convKey(me, to);
       const message = { id: randomUUID(), from: me, text, at: now };
+      if (image) {
+        message.image = image;
+        data.images[image].used = key;
+      }
+      const mentions = to === EVERYONE ? mentionsIn(text, me) : [];
+      if (mentions.length) message.mentions = mentions;
       const list = (data.messages[key] ??= []);
       list.push(message);
-      if (list.length > KEEP_MESSAGES) list.splice(0, list.length - KEEP_MESSAGES);
+      if (list.length > KEEP_MESSAGES) for (const old of list.splice(0, list.length - KEEP_MESSAGES)) dropImage(old.image);
       (data.reads[me] ??= {})[key] = now;
       save();
       if (to === EVERYONE) {
         for (const id of streams.keys()) emit(id, { type: 'message', with: EVERYONE, message });
-        for (const u of accounts()) if (u.id !== me) notifyMessage(u.id, EVERYONE, key, message);
+        for (const u of accounts()) {
+          if (u.id === me) continue;
+          // someone mentioned is told so (muted or not), instead of the usual "new message"
+          if (mentions.includes(u.id)) notifyMention(u.id, message);
+          else notifyMessage(u.id, EVERYONE, key, message);
+        }
       } else {
         emit(to, { type: 'message', with: me, message });
         emit(me, { type: 'message', with: to, message });

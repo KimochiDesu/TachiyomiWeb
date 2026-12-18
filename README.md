@@ -43,7 +43,9 @@ browser on any computer, on a tablet, or for your family, each with their own li
   Recommendations, messages and watch party invites come as notifications (web push on the website, Android
   notifications in the app), and any conversation can be muted, on either side, without losing its messages.
   Read receipts, typing, Like / Added it on recommendations, profiles with downloadable pictures, and reports
-  of messages or people that go to the server's admins.
+  of messages or people that go to the server's admins. The chat works like Discord's: pictures (pasted or
+  attached), reactions with any emoji, an emoji picker and `:shortcodes:`, the server's own emojis that admins
+  add, and @mentions in Everyone.
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.

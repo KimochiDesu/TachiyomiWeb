@@ -44,6 +44,18 @@ export interface Message {
   from: string;
   text: string;
   at: number;
+  /** in Everyone: the people it @mentions */
+  mentions?: string[];
+  /** a picture: its id (imageUrl) */
+  image?: string;
+  /** emoji (or :name: of the server's own) -> who reacted */
+  reactions?: Record<string, string[]>;
+}
+
+/** One of the server's own emojis, used as :name: */
+export interface CustomEmoji {
+  name: string;
+  image: string;
 }
 
 export interface Conversation {
@@ -51,6 +63,8 @@ export interface Conversation {
   with: string;
   last: Message;
   unread: number;
+  /** unread messages that @mention you (Everyone) */
+  mentions?: number;
   /** read receipts: when the other person last read it (0 for everyone) */
   theirRead?: number;
 }
@@ -73,6 +87,9 @@ export interface SocialState {
   mutes: string[];
   /** who's typing where: conversation -> { from, until } */
   typing: Record<string, { from: string; until: number }>;
+  /** the server's own emojis */
+  emojis: CustomEmoji[];
+  admin?: boolean;
 }
 
 /** Watching an episode together: play, pause and seek reach everyone in it. */
@@ -163,6 +180,7 @@ export const socialStore = createStore<SocialState>({
   invites: [],
   mutes: [],
   typing: {},
+  emojis: [],
 });
 
 async function call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
@@ -188,7 +206,7 @@ export function personById(id: string) {
 export async function loadSocial() {
   try {
     const s = await call('GET', '/state');
-    socialStore.set((prev) => ({ ...prev, ...s, invites: s.invites ?? [], mutes: s.mutes ?? [], available: true, loaded: true }));
+    socialStore.set((prev) => ({ ...prev, ...s, invites: s.invites ?? [], mutes: s.mutes ?? [], emojis: s.emojis ?? [], available: true, loaded: true }));
   } catch {
     socialStore.set((prev) => ({ ...prev, available: false, loaded: true }));
   }
@@ -253,6 +271,15 @@ function onEvent(e: MessageEvent) {
       if (sh && ev.by !== s.me && ev.reaction) toast(`${personName(personById(ev.by))} ${ev.reaction === 'added' ? 'added' : 'liked'} ${sh.series.title}`);
       break;
     }
+    case 'message-reaction':
+      socialStore.set((p) => {
+        const t = p.threads[ev.with];
+        return t ? { ...p, threads: { ...p.threads, [ev.with]: t.map((m) => (m.id === ev.id ? { ...m, reactions: ev.reactions } : m)) } } : p;
+      });
+      break;
+    case 'emojis':
+      socialStore.set((p) => ({ ...p, emojis: ev.emojis ?? [] }));
+      break;
     case 'message-deleted':
       socialStore.set((p) => ({ ...p, threads: p.threads[ev.with] ? { ...p.threads, [ev.with]: p.threads[ev.with].filter((m) => m.id !== ev.id) } : p.threads }));
       loadSocial();
@@ -268,27 +295,31 @@ function onEvent(e: MessageEvent) {
       socialStore.set((p) => ({ ...p, mutes: ev.mutes ?? [] }));
       break;
     case 'read':
-      socialStore.set((p) => ({ ...p, conversations: p.conversations.map((c) => (c.with === ev.with ? { ...c, unread: 0 } : c)) }));
+      socialStore.set((p) => ({ ...p, conversations: p.conversations.map((c) => (c.with === ev.with ? { ...c, unread: 0, mentions: 0 } : c)) }));
       break;
     case 'message': {
       const key: string = ev.with;
       const mine = ev.message.from === s.me;
       const watching = s.open === key && document.visibilityState === 'visible';
+      const mentionsMe = !!ev.message.mentions?.includes(s.me);
       socialStore.set((p) => {
         const thread = p.threads[key];
         const threads = thread && !thread.some((m) => m.id === ev.message.id) ? { ...p.threads, [key]: [...thread, ev.message] } : p.threads;
         const old = p.conversations.find((c) => c.with === key);
         const unread = mine || watching ? 0 : (old?.unread ?? 0) + 1;
-        const conversations = [{ ...old, with: key, last: ev.message, unread }, ...p.conversations.filter((c) => c.with !== key)];
+        const mentions = mine || watching ? 0 : (old?.mentions ?? 0) + (mentionsMe ? 1 : 0);
+        const conversations = [{ ...old, with: key, last: ev.message, unread, mentions }, ...p.conversations.filter((c) => c.with !== key)];
         // whoever sent it isn't typing any more
         const typing = p.typing[key]?.from === ev.message.from ? withoutKey(p.typing, key) : p.typing;
         return { ...p, threads, conversations, typing };
       });
       if (watching && !mine) call('GET', `/messages?with=${encodeURIComponent(key)}`).catch(() => {});
-      // a muted conversation still counts as unread, but quietly
-      if (!mine && !watching && !s.mutes.includes(key)) {
+      // a muted conversation still counts as unread, but quietly (a mention is always said)
+      if (!mine && !watching && mentionsMe) toast(`${personName(personById(ev.message.from))} mentioned you: ${(ev.message.text || '📷 Picture').slice(0, 60)}`);
+      else if (!mine && !watching && !s.mutes.includes(key)) {
         const who = personName(personById(ev.message.from));
-        toast(key === EVERYONE ? `${who} (everyone): ${ev.message.text.slice(0, 60)}` : `${who}: ${ev.message.text.slice(0, 60)}`);
+        const said = (ev.message.text || '📷 Picture').slice(0, 60);
+        toast(key === EVERYONE ? `${who} (everyone): ${said}` : `${who}: ${said}`);
       }
       break;
     }
@@ -432,12 +463,91 @@ export function closeThread() {
   socialStore.set((p) => ({ ...p, open: null }));
 }
 
-export async function sendMessage(to: string, text: string) {
-  const r = await call<{ message: Message }>('POST', '/messages', { to, text });
+export async function sendMessage(to: string, text: string, image?: string) {
+  const r = await call<{ message: Message }>('POST', '/messages', { to, text, image });
   socialStore.set((p) => {
     const thread = p.threads[to] ?? [];
     return thread.some((m) => m.id === r.message.id) ? p : { ...p, threads: { ...p.threads, [to]: [...thread, r.message] } };
   });
+}
+
+export const imageUrl = (id: string) => `/__social/images/${id}`;
+export const emojiUrl = (name: string) => {
+  const e = socialStore.get().emojis.find((x) => x.name === name);
+  return e ? imageUrl(e.image) : null;
+};
+
+/** Up to this size (longest side) pictures are sent as they are; bigger ones are made smaller first. */
+const MAX_SIDE = 2048;
+
+/** Uploads a picture to send (GIFs and animated pictures as they are; big photos made smaller): its id. */
+export async function uploadImage(file: Blob): Promise<string> {
+  let body: Blob = file;
+  if (file.type !== 'image/gif' && file.size > 400 * 1024) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+      if (scale < 1 || file.size > 1.5 * 1024 * 1024) {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(bmp.width * scale);
+        canvas.height = Math.round(bmp.height * scale);
+        canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        const type = file.type === 'image/png' ? 'image/webp' : 'image/jpeg';
+        const smaller = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, type, 0.86));
+        if (smaller && smaller.size < file.size) body = smaller;
+      }
+      bmp.close();
+    } catch {
+      // not something the browser can draw: the server says if it's not a picture
+    }
+  }
+  const res = await fetch('/__social/images', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data.id;
+}
+
+export function reactToMessage(withId: string, id: string, emoji: string) {
+  return call<{ reactions: Record<string, string[]> }>('POST', `/messages/${id}/react`, { with: withId, emoji }).then((r) => {
+    socialStore.set((p) => {
+      const t = p.threads[withId];
+      return t ? { ...p, threads: { ...p.threads, [withId]: t.map((m) => (m.id === id ? { ...m, reactions: r.reactions } : m)) } } : p;
+    });
+  });
+}
+
+export async function deleteMessage(withId: string, id: string) {
+  await call('DELETE', `/messages/${id}?with=${encodeURIComponent(withId)}`);
+  socialStore.set((p) => (p.threads[withId] ? { ...p, threads: { ...p.threads, [withId]: p.threads[withId].filter((m) => m.id !== id) } } : p));
+}
+
+/** An emoji picture: at most 128 px (GIFs as they are, so they still move). */
+async function emojiSized(file: Blob): Promise<Blob> {
+  if (file.type === 'image/gif') return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 128 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    return (await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/png'))) ?? file;
+  } catch {
+    return file;
+  }
+}
+
+/** Admins: a new :name: from a picture */
+export async function addEmoji(name: string, file: Blob) {
+  const image = await uploadImage(await emojiSized(file));
+  const r = await call<{ emojis: CustomEmoji[] }>('POST', '/emojis', { name, image });
+  socialStore.set((p) => ({ ...p, emojis: r.emojis }));
+}
+
+export async function removeEmoji(name: string) {
+  const r = await call<{ emojis: CustomEmoji[] }>('DELETE', `/emojis/${encodeURIComponent(name)}`);
+  socialStore.set((p) => ({ ...p, emojis: r.emojis }));
 }
 
 /** Load the state once a screen that shows it is open. */

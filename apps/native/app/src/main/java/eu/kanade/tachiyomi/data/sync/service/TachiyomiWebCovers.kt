@@ -21,12 +21,17 @@ object TachiyomiWebCovers {
     private val prefs: SyncPreferences by injectLazy()
 
     /** The request for [url]'s cover (from source [sourceId]) through your server; null when not signed in to one. */
-    fun request(sourceId: Long, url: String): Request? {
+    fun request(sourceId: Long, url: String): Request? = request("sources", sourceId, url)
+
+    /** The same for an anime source's cover. */
+    fun animeRequest(sourceId: Long, url: String): Request? = request("anime", sourceId, url)
+
+    private fun request(kind: String, sourceId: Long, url: String): Request? {
         if (prefs.syncService.get() != SyncManager.SyncService.SYNCYOMI.value) return null
         val host = prefs.clientHost.get()
         val token = prefs.clientAPIKey.get()
         if (host.isBlank() || token.isBlank()) return null
-        val address = "${TachiyomiWebSignIn.normalizeHost(host)}/ext/sources/$sourceId/cover".toHttpUrlOrNull()
+        val address = "${TachiyomiWebSignIn.normalizeHost(host)}/ext/$kind/$sourceId/cover".toHttpUrlOrNull()
             ?.newBuilder()
             ?.addQueryParameter("url", url)
             ?.build()

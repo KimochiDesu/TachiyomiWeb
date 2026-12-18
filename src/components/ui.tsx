@@ -23,6 +23,7 @@ export function IconButton({
   dot,
   style,
   className,
+  type,
 }: {
   icon: string;
   label: string;
@@ -33,9 +34,11 @@ export function IconButton({
   dot?: boolean;
   style?: React.CSSProperties;
   className?: string;
+  /** 'button' inside a form, for one that mustn't send it */
+  type?: 'button' | 'submit';
 }) {
   return (
-    <button className={`icon-btn${active ? ' active' : ''}${className ? ` ${className}` : ''}`} title={label} aria-label={label} onClick={onClick} disabled={disabled} style={style}>
+    <button type={type} className={`icon-btn${active ? ' active' : ''}${className ? ` ${className}` : ''}`} title={label} aria-label={label} onClick={onClick} disabled={disabled} style={style}>
       <Icon name={icon} filled={filled} />
       {dot && <span className="dot" />}
     </button>
