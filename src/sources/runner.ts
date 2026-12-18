@@ -1,7 +1,7 @@
 // Sources from Tachiyomi/Mihon extensions that run on this site's server (the extension runner).
 // The browser talks to them through /ext/*; covers and page images are fetched by the server
 // with the extension's own HTTP client, so sites that need special headers or cookies still work.
-import { repoExtension } from '../lib/repos';
+import { originRepo, repoExtension } from '../lib/repos';
 import { createStore, errorMessage } from '../lib/store';
 import type { Filter, FilterValues, MangasPage, SChapter, SManga, Source } from './types';
 
@@ -440,14 +440,18 @@ export interface RunnerPreference {
 const prefsPath = (sourceId: string, kind?: 'manga' | 'anime') => `/${kind === 'anime' ? 'anime' : 'sources'}/${sourceId}/preferences`;
 
 /**
- * An installed extension's icon: from this account's repos, or else from the repo the server installed it
- * from, so people who didn't add that repo themselves (not admins) see it too.
+ * An installed extension's icon: from this account's repos, or else from the index of the repo the server installed
+ * it from, so people who didn't add that repo themselves (not admins) see it too. A JSON repo keeps its icons beside
+ * the index; a .pb one names each icon, so until its index is loaded there's none (the initials show).
  */
 export function extensionIconUrl(pkg: string) {
   const listed = repoExtension(pkg)?.iconUrl;
   if (listed) return listed;
   const origin = runnerStore.get().extensions.find((e) => e.pkg === pkg)?.repoUrl;
-  return origin ? `${origin.replace(/\/[^/]*$/, '')}/icon/${pkg}.png` : undefined;
+  if (!origin) return undefined;
+  const index = originRepo(origin);
+  if (index) return index.extensions.find((e) => e.pkg === pkg)?.iconUrl;
+  return /\.json$/i.test(origin) ? `${origin.replace(/\/[^/]*$/, '')}/icon/${pkg}.png` : undefined;
 }
 
 export function getRunnerPreferences(sourceId: string, kind?: 'manga' | 'anime') {

@@ -232,6 +232,35 @@ export async function loadRepos(force = false) {
   rebuildIndex();
 }
 
+/**
+ * Indexes of the repos the server's extensions came from that this account hasn't added (people who aren't admins
+ * usually have none): read for the extensions' icons, which a .pb index names one by one.
+ */
+export const originRepoStore = createStore<Record<string, RepoIndex>>({});
+const originTried = new Set<string>();
+
+/** A repo's index, from this account's repos or else loaded on first use (undefined meanwhile, or if it fails). */
+export function originRepo(url: string): RepoIndex | undefined {
+  const known = repoStore.get().repos[url] ?? originRepoStore.get()[url];
+  if (!known && !originTried.has(url)) {
+    originTried.add(url);
+    void (async () => {
+      try {
+        const cached = await db.repoCache.get(url);
+        let data = cached && cached.data.format === FORMAT && Date.now() - cached.fetchedAt < DAY ? cached.data : undefined;
+        if (!data) {
+          data = await fetchRepo(url);
+          await db.repoCache.put({ url, fetchedAt: Date.now(), data });
+        }
+        originRepoStore.set((s) => ({ ...s, [url]: data }));
+      } catch {
+        // no icon from it: the extension shows its initials
+      }
+    })();
+  }
+  return known;
+}
+
 export async function addRepo(url: string): Promise<RepoIndex> {
   const clean = url.trim();
   if (!/^https:\/\/.+\.(pb|json)$/i.test(clean)) throw new Error('Enter the https URL of a repo index (ending in index.pb or index.min.json)');

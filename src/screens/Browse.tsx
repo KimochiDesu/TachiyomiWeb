@@ -9,7 +9,6 @@ import { mangaPath, sourcePath, globalSearchPath } from '../lib/routes';
 import { errorMessage, toast } from '../lib/store';
 import { accountStore } from '../lib/account';
 import {
-  extensionIconUrl,
   getRunnerPreferences,
   installRunnerExtension,
   reportRunnerExtensionOrigins,
@@ -409,11 +408,7 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
         const busy = runner.busy[e.pkg];
         return (
           <div className="row" key={e.pkg} style={{ cursor: 'default' }}>
-            {extensionIconUrl(e.pkg) ? (
-              <img src={extensionIconUrl(e.pkg)} alt="" width={40} height={40} loading="lazy" style={{ borderRadius: 10, flexShrink: 0 }} />
-            ) : (
-              <div className="source-icon" style={{ background: '#607D8B' }}>{e.name.slice(0, 2)}</div>
-            )}
+            <SourceIcon source={{ extensionId: `runner:${e.pkg}`, name: e.name }} />
             <div className="body">
               <div className="primary-text">{e.name}</div>
               <div className="secondary-text">

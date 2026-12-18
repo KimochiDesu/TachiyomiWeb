@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState, type ReactNode } from 'react';
 import { db, mangaId } from '../db';
 import { upsertNetworkManga } from '../lib/library';
-import { repoStore } from '../lib/repos';
+import { originRepoStore, repoStore } from '../lib/repos';
 import { errorMessage } from '../lib/store';
 import type { MangasPage, SManga, Source } from '../sources/types';
 import { MangaCard } from './manga';
@@ -11,15 +11,19 @@ import { extensionIconUrl, runnerStore } from '../sources/runner';
 
 export function SourceIcon({ source }: { source: Pick<Source, 'extensionId' | 'name'> }) {
   repoStore.use();
+  originRepoStore.use();
   runnerStore.use();
+  const icon = source.extensionId.startsWith('runner:') ? extensionIconUrl(source.extensionId.slice(7)) : undefined;
+  // an icon that doesn't load: the initials instead of a broken image
+  const [broken, setBroken] = useState<string>();
   if (source.extensionId === 'local')
     return (
       <div className="source-icon" style={{ background: 'var(--secondary-container)', color: 'var(--on-secondary-container)' }}>
         <Icon name="folder" />
       </div>
     );
-  const icon = source.extensionId.startsWith('runner:') ? extensionIconUrl(source.extensionId.slice(7)) : undefined;
-  if (icon) return <img src={icon} alt="" width={40} height={40} loading="lazy" style={{ borderRadius: 10, flexShrink: 0 }} />;
+  if (icon && broken !== icon)
+    return <img src={icon} alt="" width={40} height={40} loading="lazy" style={{ borderRadius: 10, flexShrink: 0 }} onError={() => setBroken(icon)} />;
   const colors: Record<string, string> = {};
   return (
     <div className="source-icon" style={{ background: colors[source.extensionId] ?? '#607D8B' }}>
