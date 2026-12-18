@@ -908,10 +908,10 @@ class AnimePlayerActivity : BaseActivity() {
             val a = anime
             val ep = episode.value
             if (a != null && ep != null) {
-                eu.kanade.tachiyomi.ui.anime.SocialPeopleDialog("Watch together", "Invite", withNote = false, onDismiss = { showInvite.value = false }) { to, _ ->
+                eu.kanade.tachiyomi.ui.anime.SocialPeopleDialog("Watch together", "Invite", withNote = true, onDismiss = { showInvite.value = false }, notePlaceholder = "Add a message (optional): \"starting in 5!\"", noteMax = 200) { to, note ->
                     val p = TwSocial.startParty(
                         to, TwSocial.seriesOf(a), TwSocial.PartyEpisode(ep.url, ep.name, ep.episodeNumber),
-                        player.playWhenReady, player.currentPosition / 1000.0,
+                        player.playWhenReady, player.currentPosition / 1000.0, note.trim(),
                     )
                     lastUrl = ep.url
                     joinParty(p.id)

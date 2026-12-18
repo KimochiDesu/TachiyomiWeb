@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit
  * invite. While the app is open they come at once over [TwSocial]'s live connection; otherwise this checks the
  * server every 15 minutes. Muted conversations don't notify (the mutes are the server's, shared with the website);
  * the "Social" channel can be turned off in Android's settings. Tapping one opens Social (or the conversation).
+ * The same check tells about the new chapters the server's own library update found (the "Chapter updates" channel).
  */
 class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -35,6 +36,7 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
         if (!TwSocial.enabled) return Result.success()
         TwSocial.load()
         runCatching { check(applicationContext) }
+        runCatching { checkServerUpdates(applicationContext) }
         return Result.success()
     }
 
@@ -87,18 +89,85 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                 notifyChat(context, c)
             }
 
-            // watch party invites
+            // watch party invites, and the ones you asked to be reminded of
             val known = prefs.getStringSet("invites:$me", emptySet())!!
-            if (!onScreen) s.invites.filter { it.id !in known }.forEach { notifyInvite(context, it) }
+            if (!onScreen) s.invites.filter { it.id !in known && hiddenUntil(it.id) == 0L }.forEach { notifyInvite(context, it) }
+            for (p in s.invites) {
+                val at = hiddenUntil(p.id)
+                if (at in 1..now) {
+                    edit.remove("remind:${p.id}")
+                    notifyInvite(context, p, reminder = true)
+                }
+            }
+            prefs.all.keys.filter { it.startsWith("remind:") && s.invites.none { p -> "remind:${p.id}" == it } }.forEach { edit.remove(it) }
             known.filter { id -> s.invites.none { it.id == id } }.forEach { cancelTag(context, "party:$it") }
             edit.putStringSet("invites:$me", s.invites.map { it.id }.toSet())
             edit.apply()
         }
 
+        /**
+         * New chapters your server found (its library update, Settings → Library on the website): told once per
+         * run, as the website's notification. They reach the app's library at its next sync.
+         */
+        fun checkServerUpdates(context: Context) {
+            val me = TwSocial.state.value.me.ifBlank { return }
+            val req = AnimeSync.signedRequest("/__account/updates").build()
+            val o = okhttp3.OkHttpClient().newCall(req).execute().use { r ->
+                if (!r.isSuccessful) return
+                org.json.JSONObject(r.body.string())
+            }
+            val last = o.optJSONObject("lastResult") ?: return
+            val at = last.optLong("at")
+            val seen = prefs.getLong("chapters:$me", 0L)
+            if (seen == 0L) {
+                // first time on this phone: only what comes from now on
+                prefs.edit().putLong("chapters:$me", at.coerceAtLeast(1L)).apply()
+                return
+            }
+            if (at <= seen) return
+            prefs.edit().putLong("chapters:$me", at).apply()
+            val n = last.optInt("newChapters")
+            if (n <= 0) return
+            val series = last.optJSONArray("series")
+            val lines = (0 until (series?.length() ?: 0)).map { i ->
+                val x = series!!.getJSONObject(i)
+                "${x.optString("title")}${if (x.optInt("count") > 1) " (${x.optInt("count")})" else ""}"
+            }
+            showOn(context, Notifications.CHANNEL_NEW_CHAPTERS, "server-chapters", updates = true) {
+                setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+                setContentTitle(if (n == 1) "1 new chapter" else "$n new chapters")
+                setContentText(lines.take(3).joinToString(", ").ifBlank { "Found by your server" })
+                if (lines.isNotEmpty()) setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
+                setWhen(at)
+            }
+        }
+
+        /** An invite to tell about again at [at] (Remind me): hidden until then. */
+        fun remindLater(context: Context, id: String, at: Long) {
+            prefs.edit().putLong("remind:$id", at).apply()
+            cancelTag(context, "party:$id")
+        }
+
+        /** The server says it's time: the next check tells about it. */
+        fun remindNow(context: Context, id: String) {
+            if (prefs.contains("remind:$id")) prefs.edit().putLong("remind:$id", 1L).apply()
+        }
+
+        /** when a reminded invite comes back (0: not hidden) */
+        fun hiddenUntil(id: String) = prefs.getLong("remind:$id", 0L)
+
         /** The conversation was read or muted: its notification goes. */
         fun cancel(context: Context, with: String) = cancelTag(context, "chat:$with")
 
         private fun cancelTag(context: Context, tag: String) = NotificationManagerCompat.from(context).cancel(TAG + tag, ID)
+
+        private fun openUpdates(context: Context): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = tachiyomi.core.common.Constants.SHORTCUT_UPDATES
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            return PendingIntent.getActivity(context, "updates".hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
 
         private fun open(context: Context, tag: String, with: String?): PendingIntent {
             val intent = Intent(context, MainActivity::class.java).apply {
@@ -109,15 +178,18 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
             return PendingIntent.getActivity(context, tag.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        private fun show(context: Context, tag: String, with: String?, block: NotificationCompat.Builder.() -> Unit) {
+        private fun show(context: Context, tag: String, with: String?, block: NotificationCompat.Builder.() -> Unit) =
+            showOn(context, Notifications.CHANNEL_SOCIAL, tag, with, block = block)
+
+        private fun showOn(context: Context, channel: String, tag: String, with: String? = null, updates: Boolean = false, block: NotificationCompat.Builder.() -> Unit) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 PermissionChecker.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PermissionChecker.PERMISSION_GRANTED
             ) {
                 return
             }
-            val n = NotificationCompat.Builder(context, Notifications.CHANNEL_SOCIAL).apply {
+            val n = NotificationCompat.Builder(context, channel).apply {
                 setSmallIcon(R.drawable.ic_tachi)
-                setContentIntent(open(context, tag, with))
+                setContentIntent(if (updates) openUpdates(context) else open(context, tag, with))
                 setAutoCancel(true)
                 // a burst ("3 new messages") updates it quietly
                 setOnlyAlertOnce(true)
@@ -163,11 +235,14 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
             }
         }
 
-        private fun notifyInvite(context: Context, p: TwSocial.Party) {
+        private fun notifyInvite(context: Context, p: TwSocial.Party, reminder: Boolean = false) {
             show(context, "party:${p.id}", null) {
                 setCategory(NotificationCompat.CATEGORY_SOCIAL)
-                setContentTitle("${TwSocial.name(p.host)} invited you to watch together")
-                setContentText(listOf(p.series.title, p.episode.name).filter { it.isNotBlank() }.joinToString(" · "))
+                setContentTitle(if (reminder) "The watch party is still on" else "${TwSocial.name(p.host)} invited you to watch together")
+                val text = listOf(p.series.title, p.episode.name).filter { it.isNotBlank() }.joinToString(" · ")
+                setContentText(text)
+                if (p.note.isNotBlank()) setStyle(NotificationCompat.BigTextStyle().bigText("$text\n“${p.note}”"))
+                if (reminder) setOnlyAlertOnce(false)
             }
         }
     }

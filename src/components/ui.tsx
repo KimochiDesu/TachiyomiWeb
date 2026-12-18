@@ -22,6 +22,7 @@ export function IconButton({
   disabled,
   dot,
   style,
+  className,
 }: {
   icon: string;
   label: string;
@@ -31,9 +32,10 @@ export function IconButton({
   disabled?: boolean;
   dot?: boolean;
   style?: React.CSSProperties;
+  className?: string;
 }) {
   return (
-    <button className={`icon-btn${active ? ' active' : ''}`} title={label} aria-label={label} onClick={onClick} disabled={disabled} style={style}>
+    <button className={`icon-btn${active ? ' active' : ''}${className ? ` ${className}` : ''}`} title={label} aria-label={label} onClick={onClick} disabled={disabled} style={style}>
       <Icon name={icon} filled={filled} />
       {dot && <span className="dot" />}
     </button>

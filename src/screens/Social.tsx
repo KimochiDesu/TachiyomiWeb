@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/manga';
-import { Empty, Icon, IconButton, OverflowMenu, Spinner, Tabs, TopBar } from '../components/ui';
+import { Dialog, Empty, Icon, IconButton, OverflowMenu, Spinner, Tabs, TopBar } from '../components/ui';
 import { upsertNetworkManga } from '../lib/library';
 import { mangaPath } from '../lib/routes';
 import { animePath, partyEpisodeId, upsertAnime, watchPath } from '../lib/anime';
-import { errorMessage, toast } from '../lib/store';
+import { createStore, errorMessage, toast } from '../lib/store';
+import { avatarUrl } from '../lib/account';
 import { enablePush, getServerUpdates, pushEnabledHere, pushSupported, setServerUpdates } from '../lib/serverUpdates';
 import {
   closeThread,
@@ -18,7 +19,11 @@ import {
   openThread,
   personById,
   personName,
+  reactToShare,
+  remindParty,
+  reportUser,
   sendMessage,
+  sendTyping,
   setMuted,
   useLoadSocial,
   useSocial,
@@ -37,13 +42,150 @@ function timeText(at: number) {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
-function PersonAvatar({ person, size = 36 }: { person?: Person; size?: number }) {
+/** the profile open (a person's id), and the report being written */
+const profileStore = createStore<string | null>(null);
+const reportStore = createStore<{ user: string; message?: { id: string; text: string } } | null>(null);
+export const showProfile = (id: string) => profileStore.set(id);
+
+/** A person's picture; a tap opens their profile. */
+function PersonAvatar({ person, size = 36, open = true }: { person?: Person; size?: number; open?: boolean }) {
   if (!person) return <Avatar user={{ id: '?', avatar: 0, name: '?', displayName: '' }} size={size} />;
   return (
-    <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}>
+    <span
+      className={open ? 'person-avatar clickable' : 'person-avatar'}
+      style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}
+      role={open ? 'button' : undefined}
+      aria-label={open ? `${personName(person)}'s profile` : undefined}
+      onClick={
+        open
+          ? (e) => {
+              e.stopPropagation();
+              showProfile(person.id);
+            }
+          : undefined
+      }
+    >
       <Avatar user={person} size={size} />
       {person.online && <span className="online-dot" title="Online" />}
     </span>
+  );
+}
+
+/** Someone's picture full size (to download), who they are, and Message / Report. */
+function ProfileDialog() {
+  const id = profileStore.use();
+  const s = useSocial();
+  const nav = useNavigate();
+  const p = id ? s.people.find((x) => x.id === id) : undefined;
+  if (!id || !p) return null;
+  const close = () => profileStore.set(null);
+  const url = avatarUrl(p);
+  const download = async () => {
+    try {
+      const r = await fetch(url!, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const blob = await r.blob();
+      const ext = { 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' }[blob.type] ?? 'jpg';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${p.name}.${ext}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    } catch (e) {
+      toast(errorMessage(e));
+    }
+  };
+  const mine = p.id === s.me;
+  return (
+    <Dialog
+      small
+      onClose={close}
+      actions={
+        <>
+          {!mine && (
+            <button className="btn text" onClick={() => (close(), reportStore.set({ user: p.id }))}>
+              Report
+            </button>
+          )}
+          {url && (
+            <button className="btn text" onClick={download}>
+              <Icon name="download" /> Download
+            </button>
+          )}
+          {!mine && (
+            <button className="btn text" onClick={() => (close(), nav(`/social?tab=chat&with=${encodeURIComponent(p.id)}`))}>
+              Message
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="profile-view">
+        {url ? <img src={url} alt={`${personName(p)}'s picture`} className="profile-picture" /> : <Avatar user={p} size={160} />}
+        <div className="profile-name">{personName(p)}</div>
+        <div className="secondary-text">
+          @{p.name} · {lastSeenText(p)}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Tell the admins about an account, or one of its messages. */
+function ReportDialog() {
+  const r = reportStore.use();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!r) return null;
+  const close = () => {
+    reportStore.set(null);
+    setReason('');
+    setBusy(false);
+  };
+  const who = personName(personById(r.user));
+  return (
+    <Dialog
+      small
+      title={r.message ? `Report a message from ${who}` : `Report ${who}`}
+      onClose={close}
+      actions={
+        <>
+          <button className="btn text" onClick={close}>
+            Cancel
+          </button>
+          <button
+            className="btn text"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await reportUser(r.user, reason, r.message?.id);
+                toast("Reported: this server's admins will look at it");
+                close();
+              } catch (e) {
+                toast(errorMessage(e));
+                setBusy(false);
+              }
+            }}
+          >
+            Report
+          </button>
+        </>
+      }
+    >
+      {r.message && <div className="share-note">“{r.message.text.length > 300 ? `${r.message.text.slice(0, 300)}…` : r.message.text}”</div>}
+      <p className="secondary-text">The admins of this server see who you reported{r.message ? ', the message' : ''} and why. {who} isn't told.</p>
+      <textarea
+        className="textfield"
+        rows={3}
+        maxLength={500}
+        autoFocus
+        placeholder="What's wrong? (optional)"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
+      />
+    </Dialog>
   );
 }
 
@@ -93,6 +235,8 @@ export default function Social() {
       ) : (
         <Chat />
       )}
+      <ProfileDialog />
+      <ReportDialog />
     </div>
   );
 }
@@ -185,10 +329,16 @@ function Invites({ invites }: { invites: Party[] }) {
               {personName(personById(p.host))} invited you · {p.episode.name || (p.episode.number >= 0 ? `Episode ${p.episode.number}` : 'Episode')} ·{' '}
               {p.members.length} watching
             </div>
+            {p.note && <div className="share-note">“{p.note}”</div>}
           </div>
           <button className="btn filled" disabled={busy === p.id} onClick={() => join(p)}>
             {busy === p.id ? 'Joining…' : 'Join'}
           </button>
+          <IconButton
+            icon="alarm"
+            label="Remind me in 10 minutes"
+            onClick={() => remindParty(p.id, 10).then(() => toast("We'll remind you in 10 minutes, if it's still on"), (e) => toast(errorMessage(e)))}
+          />
           <IconButton icon="close" label="Not now" onClick={() => dismissInvite(p.id)} />
         </div>
       ))}
@@ -227,6 +377,7 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
       toast(errorMessage(e));
     }
   };
+  const react = (sh: Share, r: 'like' | 'added') => reactToShare(sh.id, sh.reaction === r ? null : r).catch((e) => toast(errorMessage(e)));
   if (!shares.length) {
     return incoming ? (
       <Empty message="Nothing yet. When someone on this server shares a series or an anime with you, it shows up here." face="(・_・)" />
@@ -252,6 +403,22 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
                 </span>
               </div>
               {sh.note && <div className="share-note">“{sh.note}”</div>}
+              {incoming ? (
+                <div className="share-reactions" onClick={(e) => e.stopPropagation()}>
+                  <button className={`chip${sh.reaction === 'like' ? ' selected' : ''}`} aria-pressed={sh.reaction === 'like'} onClick={() => react(sh, 'like')}>
+                    <Icon name="thumb_up" filled={sh.reaction === 'like'} /> Like
+                  </button>
+                  <button className={`chip${sh.reaction === 'added' ? ' selected' : ''}`} aria-pressed={sh.reaction === 'added'} onClick={() => react(sh, 'added')}>
+                    <Icon name="library_add_check" filled={sh.reaction === 'added'} /> Added it
+                  </button>
+                </div>
+              ) : (
+                sh.reaction && (
+                  <div className="secondary-text small-text share-reaction">
+                    <Icon name={sh.reaction === 'added' ? 'library_add_check' : 'thumb_up'} filled /> {personName(who)} {sh.reaction === 'added' ? 'added it' : 'liked it'}
+                  </div>
+                )
+              )}
               {(sh.series.sourceName || sh.series.kind === 'anime') && (
                 <div className="secondary-text small-text">{[sh.series.kind === 'anime' ? 'Anime' : '', sh.series.sourceName].filter(Boolean).join(' · ')}</div>
               )}
@@ -397,6 +564,11 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const s = useSocial();
   const messages = s.threads[withId];
   const other = withId === EVERYONE ? undefined : personById(withId);
+  const typing = s.typing[withId];
+  const theirRead = s.conversations.find((c) => c.with === withId)?.theirRead ?? 0;
+  // read receipts: under the newest of my messages they've read
+  const seenId = withId === EVERYONE || !messages ? undefined : [...messages].reverse().find((m) => m.from === s.me && m.at <= theirRead)?.id;
+  const lastMine = messages ? [...messages].reverse().find((m) => m.from === s.me)?.id : undefined;
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -441,7 +613,17 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
         )}
         <div>
           <div className="primary-text">{withId === EVERYONE ? 'Everyone' : personName(other)}</div>
-          <div className="secondary-text small-text">{withId === EVERYONE ? othersOnline(s.people.filter((p) => p.online && p.id !== s.me).length) : other ? lastSeenText(other) : ''}</div>
+          <div className="secondary-text small-text">
+            {typing && typing.until > Date.now() ? (
+              <span className="typing-text">{withId === EVERYONE ? `${personName(personById(typing.from))} is typing…` : 'typing…'}</span>
+            ) : withId === EVERYONE ? (
+              othersOnline(s.people.filter((p) => p.online && p.id !== s.me).length)
+            ) : other ? (
+              lastSeenText(other)
+            ) : (
+              ''
+            )}
+          </div>
         </div>
         <span style={{ flex: 1 }} />
         <IconButton
@@ -471,6 +653,10 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                   <span className="bubble-text">{m.text}</span>
                   <span className="bubble-time">{timeText(m.at)}</span>
                 </div>
+                {!mine && (
+                  <IconButton icon="flag" label="Report this message" className="bubble-report" onClick={() => reportStore.set({ user: m.from, message: { id: m.id, text: m.text } })} />
+                )}
+                {mine && m.id === seenId && <div className="bubble-seen">{m.id === lastMine ? 'Seen' : `Seen up to here`}</div>}
               </div>
             );
           })
@@ -490,7 +676,10 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           maxLength={2000}
           placeholder="Message"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (e.target.value.trim()) sendTyping(withId);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();

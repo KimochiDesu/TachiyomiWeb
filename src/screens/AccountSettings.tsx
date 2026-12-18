@@ -4,6 +4,7 @@ import { CheckRow, ConfirmDialog, Dialog, Icon, Spinner } from '../components/ui
 import { accountApi, accountStore, avatarUrl, prepareAvatar, signOut, type AccountUser, type AppDevice, type Me } from '../lib/account';
 import { errorMessage, toast } from '../lib/store';
 import { syncNow } from '../lib/sync';
+import { actOnReport, getReports, type Report } from '../lib/social';
 
 const COLORS = ['#5C6BC0', '#26A69A', '#EF5350', '#AB47BC', '#FFA726', '#42A5F5', '#66BB6A', '#EC407A'];
 
@@ -25,6 +26,78 @@ export function Avatar({ user, size = 40 }: { user: Pick<Me, 'id' | 'avatar' | '
 }
 
 const label = (u: { name: string; displayName: string }) => u.displayName || u.name;
+
+/** Admins: what people reported in Social, newest first; open ones on top. */
+function Reports({ users }: { users: AccountUser[] }) {
+  const [reports, setReports] = useState<Report[] | null>(null);
+  const [showDone, setShowDone] = useState(false);
+  useEffect(() => {
+    getReports().then(setReports, () => setReports([]));
+  }, []);
+  if (!reports) return null;
+  const who = (id: string) => {
+    const u = users.find((x) => x.id === id);
+    return u ? label(u) : 'A removed account';
+  };
+  const act = async (r: Report, action: 'dismiss' | 'resolve' | 'delete-message') => {
+    try {
+      const done = await actOnReport(r.id, action);
+      setReports((l) => l && l.map((x) => (x.id === r.id ? done : x)));
+      toast(action === 'delete-message' ? 'Message deleted' : action === 'resolve' ? 'Marked as handled' : 'Dismissed');
+    } catch (e) {
+      toast(errorMessage(e));
+    }
+  };
+  const open = reports.filter((r) => r.status === 'open');
+  const done = reports.filter((r) => r.status !== 'open');
+  const list = showDone ? [...open, ...done] : open;
+  return (
+    <>
+      <div className="list-header">Reports{open.length ? ` (${open.length})` : ''}</div>
+      {!list.length && <p className="small-text muted section">{reports.length ? 'Nothing open.' : 'Nobody reported anything.'} People report accounts and messages from Social.</p>}
+      {list.map((r) => {
+        const u = users.find((x) => x.id === r.user);
+        return (
+          <div key={r.id} className="row report-row" style={{ alignItems: 'flex-start', opacity: r.status === 'open' ? 1 : 0.6 }}>
+            {u ? <Avatar user={u} size={40} /> : <Icon name="flag" />}
+            <div className="body">
+              <div className="primary-text">
+                {who(r.user)} <span className="muted small-text">reported by {who(r.from)} · {new Date(r.at).toLocaleString()}</span>
+              </div>
+              {r.message && <div className="share-note">“{r.message.text}”{r.message.conversation === 'everyone' ? ' (in Everyone)' : ' (in a private chat)'}</div>}
+              <div className="secondary-text">{r.reason || 'No reason given'}</div>
+              {r.status === 'open' ? (
+                <div className="share-reactions">
+                  {r.message && (
+                    <button className="chip" onClick={() => act(r, 'delete-message')}>
+                      <Icon name="delete" /> Delete message
+                    </button>
+                  )}
+                  <button className="chip" onClick={() => act(r, 'resolve')}>
+                    <Icon name="check" /> Handled
+                  </button>
+                  <button className="chip" onClick={() => act(r, 'dismiss')}>
+                    <Icon name="close" /> Dismiss
+                  </button>
+                </div>
+              ) : (
+                <div className="secondary-text small-text">
+                  {r.status === 'resolved' ? 'Handled' : 'Dismissed'}
+                  {r.by && ` by ${who(r.by)}`}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {!!done.length && (
+        <button className="btn text" style={{ margin: '0 16px' }} onClick={() => setShowDone((v) => !v)}>
+          {showDone ? 'Hide handled reports' : `Show handled reports (${done.length})`}
+        </button>
+      )}
+    </>
+  );
+}
 
 function Row({ title, sub, icon, onClick, trailing, lead }: { title: ReactNode; sub?: ReactNode; icon?: string; onClick?: () => void; trailing?: ReactNode; lead?: ReactNode }) {
   return (
@@ -244,6 +317,7 @@ export default function AccountSettings() {
           <p className="small-text muted section">
             Everyone has their own library, history and reading progress. Extensions are shared; only admins install and remove them.
           </p>
+          {users && <Reports users={users} />}
         </>
       )}
 

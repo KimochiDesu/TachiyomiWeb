@@ -1264,9 +1264,96 @@ kbd {
 }
 .bubble-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
 .bubble-row.mine {
   justify-content: flex-end;
+}
+/* report a message: shown on hover (always on touch screens) */
+.bubble-report.icon-btn {
+  width: 32px;
+  height: 32px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.bubble-report .material-symbols-rounded {
+  font-size: 18px;
+}
+.bubble-row:hover .bubble-report,
+.bubble-report:focus-visible {
+  opacity: 0.6;
+}
+@media (hover: none) {
+  .bubble-report.icon-btn {
+    opacity: 0.4;
+  }
+}
+.bubble-seen {
+  flex-basis: 100%;
+  text-align: right;
+  font-size: 11px;
+  color: var(--on-surface-variant);
+  padding: 2px 4px 0;
+}
+.typing-text {
+  color: var(--primary);
+  font-style: italic;
+}
+.person-avatar.clickable {
+  cursor: pointer;
+  border-radius: 50%;
+}
+.person-avatar.clickable:hover {
+  filter: brightness(1.08);
+}
+.profile-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 0 4px;
+  text-align: center;
+}
+.profile-picture {
+  width: min(280px, 70vw);
+  max-height: 60vh;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 24px;
+  margin-bottom: 8px;
+  background: var(--surface-container-high);
+}
+.profile-name {
+  font-size: 20px;
+  font-weight: 600;
+}
+.share-reactions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.share-reactions .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.share-reactions .chip .material-symbols-rounded {
+  font-size: 18px;
+}
+.share-reaction {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  color: var(--primary);
+}
+.share-reaction .material-symbols-rounded {
+  font-size: 16px;
+}
+.report-row .share-note {
+  margin-top: 4px;
 }
 .bubble {
   max-width: min(75%, 560px);

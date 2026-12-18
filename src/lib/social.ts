@@ -35,6 +35,8 @@ export interface Share {
   note: string;
   at: number;
   seen: boolean;
+  /** how the person it was sent to answered */
+  reaction?: 'like' | 'added' | null;
 }
 
 export interface Message {
@@ -49,6 +51,8 @@ export interface Conversation {
   with: string;
   last: Message;
   unread: number;
+  /** read receipts: when the other person last read it (0 for everyone) */
+  theirRead?: number;
 }
 
 export interface SocialState {
@@ -67,6 +71,8 @@ export interface SocialState {
   invites: Party[];
   /** conversations that don't notify (a person's id, or EVERYONE); shared with the app through the server */
   mutes: string[];
+  /** who's typing where: conversation -> { from, until } */
+  typing: Record<string, { from: string; until: number }>;
 }
 
 /** Watching an episode together: play, pause and seek reach everyone in it. */
@@ -90,6 +96,21 @@ export interface Party {
   series: SharedSeries;
   episode: PartyEpisode;
   state: PartyState;
+  /** the host's message with the invite */
+  note?: string;
+}
+
+/** A report to the server's admins about an account, or one of its messages. */
+export interface Report {
+  id: string;
+  from: string;
+  user: string;
+  message: { id: string; text: string; at: number; conversation: string } | null;
+  reason: string;
+  at: number;
+  status: 'open' | 'resolved' | 'dismissed';
+  by?: string;
+  done?: number;
 }
 export type PartyEvent =
   | { type: 'party'; party: Party }
@@ -104,8 +125,13 @@ export function onPartyEvent(fn: (e: PartyEvent) => void) {
   return () => void partyListeners.delete(fn);
 }
 
-export async function startParty(to: string[], series: SharedSeries, episode: PartyEpisode, state?: { playing: boolean; position: number }): Promise<Party> {
-  return (await call<{ party: Party }>('POST', '/party', { to, series, episode, state })).party;
+export async function startParty(to: string[], series: SharedSeries, episode: PartyEpisode, state?: { playing: boolean; position: number }, note?: string): Promise<Party> {
+  return (await call<{ party: Party }>('POST', '/party', { to, series, episode, state, note })).party;
+}
+/** An invite you can't take now: the server tells you again in a few minutes, if the party is still on. */
+export function remindParty(id: string, minutes = 10) {
+  socialStore.set((p) => ({ ...p, invites: p.invites.filter((x) => x.id !== id) }));
+  return call('POST', `/party/${id}/remind`, { minutes });
 }
 export async function joinParty(id: string): Promise<Party> {
   socialStore.set((p) => ({ ...p, invites: p.invites.filter((x) => x.id !== id) }));
@@ -136,6 +162,7 @@ export const socialStore = createStore<SocialState>({
   open: null,
   invites: [],
   mutes: [],
+  typing: {},
 });
 
 async function call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
@@ -211,6 +238,32 @@ function onEvent(e: MessageEvent) {
     case 'party-chat':
       partyListeners.forEach((fn) => fn(ev));
       break;
+    case 'typing': {
+      socialStore.set((p) => ({ ...p, typing: { ...p.typing, [ev.with]: { from: ev.from, until: Date.now() + 6000 } } }));
+      setTimeout(() => socialStore.set((p) => (p.typing[ev.with]?.until ?? 0) <= Date.now() ? { ...p, typing: withoutKey(p.typing, ev.with) } : p), 6100);
+      break;
+    }
+    case 'seen-by':
+      socialStore.set((p) => ({ ...p, conversations: p.conversations.map((c) => (c.with === ev.with ? { ...c, theirRead: ev.at } : c)) }));
+      break;
+    case 'share-reaction': {
+      const set = (x: Share) => (x.id === ev.id ? { ...x, reaction: ev.reaction } : x);
+      socialStore.set((p) => ({ ...p, shares: p.shares.map(set), sent: p.sent.map(set) }));
+      const sh = s.sent.find((x) => x.id === ev.id);
+      if (sh && ev.by !== s.me && ev.reaction) toast(`${personName(personById(ev.by))} ${ev.reaction === 'added' ? 'added' : 'liked'} ${sh.series.title}`);
+      break;
+    }
+    case 'message-deleted':
+      socialStore.set((p) => ({ ...p, threads: p.threads[ev.with] ? { ...p.threads, [ev.with]: p.threads[ev.with].filter((m) => m.id !== ev.id) } : p.threads }));
+      loadSocial();
+      break;
+    case 'party-remind':
+      socialStore.set((p) => ({ ...p, invites: [ev.party, ...p.invites.filter((x) => x.id !== ev.party.id)] }));
+      toast(`The watch party of ${ev.party.series.title} is still on (see Social)`);
+      break;
+    case 'report':
+      toast(`${personName(personById(ev.report.from))} reported ${personName(personById(ev.report.user))} (Settings → Account)`);
+      break;
     case 'mutes':
       socialStore.set((p) => ({ ...p, mutes: ev.mutes ?? [] }));
       break;
@@ -226,8 +279,10 @@ function onEvent(e: MessageEvent) {
         const threads = thread && !thread.some((m) => m.id === ev.message.id) ? { ...p.threads, [key]: [...thread, ev.message] } : p.threads;
         const old = p.conversations.find((c) => c.with === key);
         const unread = mine || watching ? 0 : (old?.unread ?? 0) + 1;
-        const conversations = [{ with: key, last: ev.message, unread }, ...p.conversations.filter((c) => c.with !== key)];
-        return { ...p, threads, conversations };
+        const conversations = [{ ...old, with: key, last: ev.message, unread }, ...p.conversations.filter((c) => c.with !== key)];
+        // whoever sent it isn't typing any more
+        const typing = p.typing[key]?.from === ev.message.from ? withoutKey(p.typing, key) : p.typing;
+        return { ...p, threads, conversations, typing };
       });
       if (watching && !mine) call('GET', `/messages?with=${encodeURIComponent(key)}`).catch(() => {});
       // a muted conversation still counts as unread, but quietly
@@ -313,10 +368,47 @@ export async function dismissShare(id: string) {
   await call('DELETE', `/shares/${encodeURIComponent(id)}`).catch(() => {});
 }
 
+function withoutKey<T>(o: Record<string, T>, k: string) {
+  const c = { ...o };
+  delete c[k];
+  return c;
+}
+
 export async function openThread(withId: string) {
   socialStore.set((p) => ({ ...p, open: withId, conversations: p.conversations.map((c) => (c.with === withId ? { ...c, unread: 0 } : c)) }));
-  const r = await call<{ messages: Message[] }>('GET', `/messages?with=${encodeURIComponent(withId)}`);
-  socialStore.set((p) => ({ ...p, threads: { ...p.threads, [withId]: r.messages } }));
+  const r = await call<{ messages: Message[]; read?: number }>('GET', `/messages?with=${encodeURIComponent(withId)}`);
+  socialStore.set((p) => ({
+    ...p,
+    threads: { ...p.threads, [withId]: r.messages },
+    conversations: p.conversations.map((c) => (c.with === withId ? { ...c, theirRead: r.read ?? c.theirRead } : c)),
+  }));
+}
+
+let typingSent = 0;
+/** While writing: the other person sees "typing…" (at most every 3 seconds). */
+export function sendTyping(to: string) {
+  if (Date.now() - typingSent < 3000) return;
+  typingSent = Date.now();
+  call('POST', '/typing', { to }).catch(() => {});
+}
+
+/** Answer a recommendation: 👍, or "added it" (the person who sent it sees it, and is told). */
+export async function reactToShare(id: string, reaction: 'like' | 'added' | null) {
+  socialStore.set((p) => ({ ...p, shares: p.shares.map((x) => (x.id === id ? { ...x, reaction, seen: true } : x)) }));
+  await call('POST', `/shares/${encodeURIComponent(id)}/react`, { reaction });
+}
+
+/** Tell the server's admins about an account, or one of its messages. */
+export function reportUser(user: string, reason: string, message?: string) {
+  return call('POST', '/report', { user, reason, message });
+}
+
+export async function getReports(): Promise<Report[]> {
+  return (await call<{ reports: Report[] }>('GET', '/reports')).reports;
+}
+
+export async function actOnReport(id: string, action: 'dismiss' | 'resolve' | 'delete-message'): Promise<Report> {
+  return (await call<{ report: Report }>('POST', `/reports/${encodeURIComponent(id)}`, { action })).report;
 }
 
 export function isMuted(withId: string) {

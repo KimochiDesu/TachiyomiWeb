@@ -5,12 +5,18 @@
 //   POST   /__social/mute                    { with: userId|'everyone', muted }  a conversation that doesn't notify
 //   POST   /__social/share                   { to: [userId], items: [series], note }
 //   POST   /__social/shares/seen             { ids? }  (none: all)
+//   POST   /__social/shares/<id>/react       { reaction: 'like'|'added'|null }  the person it was sent to answers
 //   DELETE /__social/shares/<id>
-//   GET    /__social/messages?with=<userId|everyone>
+//   GET    /__social/messages?with=<userId|everyone>   { messages, read }  read: when the other person last read it
 //   POST   /__social/messages                { to: userId|'everyone', text }
-//   POST   /__social/party                   { to: [userId], series, episode: { url, name, number }, state? }  a watch party
+//   POST   /__social/typing                  { to: userId|'everyone' }  (event 'typing' to them, for a few seconds)
+//   POST   /__social/report                  { user, message?, reason }  to the server's admins
+//   GET    /__social/reports                 admins: the reports
+//   POST   /__social/reports/<id>            admins: { action: 'dismiss'|'resolve'|'delete-message' }
+//   POST   /__social/party                   { to: [userId], series, episode: { url, name, number }, state?, note? }  a watch party
 //   GET    /__social/party/<id>
 //   POST   /__social/party/<id>/join | leave
+//   POST   /__social/party/<id>/remind       { minutes }  an invited person: tell me again later (event 'party-remind', push)
 //   POST   /__social/party/<id>/state        { playing, position, episode? }  play, pause, seek or a new episode
 //   POST   /__social/party/<id>/chat         { text }  a message to the party (event 'party-chat'; not kept)
 // Watch parties live in memory only: the people in one see each other's play, pause and seek (events 'party',
@@ -34,6 +40,9 @@ const MAX_NOTE = 500;
 const MAX_ITEMS = 50;
 const KEEP_SHARES = 300; // per person
 const KEEP_MESSAGES = 500; // per conversation
+const KEEP_REPORTS = 500;
+const MAX_REASON = 500;
+const REACTIONS = ['like', 'added'];
 const MESSAGES_PER_MINUTE = 30;
 const EVERYONE = 'everyone';
 
@@ -52,6 +61,9 @@ const tabs = new Map();
 const PUSH_GAP = 60_000;
 /** `${to}|${topic}` -> { last, waiting, timer, make, still } */
 const pushes = new Map();
+/** `${from}|${to}` -> when they last said they're typing */
+const typingAt = new Map();
+const nowMs = () => Date.now();
 
 function load() {
   if (data) return data;
@@ -65,6 +77,7 @@ function load() {
   data.reads ??= {};
   data.lastSeen ??= {};
   data.mutes ??= {};
+  data.reports ??= [];
   for (const [id, t] of Object.entries(data.lastSeen)) lastSeen.set(id, t);
   return data;
 }
@@ -242,7 +255,10 @@ function conversations(me) {
     const last = list.at(-1);
     if (!last) continue;
     const read = reads[key] ?? 0;
-    out.push({ with: otherOf(key, me), last, unread: list.filter((m) => m.at > read && m.from !== me).length });
+    const other = otherOf(key, me);
+    // read receipts: when the other person last read it (not for everyone)
+    const theirRead = other === EVERYONE ? 0 : (data.reads[other]?.[key] ?? 0);
+    out.push({ with: other, last, unread: list.filter((m) => m.at > read && m.from !== me).length, theirRead });
   }
   return out.sort((a, b) => b.last.at - a.last.at);
 }
@@ -253,7 +269,7 @@ function cleanEpisode(e) {
 }
 
 function partyView(p) {
-  return { id: p.id, host: p.host, members: [...p.members], invited: [...p.invited], series: p.series, episode: p.episode, state: p.state };
+  return { id: p.id, host: p.host, members: [...p.members], invited: [...p.invited], series: p.series, episode: p.episode, state: p.state, note: p.note ?? '' };
 }
 
 function emitParty(p, event, except) {
@@ -264,6 +280,7 @@ function leaveParty(p, me) {
   p.members.delete(me);
   if (!p.members.size) {
     parties.delete(p.id);
+    for (const t of p.reminders?.values() ?? []) clearTimeout(t);
     for (const id of p.invited) emit(id, { type: 'party-end', id: p.id });
   } else {
     if (p.host === me) p.host = [...p.members][0];
@@ -297,6 +314,8 @@ async function handleParty(req, res, me, parts) {
       episode,
       // where the host is now
       state: { playing: !!b.state?.playing, position: Math.max(0, Number(b.state?.position) || 0), at: Date.now(), by: me },
+      // a few words with the invite ("starting in 5!")
+      note: typeof b.note === 'string' ? b.note.trim().slice(0, 200) : '',
       touched: Date.now(),
     };
     parties.set(p.id, p);
@@ -305,7 +324,7 @@ async function handleParty(req, res, me, parts) {
       const ep = episode.name || (episode.number >= 0 ? `Episode ${episode.number}` : '');
       notify(id, `p:${p.id}`, () => ({
         title: `${nameOf(me)} invited you to watch together`,
-        body: [series.title, ep].filter(Boolean).join(' · '),
+        body: [series.title, ep].filter(Boolean).join(' · ') + (p.note ? `\n“${p.note}”` : ''),
         url: `/social?party=${encodeURIComponent(p.id)}`,
         tag: `party-${p.id}`,
       }), () => parties.has(p.id) && !p.members.has(id));
@@ -320,6 +339,28 @@ async function handleParty(req, res, me, parts) {
     p.members.add(me);
     emitParty(p, { type: 'party', party: partyView(p) });
     return send(res, 200, { party: partyView(p) });
+  }
+  if (parts[2] === 'remind' && m === 'POST') {
+    if (!p.invited.has(me) || p.members.has(me)) return send(res, 400, { error: "You're already in this watch party" });
+    const b = await readJson(req);
+    const minutes = Math.min(60, Math.max(1, Math.round(Number(b.minutes) || 10)));
+    p.reminders ??= new Map();
+    clearTimeout(p.reminders.get(me));
+    p.reminders.set(
+      me,
+      setTimeout(() => {
+        p.reminders.delete(me);
+        if (!parties.has(p.id) || p.members.has(me)) return;
+        emit(me, { type: 'party-remind', party: partyView(p) });
+        deliver(me, {
+          title: `The watch party is still on`,
+          body: `${nameOf(p.host)} · ${p.series.title}${p.members.size ? ` · ${p.members.size} watching` : ''}`,
+          url: `/social?party=${encodeURIComponent(p.id)}`,
+          tag: `party-${p.id}`,
+        });
+      }, minutes * 60_000),
+    );
+    return send(res, 200, { ok: true, minutes });
   }
   if (parts[2] === 'leave' && m === 'POST') {
     leaveParty(p, me);
@@ -425,6 +466,79 @@ export async function handleSocial(req, res, path) {
       return send(res, 200, { ok: true });
     }
 
+    if (parts[0] === 'typing' && m === 'POST') {
+      const b = await readJson(req);
+      const to = b.to === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.to && u.id !== me)?.id;
+      if (!to) return send(res, 404, { error: 'No such account' });
+      const k = `${me}|${to}`;
+      const now = Date.now();
+      if (now - (typingAt.get(k) ?? 0) < 2000) return send(res, 200, { ok: true });
+      typingAt.set(k, now);
+      if (typingAt.size > 5000) typingAt.clear();
+      if (to === EVERYONE) emitAll({ type: 'typing', with: EVERYONE, from: me }, me);
+      else emit(to, { type: 'typing', with: me, from: me });
+      return send(res, 200, { ok: true });
+    }
+
+    if (parts[0] === 'report' && m === 'POST') {
+      const b = await readJson(req);
+      const user = accounts().find((u) => u.id === b.user && u.id !== me);
+      if (!user) return send(res, 404, { error: 'No such account' });
+      const reason = typeof b.reason === 'string' ? b.reason.trim().slice(0, MAX_REASON) : '';
+      // a reported message is copied into the report: the admins see it even if it's gone from the chat later
+      let message = null;
+      if (typeof b.message === 'string') {
+        for (const [key, list] of Object.entries(data.messages)) {
+          if (key !== EVERYONE && !key.split(':').includes(me)) continue;
+          const found = list.find((x) => x.id === b.message && x.from === user.id);
+          if (found) message = { id: found.id, text: found.text, at: found.at, conversation: key === EVERYONE ? EVERYONE : 'direct' };
+        }
+        if (!message) return send(res, 404, { error: 'No such message' });
+      }
+      if (data.reports.filter((r) => r.from === me && nowMs() - r.at < 3600e3).length >= 20) return send(res, 429, { error: 'Too many reports: try again later' });
+      const report = { id: randomUUID(), from: me, user: user.id, message, reason, at: nowMs(), status: 'open' };
+      data.reports.push(report);
+      if (data.reports.length > KEEP_REPORTS) data.reports.splice(0, data.reports.length - KEEP_REPORTS);
+      save();
+      for (const a of accounts().filter((u) => u.admin && u.id !== me)) {
+        emit(a.id, { type: 'report', report });
+        notify(a.id, 'reports', () => {
+          const open = data.reports.filter((r) => r.status === 'open').length;
+          return {
+            title: open > 1 ? `${open} reports to look at` : `${nameOf(me)} reported ${nameOf(user.id)}`,
+            body: open > 1 ? 'People reported messages or accounts in Social' : message ? `“${message.text.slice(0, 140)}”` : reason || 'An account',
+            url: '/more/settings/account',
+            tag: 'social-reports',
+          };
+        }, () => data.reports.some((r) => r.status === 'open'));
+      }
+      return send(res, 200, { ok: true });
+    }
+
+    if (parts[0] === 'reports') {
+      if (!req.user?.admin) return send(res, 403, { error: 'Only admins see reports' });
+      if (!parts[1] && m === 'GET') return send(res, 200, { reports: [...data.reports].sort((a, b2) => b2.at - a.at) });
+      const r = data.reports.find((x) => x.id === parts[1]);
+      if (!r || m !== 'POST') return send(res, 404, { error: 'No such report' });
+      const b = await readJson(req);
+      if (b.action === 'delete-message' && r.message) {
+        for (const [key, list] of Object.entries(data.messages)) {
+          const i = list.findIndex((x) => x.id === r.message.id);
+          if (i < 0) continue;
+          list.splice(i, 1);
+          const people = key === EVERYONE ? [...streams.keys()] : key.split(':');
+          for (const id of people) emit(id, { type: 'message-deleted', with: key === EVERYONE ? EVERYONE : otherOf(key, id), id: r.message.id });
+        }
+        r.status = 'resolved';
+      } else if (b.action === 'resolve' || b.action === 'dismiss') {
+        r.status = b.action === 'resolve' ? 'resolved' : 'dismissed';
+      } else return send(res, 400, { error: 'Unknown action' });
+      r.by = me;
+      r.done = nowMs();
+      save();
+      return send(res, 200, { report: r });
+    }
+
     if (parts[0] === 'mute' && m === 'POST') {
       const b = await readJson(req);
       const other = b.with === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.with && u.id !== me)?.id;
@@ -487,6 +601,28 @@ export async function handleSocial(req, res, path) {
       return send(res, 200, { changed });
     }
 
+    if (parts[0] === 'shares' && parts[1] && parts[2] === 'react' && m === 'POST') {
+      const b = await readJson(req);
+      const share = data.shares.find((x) => x.id === parts[1] && x.to === me);
+      if (!share) return send(res, 404, { error: 'No such recommendation' });
+      const reaction = REACTIONS.includes(b.reaction) ? b.reaction : null;
+      if (share.reaction === reaction) return send(res, 200, { share });
+      share.reaction = reaction;
+      share.seen = true;
+      save();
+      const ev = { type: 'share-reaction', id: share.id, reaction, by: me };
+      emit(me, ev);
+      emit(share.from, ev);
+      if (reaction)
+        notify(share.from, `r:${share.id}`, () => ({
+          title: share.reaction === 'added' ? `${nameOf(me)} added your recommendation` : `${nameOf(me)} liked your recommendation`,
+          body: share.series.title,
+          url: '/social?tab=sent',
+          tag: `reaction-${share.id}`,
+        }), () => !!share.reaction);
+      return send(res, 200, { share });
+    }
+
     if (parts[0] === 'shares' && parts[1] && m === 'DELETE') {
       const before = data.shares.length;
       data.shares = data.shares.filter((s) => !(s.id === parts[1] && (s.to === me || s.from === me)));
@@ -502,10 +638,13 @@ export async function handleSocial(req, res, path) {
       if (other !== EVERYONE && !accounts().some((u) => u.id === other)) return send(res, 404, { error: 'No such account' });
       const key = convKey(me, other);
       const list = data.messages[key] ?? [];
-      (data.reads[me] ??= {})[key] = Date.now();
+      const at = Date.now();
+      (data.reads[me] ??= {})[key] = at;
       save();
       emit(me, { type: 'read', with: other });
-      return send(res, 200, { messages: list.slice(-200) });
+      // read receipts: the other person sees their messages were read
+      if (other !== EVERYONE) emit(other, { type: 'seen-by', with: me, at });
+      return send(res, 200, { messages: list.slice(-200), read: other === EVERYONE ? 0 : (data.reads[other]?.[key] ?? 0) });
     }
 
     if (parts[0] === 'messages' && m === 'POST') {

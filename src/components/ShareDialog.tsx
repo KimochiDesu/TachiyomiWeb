@@ -15,7 +15,7 @@ export function ShareDialog({
   onClose: () => void;
   onSent?: () => void;
   /** pick people for something else (a watch party) instead of sending the series */
-  invite?: { title: string; action: string; send: (to: string[]) => Promise<void> };
+  invite?: { title: string; action: string; send: (to: string[], note: string) => Promise<void> };
 }) {
   const s = useSocial();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -38,7 +38,7 @@ export function ShareDialog({
     setError('');
     try {
       if (invite) {
-        await invite.send([...chosen]);
+        await invite.send([...chosen], note.trim());
         onClose();
         return;
       }
@@ -99,15 +99,15 @@ export function ShareDialog({
             ))}
           </div>
           <div style={{ padding: '8px 24px 0' }}>
-            {!invite && <textarea
+            <textarea
               className="textfield"
               rows={2}
-              maxLength={500}
-              placeholder="Add a note (optional)"
+              maxLength={invite ? 200 : 500}
+              placeholder={invite ? 'Add a message (optional): "starting in 5!"' : 'Add a note (optional)'}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
-            />}
+            />
             {error && <div className="error-text">{error}</div>}
           </div>
         </>

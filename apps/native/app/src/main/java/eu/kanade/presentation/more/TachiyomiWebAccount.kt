@@ -122,9 +122,17 @@ private fun avatarLoader(context: Context): ImageLoader =
         .build()
         .also { avatarLoader = it }
 
+/** An account's picture as the server keeps it (to save it), from the ones already fetched when it can. */
+suspend fun tachiyomiWebAvatarBytes(id: String, version: Long): ByteArray? {
+    val key = "$id:$version"
+    if (version <= 0) return null
+    avatarCache[key]?.let { return it }
+    return TachiyomiWebAccountApi.avatar(id)?.also { avatarCache[key] = it }
+}
+
 /** An account's picture in a circle (animated ones play), or its first letter when it has none. */
 @Composable
-fun TachiyomiWebAvatar(id: String, version: Long, name: String, size: Dp, modifier: Modifier = Modifier) {
+fun TachiyomiWebAvatar(id: String, version: Long, name: String, size: Dp, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = CircleShape) {
     val context = LocalContext.current
     val key = "$id:$version"
     var bytes by remember(key) { mutableStateOf(avatarCache[key]) }
@@ -138,7 +146,7 @@ fun TachiyomiWebAvatar(id: String, version: Long, name: String, size: Dp, modifi
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {

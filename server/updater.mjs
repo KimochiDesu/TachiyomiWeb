@@ -234,7 +234,7 @@ async function doRun(only) {
 
   for (const name of due) {
     const r = results[name];
-    const prefs = updatePrefs(name, { lastRun: now, lastResult: { at: Date.now(), checked: r.checked, newChapters: r.newChapters, failed: r.failed } });
+    const prefs = updatePrefs(name, { lastRun: now, lastResult: { at: Date.now(), checked: r.checked, newChapters: r.newChapters, failed: r.failed, series: [...r.series].sort((a, b) => b.count - a.count).slice(0, 10) } });
     if (r.newChapters) await notify(name, prefs, r).catch((e) => console.warn('push:', e.message));
   }
   const total = Object.values(results);

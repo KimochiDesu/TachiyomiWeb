@@ -32,7 +32,8 @@ object TwSocial {
     /** the conversation with everyone on the server */
     const val EVERYONE = "everyone"
 
-    data class Person(val id: String, val name: String, val online: Boolean)
+    /** [name] is the display name; [user] the sign-in name; [avatar] the picture's version (0: none) */
+    data class Person(val id: String, val name: String, val online: Boolean, val user: String = "", val avatar: Long = 0, val lastSeen: Long = 0)
 
     data class Series(
         val sourceId: String,
@@ -58,14 +59,16 @@ object TwSocial {
     data class Message(val id: String, val from: String, val text: String, val at: Long)
 
     /** [with] is a person's id, or [EVERYONE] */
-    data class Conversation(val with: String, val last: Message, val unread: Int)
+    /** [theirRead]: when the other person last read it (read receipts; 0 for everyone) */
+    data class Conversation(val with: String, val last: Message, val unread: Int, val theirRead: Long = 0)
 
-    data class Share(val id: String, val from: String, val series: Series, val note: String, val at: Long, val seen: Boolean)
+    /** [reaction]: how the person it was sent to answered ("like", "added" or null) */
+    data class Share(val id: String, val from: String, val series: Series, val note: String, val at: Long, val seen: Boolean, val reaction: String? = null, val to: String = "")
 
     data class PartyEpisode(val url: String, val name: String, val number: Double)
     data class PartyState(val playing: Boolean, val position: Double, val at: Long, val by: String)
     data class PartyMessage(val id: String, val from: String, val text: String, val at: Long)
-    data class Party(val id: String, val host: String, val members: List<String>, val series: Series, val episode: PartyEpisode, val state: PartyState)
+    data class Party(val id: String, val host: String, val members: List<String>, val series: Series, val episode: PartyEpisode, val state: PartyState, val note: String = "")
 
     sealed interface PartyEvent {
         data class Changed(val party: Party) : PartyEvent
@@ -85,6 +88,10 @@ object TwSocial {
         val mutes: Set<String> = emptySet(),
         /** messages of the conversations opened */
         val threads: Map<String, List<Message>> = emptyMap(),
+        /** who's typing where: conversation -> (who, until when) */
+        val typing: Map<String, Pair<String, Long>> = emptyMap(),
+        /** what you recommended (to see how people answered) */
+        val sent: List<Share> = emptyList(),
     )
 
     /** the conversation on screen: its messages count as read and don't notify */
@@ -127,10 +134,33 @@ object TwSocial {
     }
 
     private fun person(o: JSONObject) =
-        Person(o.getString("id"), o.optString("displayName").ifBlank { o.optString("name") }, o.optBoolean("online"))
+        Person(
+            o.getString("id"), o.optString("displayName").ifBlank { o.optString("name") }, o.optBoolean("online"),
+            o.optString("name"), o.optLong("avatar"), o.optLong("lastSeen"),
+        )
+
+    fun person(id: String) = _state.value.people.find { it.id == id }
+
+    /** "Online", or when they were last seen ("Seen 5 min ago"), as the website says it */
+    fun lastSeenText(p: Person?): String {
+        if (p == null) return ""
+        if (p.online) return "Online"
+        if (p.lastSeen <= 0) return "Offline"
+        val m = (System.currentTimeMillis() - p.lastSeen) / 60_000
+        return when {
+            m < 1 -> "Seen just now"
+            m < 60 -> "Seen $m min ago"
+            m < 24 * 60 -> "Seen ${m / 60} h ago"
+            else -> "Seen ${m / (24 * 60)} d ago"
+        }
+    }
 
     private fun share(o: JSONObject) =
-        Share(o.getString("id"), o.optString("from"), Series.from(o.getJSONObject("series")), o.optString("note"), o.optLong("at"), o.optBoolean("seen"))
+        Share(
+            o.getString("id"), o.optString("from"), Series.from(o.getJSONObject("series")), o.optString("note"), o.optLong("at"), o.optBoolean("seen"),
+            o.optString("reaction").takeIf { it == "like" || it == "added" },
+            o.optString("to"),
+        )
 
     private fun party(o: JSONObject): Party {
         val e = o.getJSONObject("episode")
@@ -140,6 +170,7 @@ object TwSocial {
             Series.from(o.getJSONObject("series")),
             PartyEpisode(e.optString("url"), e.optString("name"), e.optDouble("number", -1.0)),
             state(o.getJSONObject("state")),
+            o.optString("note"),
         )
     }
 
@@ -160,6 +191,7 @@ object TwSocial {
             val shares = o.optJSONArray("shares") ?: JSONArray()
             val invites = o.optJSONArray("invites") ?: JSONArray()
             val conversations = o.optJSONArray("conversations") ?: JSONArray()
+            val sent = o.optJSONArray("sent") ?: JSONArray()
             _state.value = _state.value.copy(
                 available = true,
                 me = o.optString("me"),
@@ -168,8 +200,9 @@ object TwSocial {
                 invites = (0 until invites.length()).map { party(invites.getJSONObject(it)) },
                 conversations = (0 until conversations.length()).map {
                     val c = conversations.getJSONObject(it)
-                    Conversation(c.getString("with"), message(c.getJSONObject("last")), c.optInt("unread"))
+                    Conversation(c.getString("with"), message(c.getJSONObject("last")), c.optInt("unread"), c.optLong("theirRead"))
                 },
+                sent = (0 until sent.length()).map { share(sent.getJSONObject(it)) },
                 mutes = strings(o.optJSONArray("mutes")).toSet(),
             )
         }.onFailure { _state.value = _state.value.copy(available = false) }
@@ -224,6 +257,43 @@ object TwSocial {
             }
             "seen" -> scope.launch { load() }
             "mutes" -> _state.value = _state.value.copy(mutes = strings(ev.optJSONArray("mutes")).toSet())
+            "typing" -> {
+                val with = ev.optString("with")
+                val until = System.currentTimeMillis() + 6000
+                _state.value = _state.value.copy(typing = _state.value.typing + (with to (ev.optString("from") to until)))
+                scope.launch {
+                    delay(6100)
+                    val t = _state.value.typing[with]
+                    if (t != null && t.second <= System.currentTimeMillis()) _state.value = _state.value.copy(typing = _state.value.typing - with)
+                }
+            }
+            "seen-by" -> {
+                val with = ev.optString("with")
+                val at = ev.optLong("at")
+                _state.value = _state.value.copy(conversations = _state.value.conversations.map { if (it.with == with) it.copy(theirRead = at) else it })
+            }
+            "share-reaction" -> {
+                val id = ev.optString("id")
+                val r = ev.optString("reaction").takeIf { it == "like" || it == "added" }
+                val s = _state.value
+                _state.value = s.copy(
+                    shares = s.shares.map { if (it.id == id) it.copy(reaction = r) else it },
+                    sent = s.sent.map { if (it.id == id) it.copy(reaction = r) else it },
+                )
+            }
+            "message-deleted" -> {
+                val with = ev.optString("with")
+                val id = ev.optString("id")
+                val s = _state.value
+                s.threads[with]?.let { t -> _state.value = s.copy(threads = s.threads + (with to t.filter { it.id != id })) }
+                scope.launch { load() }
+            }
+            "party-remind" -> {
+                val p = party(ev.getJSONObject("party"))
+                TwSocialNotifier.remindNow(app, p.id)
+                _state.value = _state.value.copy(invites = listOf(p) + _state.value.invites.filter { it.id != p.id })
+                notifyNew()
+            }
             "read" -> {
                 val with = ev.optString("with")
                 _state.value = _state.value.copy(conversations = _state.value.conversations.map { if (it.with == with) it.copy(unread = 0) else it })
@@ -239,14 +309,19 @@ object TwSocial {
                 val old = s.conversations.find { it.with == key }
                 _state.value = s.copy(
                     threads = if (thread != null && thread.none { it.id == m.id }) s.threads + (key to thread + m) else s.threads,
-                    conversations = listOf(Conversation(key, m, if (mine || watching) 0 else (old?.unread ?: 0) + 1)) + s.conversations.filter { it.with != key },
+                    conversations = listOf(Conversation(key, m, if (mine || watching) 0 else (old?.unread ?: 0) + 1, old?.theirRead ?: 0)) +
+                        s.conversations.filter { it.with != key },
+                    // whoever sent it isn't typing any more
+                    typing = if (s.typing[key]?.first == m.from) s.typing - key else s.typing,
                 )
                 // on screen: read
                 if (watching && !mine) scope.launch { runCatching { call("GET", "/messages?with=$key") } }
                 if (!mine && !watching) notifyNew()
             }
             "presence" -> _state.value = _state.value.copy(
-                people = _state.value.people.map { if (it.id == ev.optString("id")) it.copy(online = ev.optBoolean("online")) else it },
+                people = _state.value.people.map {
+                    if (it.id == ev.optString("id")) it.copy(online = ev.optBoolean("online"), lastSeen = ev.optLong("lastSeen").takeIf { l -> l > 0 } ?: it.lastSeen) else it
+                },
             )
             "share" -> {
                 val s = share(ev.getJSONObject("share"))
@@ -281,11 +356,13 @@ object TwSocial {
 
     /** A conversation's messages (the last 200); the server counts them as read. */
     suspend fun openMessages(with: String) = withContext(Dispatchers.IO) {
-        val a = call("GET", "/messages?with=${java.net.URLEncoder.encode(with, "UTF-8")}").optJSONArray("messages") ?: JSONArray()
+        val o = call("GET", "/messages?with=${java.net.URLEncoder.encode(with, "UTF-8")}")
+        val a = o.optJSONArray("messages") ?: JSONArray()
         val list = (0 until a.length()).map { message(a.getJSONObject(it)) }
+        val read = o.optLong("read")
         _state.value = _state.value.copy(
             threads = _state.value.threads + (with to list),
-            conversations = _state.value.conversations.map { if (it.with == with) it.copy(unread = 0) else it },
+            conversations = _state.value.conversations.map { if (it.with == with) it.copy(unread = 0, theirRead = maxOf(it.theirRead, read)) else it },
         )
         TwSocialNotifier.cancel(app, with)
     }
@@ -297,7 +374,7 @@ object TwSocial {
         if (thread.none { it.id == m.id }) {
             _state.value = s.copy(
                 threads = s.threads + (to to thread + m),
-                conversations = listOf(Conversation(to, m, 0)) + s.conversations.filter { it.with != to },
+                conversations = listOf(Conversation(to, m, 0, s.conversations.find { it.with == to }?.theirRead ?: 0)) + s.conversations.filter { it.with != to },
             )
         }
     }
@@ -315,6 +392,41 @@ object TwSocial {
         if (muted) TwSocialNotifier.cancel(app, with)
     }
 
+    private var typingSent = 0L
+
+    /** While writing: the other person sees "typing…" (at most every 3 seconds). */
+    fun sendTyping(to: String) {
+        val now = System.currentTimeMillis()
+        if (now - typingSent < 3000) return
+        typingSent = now
+        scope.launch { runCatching { call("POST", "/typing", JSONObject().put("to", to)) } }
+    }
+
+    /** Answer a recommendation: "like" or "added" (null takes it back); the person who sent it sees it. */
+    suspend fun react(id: String, reaction: String?) = withContext(Dispatchers.IO) {
+        val before = _state.value.shares
+        _state.value = _state.value.copy(shares = before.map { if (it.id == id) it.copy(reaction = reaction, seen = true) else it })
+        runCatching { call("POST", "/shares/$id/react", JSONObject().put("reaction", reaction ?: JSONObject.NULL)) }
+            .onFailure {
+                _state.value = _state.value.copy(shares = before)
+                throw it
+            }
+    }
+
+    /** Tell the server's admins about an account, or one of its messages. */
+    suspend fun report(user: String, reason: String, message: String? = null) = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("user", user).put("reason", reason)
+        if (message != null) body.put("message", message)
+        call("POST", "/report", body)
+    }
+
+    /** An invite you can't take now: hidden, and back (with a notification) in [minutes], if the party's still on. */
+    suspend fun remindParty(id: String, minutes: Int = 10) = withContext(Dispatchers.IO) {
+        call("POST", "/party/$id/remind", JSONObject().put("minutes", minutes))
+        TwSocialNotifier.remindLater(app, id, System.currentTimeMillis() + minutes * 60_000L)
+        dismissInvite(id)
+    }
+
     suspend fun share(to: List<String>, series: Series, note: String) = withContext(Dispatchers.IO) {
         call("POST", "/share", JSONObject().put("to", JSONArray(to)).put("items", JSONArray().put(series.toJson())).put("note", note))
     }
@@ -329,18 +441,25 @@ object TwSocial {
         runCatching { call("DELETE", "/shares/$id") }
     }
 
+    /** Takes back something you recommended: it's gone from their For you too. */
+    suspend fun takeBack(id: String) = withContext(Dispatchers.IO) {
+        _state.value = _state.value.copy(sent = _state.value.sent.filter { it.id != id })
+        runCatching { call("DELETE", "/shares/$id") }
+    }
+
     fun dismissInvite(id: String) {
         _state.value = _state.value.copy(invites = _state.value.invites.filter { it.id != id })
     }
 
-    suspend fun startParty(to: List<String>, series: Series, ep: PartyEpisode, playing: Boolean, position: Double): Party = withContext(Dispatchers.IO) {
+    suspend fun startParty(to: List<String>, series: Series, ep: PartyEpisode, playing: Boolean, position: Double, note: String = ""): Party = withContext(Dispatchers.IO) {
         party(
             call(
                 "POST",
                 "/party",
                 JSONObject().put("to", JSONArray(to)).put("series", series.toJson())
                     .put("episode", JSONObject().put("url", ep.url).put("name", ep.name).put("number", ep.number))
-                    .put("state", JSONObject().put("playing", playing).put("position", position)),
+                    .put("state", JSONObject().put("playing", playing).put("position", position))
+                    .put("note", note),
             ).getJSONObject("party"),
         )
     }

@@ -1,6 +1,23 @@
 package eu.kanade.tachiyomi.ui.anime
 
+import android.content.ContentValues
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.LibraryAddCheck
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.text.font.FontStyle
+import eu.kanade.presentation.more.TachiyomiWebAvatar
+import eu.kanade.presentation.more.tachiyomiWebAvatarBytes
+import eu.kanade.tachiyomi.data.anime.TwSocialNotifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -115,6 +132,7 @@ class SocialScreen : Screen() {
             }
         }
 
+        SocialOverlays()
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -125,22 +143,26 @@ class SocialScreen : Screen() {
         ) { padding ->
           Column(Modifier.padding(padding).fillMaxSize()) {
             if (TwSocial.enabled && loaded && s.available) {
-                val unseen = s.shares.count { !it.seen } + s.invites.size
+                val unseen = s.shares.count { !it.seen } + s.invites.count { TwSocialNotifier.hiddenUntil(it.id) == 0L }
                 val unread = s.conversations.sumOf { it.unread }
                 PrimaryTabRow(selectedTabIndex = tab) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(if (unseen > 0) "For you ($unseen)" else "For you") })
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(if (unread > 0) "Chat ($unread)" else "Chat") })
+                    Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Sent") })
                 }
             }
+            // invites you asked to be reminded of stay hidden until then
+            val invites = s.invites.filter { TwSocialNotifier.hiddenUntil(it.id).let { at -> at == 0L || at <= System.currentTimeMillis() } }
             when {
                 !TwSocial.enabled -> Empty("Not signed in", "Sign in to your Tachiyomi Web account (More) to share with people on your server.", null, null)
                 !loaded -> Unit
                 !s.available -> Empty("Social isn't available", "Sharing and chat need accounts on your Tachiyomi Web server.", null, null)
                 tab == 1 -> SocialChatList(s) { navigator.push(SocialChatScreen(it)) }
-                s.shares.isEmpty() && s.invites.isEmpty() -> Empty("Nothing yet", "When someone on your server shares a series or an anime with you, it shows up here.", null, null)
+                tab == 2 -> SentList(s)
+                s.shares.isEmpty() && invites.isEmpty() -> Empty("Nothing yet", "When someone on your server shares a series or an anime with you, it shows up here.", null, null)
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-                    if (s.invites.isNotEmpty()) item { Header("Watch parties") }
-                    items(s.invites, key = { "p" + it.id }) { p ->
+                    if (invites.isNotEmpty()) item { Header("Watch parties") }
+                    items(invites, key = { "p" + it.id }) { p ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Cover(p.series)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -150,6 +172,7 @@ class SocialScreen : Screen() {
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (p.note.isNotBlank()) Text("“${p.note}”", style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             }
                             Button(enabled = busy == null, onClick = {
                                 busy = p.id
@@ -162,6 +185,13 @@ class SocialScreen : Screen() {
                                     busy = null
                                 }
                             }) { Text(if (busy == p.id) "Joining…" else "Join") }
+                            IconButton(onClick = {
+                                scope.launch {
+                                    runCatching { TwSocial.remindParty(p.id, 10) }
+                                        .onSuccess { context.toast("We'll remind you in 10 minutes, if it's still on") }
+                                        .onFailure { context.toast(it.message ?: "Couldn't set a reminder") }
+                                }
+                            }) { Icon(Icons.Outlined.Alarm, contentDescription = "Remind me in 10 minutes") }
                             IconButton(onClick = { TwSocial.dismissInvite(p.id) }) { Icon(Icons.Outlined.Close, contentDescription = "Not now") }
                         }
                     }
@@ -196,9 +226,14 @@ class SocialScreen : Screen() {
                             Cover(sh.series)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                 Text(sh.series.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = if (sh.seen) FontWeight.Normal else FontWeight.SemiBold)
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                                    PersonPicture(TwSocial.person(sh.from), 20.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(TwSocial.name(sh.from), style = MaterialTheme.typography.labelMedium)
+                                }
                                 Text(
                                     listOfNotNull(
-                                        "From ${TwSocial.name(sh.from)}",
+                                        timeText(sh.at),
                                         if (sh.series.kind == "anime") "Anime" else null,
                                         sh.series.sourceName,
                                     ).joinToString(" · "),
@@ -206,6 +241,21 @@ class SocialScreen : Screen() {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 if (sh.note.isNotBlank()) Text("“${sh.note}”", style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for ((r, label) in listOf("like" to "Like", "added" to "Added it")) {
+                                        FilterChip(
+                                            selected = sh.reaction == r,
+                                            onClick = {
+                                                scope.launch {
+                                                    runCatching { TwSocial.react(sh.id, if (sh.reaction == r) null else r) }
+                                                        .onFailure { context.toast(it.message ?: "Couldn't send it") }
+                                                }
+                                            },
+                                            label = { Text(label) },
+                                            leadingIcon = { Icon(if (r == "like") Icons.Outlined.ThumbUp else Icons.Outlined.LibraryAddCheck, contentDescription = null, Modifier.size(18.dp)) },
+                                        )
+                                    }
+                                }
                             }
                             IconButton(onClick = { scope.launch { TwSocial.dismiss(sh.id) } }) { Icon(Icons.Outlined.Close, contentDescription = "Remove") }
                         }
@@ -213,6 +263,45 @@ class SocialScreen : Screen() {
                 }
             }
           }
+        }
+    }
+
+    /** What you recommended, and how people answered. */
+    @Composable
+    private fun SentList(s: TwSocial.Snapshot) {
+        val scope = rememberCoroutineScope()
+        if (s.sent.isEmpty()) {
+            Empty("Nothing sent yet", "Share an anime from its page (Share) and it shows up here, with how they answered.", null, null)
+            return
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+            items(s.sent, key = { it.id }) { sh ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Cover(sh.series)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(sh.series.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "To ${TwSocial.name(sh.to)} · ${timeText(sh.at)}${if (sh.seen) " · seen" else ""}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (sh.note.isNotBlank()) Text("“${sh.note}”", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (sh.reaction != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                                Icon(
+                                    if (sh.reaction == "added") Icons.Outlined.LibraryAddCheck else Icons.Outlined.ThumbUp, contentDescription = null,
+                                    Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    " ${TwSocial.name(sh.to)} ${if (sh.reaction == "added") "added it" else "liked it"}",
+                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = { scope.launch { TwSocial.takeBack(sh.id) } }) { Icon(Icons.Outlined.Close, contentDescription = "Take back") }
+                }
+            }
         }
     }
 
@@ -234,7 +323,15 @@ class SocialScreen : Screen() {
 
 /** Pick people on the server: to share a show with, or to invite to a watch party. */
 @Composable
-fun SocialPeopleDialog(title: String, action: String, withNote: Boolean, onDismiss: () -> Unit, onSend: suspend (List<String>, String) -> Unit) {
+fun SocialPeopleDialog(
+    title: String,
+    action: String,
+    withNote: Boolean,
+    onDismiss: () -> Unit,
+    notePlaceholder: String = "Add a note (optional)",
+    noteMax: Int = 500,
+    onSend: suspend (List<String>, String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val s by TwSocial.state.collectAsState()
@@ -259,10 +356,12 @@ fun SocialPeopleDialog(title: String, action: String, withNote: Boolean, onDismi
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(checked = p.id in chosen, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+                                PersonPicture(p, 36.dp, open = false)
+                                Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text(p.name)
                                     Text(
-                                        if (p.online) "Online" else "Offline",
+                                        TwSocial.lastSeenText(p),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (p.online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -272,7 +371,7 @@ fun SocialPeopleDialog(title: String, action: String, withNote: Boolean, onDismi
                     }
                 }
                 if (withNote && others.isNotEmpty()) {
-                    OutlinedTextField(note, { note = it.take(500) }, placeholder = { Text("Add a note (optional)") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    OutlinedTextField(note, { note = it.take(noteMax) }, placeholder = { Text(notePlaceholder) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 }
             }
         },
@@ -316,25 +415,187 @@ internal fun WhileOnScreen(start: () -> Unit, stop: () -> Unit) {
     }
 }
 
+/** The Everyone conversation's picture. */
 @Composable
-private fun Initial(name: String, everyone: Boolean = false, online: Boolean = false) {
-    Box(Modifier.size(40.dp)) {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (everyone) {
-                Icon(Icons.Outlined.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            } else {
-                Text(name.take(1).uppercase(), color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        if (online) {
+private fun EveryonePicture() {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Outlined.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+    }
+}
+
+/** Someone's profile picture (their letter when they have none) with a dot when online; a tap opens their profile. */
+@Composable
+internal fun PersonPicture(p: TwSocial.Person?, size: androidx.compose.ui.unit.Dp = 40.dp, open: Boolean = true) {
+    Box(
+        Modifier.size(size).then(
+            if (open && p != null) Modifier.clip(CircleShape).clickable(onClickLabel = "${p.name}'s profile") { SocialUi.profile = p.id } else Modifier,
+        ),
+    ) {
+        TachiyomiWebAvatar(p?.id ?: "", p?.avatar ?: 0, p?.name ?: "?", size)
+        if (p?.online == true && size >= 28.dp) {
             Box(
                 Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape).background(Color(0xFF34A853)),
             )
         }
+    }
+}
+
+/** The profile and the report being written, shown over whichever Social screen is open. */
+internal object SocialUi {
+    var profile by mutableStateOf<String?>(null)
+    var report by mutableStateOf<Pair<String, TwSocial.Message?>?>(null)
+}
+
+internal fun timeText(at: Long): String {
+    val today = android.text.format.DateUtils.isToday(at)
+    return (if (today) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) else java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()))
+        .format(java.util.Date(at))
+}
+
+/** Saves a picture to the phone's Pictures folder (Android 10 and later); false when it couldn't. */
+private fun savePicture(context: android.content.Context, bytes: ByteArray, name: String): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+    val type = pictureType(bytes)
+    val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, "$name.${type.substringAfter('/')}")
+        put(MediaStore.Images.Media.MIME_TYPE, type)
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Tachiyomi Web")
+    }
+    val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+    return true
+}
+
+private fun pictureType(b: ByteArray) = when {
+    b.size > 3 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() -> "image/png"
+    b.size > 3 && b[0] == 'G'.code.toByte() && b[1] == 'I'.code.toByte() -> "image/gif"
+    b.size > 11 && String(b, 8, 4, Charsets.US_ASCII) == "WEBP" -> "image/webp"
+    else -> "image/jpeg"
+}
+
+/** Someone's profile (their picture full size, to save) and the report dialog. */
+@Composable
+internal fun SocialOverlays() {
+    val navigator = LocalNavigator.currentOrThrow
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val s by TwSocial.state.collectAsState()
+    var pending by remember { mutableStateOf<ByteArray?>(null) }
+    // Android 8 and 9: where to save it is picked by hand
+    val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/*")) { uri ->
+        val bytes = pending
+        if (uri != null && bytes != null) {
+            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+                .onSuccess { context.toast("Saved") }
+                .onFailure { context.toast(it.message ?: "Couldn't save it") }
+        }
+        pending = null
+    }
+    val profile = SocialUi.profile?.let { id -> s.people.find { it.id == id } }
+    if (profile != null) {
+        val mine = profile.id == s.me
+        AlertDialog(
+            onDismissRequest = { SocialUi.profile = null },
+            text = {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    TachiyomiWebAvatar(profile.id, profile.avatar, profile.name, 220.dp, shape = RoundedCornerShape(24.dp))
+                    Spacer(Modifier.size(12.dp))
+                    Text(profile.name, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "@${profile.user} · ${TwSocial.lastSeenText(profile)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (!mine) {
+                        TextButton(onClick = {
+                            SocialUi.profile = null
+                            SocialUi.report = profile.id to null
+                        }) { Text("Report") }
+                    }
+                    if (profile.avatar > 0) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                val bytes = tachiyomiWebAvatarBytes(profile.id, profile.avatar)
+                                when {
+                                    bytes == null -> context.toast("Couldn't get the picture")
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> withContext(Dispatchers.IO) {
+                                        runCatching { savePicture(context, bytes, profile.user.ifBlank { profile.name }) }.getOrDefault(false)
+                                    }.let { context.toast(if (it) "Saved to Pictures/Tachiyomi Web" else "Couldn't save it") }
+                                    else -> {
+                                        pending = bytes
+                                        createDoc.launch("${profile.user}.${pictureType(bytes).substringAfter('/')}")
+                                    }
+                                }
+                            }
+                        }) {
+                            Icon(Icons.Outlined.Download, contentDescription = null, Modifier.size(18.dp))
+                            Text(" Save")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (!mine) {
+                    TextButton(onClick = {
+                        SocialUi.profile = null
+                        if (TwSocial.openThread != profile.id) navigator.push(SocialChatScreen(profile.id))
+                    }) { Text("Message") }
+                } else {
+                    TextButton(onClick = { SocialUi.profile = null }) { Text("Close") }
+                }
+            },
+        )
+    }
+    val report = SocialUi.report
+    if (report != null) {
+        val (user, message) = report
+        var reason by remember(report) { mutableStateOf("") }
+        var busy by remember(report) { mutableStateOf(false) }
+        val who = TwSocial.name(user)
+        AlertDialog(
+            onDismissRequest = { if (!busy) SocialUi.report = null },
+            title = { Text(if (message != null) "Report a message from $who" else "Report $who") },
+            text = {
+                Column {
+                    if (message != null) Text("“${message.text.take(300)}”", fontStyle = FontStyle.Italic, modifier = Modifier.padding(bottom = 8.dp))
+                    Text(
+                        "The admins of this server see who you reported${if (message != null) ", the message" else ""} and why. $who isn't told.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        reason, { reason = it.take(500) },
+                        placeholder = { Text("What's wrong? (optional)") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { SocialUi.report = null }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        runCatching { TwSocial.report(user, reason.trim(), message?.id) }
+                            .onSuccess {
+                                context.toast("Reported: this server's admins will look at it")
+                                SocialUi.report = null
+                            }
+                            .onFailure {
+                                context.toast(it.message ?: "Couldn't send the report")
+                                busy = false
+                            }
+                    }
+                }) { Text("Report") }
+            },
+        )
     }
 }
 
@@ -352,15 +613,15 @@ private fun SocialChatList(s: TwSocial.Snapshot, open: (String) -> Unit) {
         item(key = TwSocial.EVERYONE) {
             ChatRow(
                 "Everyone", conv(TwSocial.EVERYONE)?.last?.let(::preview) ?: "Everyone on this server",
-                conv(TwSocial.EVERYONE)?.unread ?: 0, TwSocial.EVERYONE in s.mutes, everyone = true, online = false,
+                conv(TwSocial.EVERYONE)?.unread ?: 0, TwSocial.EVERYONE in s.mutes, person = null,
                 onClick = { open(TwSocial.EVERYONE) },
                 onMute = { m -> scope.launch { runCatching { TwSocial.setMuted(TwSocial.EVERYONE, m) }.onFailure { context.toast(it.message ?: "Couldn't change it") } } },
             )
         }
         items(others, key = { it.id }) { p ->
             ChatRow(
-                p.name, conv(p.id)?.last?.let(::preview) ?: if (p.online) "Online" else "Offline",
-                conv(p.id)?.unread ?: 0, p.id in s.mutes, everyone = false, online = p.online,
+                p.name, s.typing[p.id]?.takeIf { it.second > System.currentTimeMillis() }?.let { "typing…" } ?: conv(p.id)?.last?.let(::preview) ?: TwSocial.lastSeenText(p),
+                conv(p.id)?.unread ?: 0, p.id in s.mutes, person = p,
                 onClick = { open(p.id) },
                 onMute = { m -> scope.launch { runCatching { TwSocial.setMuted(p.id, m) }.onFailure { context.toast(it.message ?: "Couldn't change it") } } },
             )
@@ -377,8 +638,7 @@ private fun ChatRow(
     sub: String,
     unread: Int,
     muted: Boolean,
-    everyone: Boolean,
-    online: Boolean,
+    person: TwSocial.Person?,
     onClick: () -> Unit,
     onMute: (Boolean) -> Unit,
 ) {
@@ -387,7 +647,7 @@ private fun ChatRow(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Initial(title, everyone, online)
+        if (person == null) EveryonePicture() else PersonPicture(person)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal)
@@ -437,6 +697,11 @@ class SocialChatScreen(private val with: String) : Screen() {
         val list = rememberLazyListState()
         val muted = with in s.mutes
         val person = s.people.find { it.id == with }
+        val typing = s.typing[with]?.takeIf { it.second > System.currentTimeMillis() }
+        val theirRead = s.conversations.find { it.with == with }?.theirRead ?: 0L
+        // read receipts: under the newest of my messages they've read
+        val seenId = if (with == TwSocial.EVERYONE) null else messages?.lastOrNull { it.from == s.me && it.at <= theirRead }?.id
+        val lastMine = messages?.lastOrNull { it.from == s.me }?.id
         DisposableEffect(Unit) {
             TwSocial.connect()
             onDispose { TwSocial.disconnect() }
@@ -464,19 +729,30 @@ class SocialChatScreen(private val with: String) : Screen() {
             }
         }
 
+        SocialOverlays()
         Scaffold(
             topBar = {
                 TopAppBar(
                     navigationIcon = { IconButton(onClick = { navigator.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
                     title = {
-                        Column {
-                            Text(TwSocial.title(with), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val sub = when {
-                                with == TwSocial.EVERYONE -> s.people.count { it.online && it.id != s.me }.let { if (it > 0) "$it other${if (it == 1) "" else "s"} online" else "Nobody else is online" }
-                                person?.online == true -> "Online"
-                                else -> "Offline"
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (person != null) {
+                                PersonPicture(person, 36.dp)
+                                Spacer(Modifier.width(10.dp))
                             }
-                            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column {
+                                Text(TwSocial.title(with), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val sub = when {
+                                    typing != null -> if (with == TwSocial.EVERYONE) "${TwSocial.name(typing.first)} is typing…" else "typing…"
+                                    with == TwSocial.EVERYONE -> s.people.count { it.online && it.id != s.me }.let { if (it > 0) "$it other${if (it == 1) "" else "s"} online" else "Nobody else is online" }
+                                    else -> TwSocial.lastSeenText(person)
+                                }
+                                Text(
+                                    sub, style = MaterialTheme.typography.labelSmall,
+                                    color = if (typing != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontStyle = if (typing != null) FontStyle.Italic else FontStyle.Normal,
+                                )
+                            }
                         }
                     },
                     actions = {
@@ -511,6 +787,13 @@ class SocialChatScreen(private val with: String) : Screen() {
                                 val mine = m.from == s.me
                                 val showName = with == TwSocial.EVERYONE && !mine && messages.getOrNull(i - 1)?.from != m.from
                                 Bubble(m, mine, if (showName) TwSocial.name(m.from) else null)
+                                if (m.id == seenId) {
+                                    Text(
+                                        if (m.id == lastMine) "Seen" else "Seen up to here",
+                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.fillMaxWidth().padding(end = 4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                    )
+                                }
                             }
                         }
                     }
@@ -518,7 +801,10 @@ class SocialChatScreen(private val with: String) : Screen() {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         text,
-                        { text = it.take(2000) },
+                        {
+                            text = it.take(2000)
+                            if (it.isNotBlank()) TwSocial.sendTyping(with)
+                        },
                         modifier = Modifier.weight(1f),
                         placeholder = { Text("Message") },
                         maxLines = 4,
@@ -533,16 +819,17 @@ class SocialChatScreen(private val with: String) : Screen() {
         }
     }
 
+    /** A message; someone else's: hold it to report it. */
+    @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun Bubble(m: TwSocial.Message, mine: Boolean, name: String?) {
-        val time = remember(m.at) {
-            val d = java.util.Date(m.at)
-            val today = android.text.format.DateUtils.isToday(m.at)
-            (if (today) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) else java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault())).format(d)
-        }
+        val time = remember(m.at) { timeText(m.at) }
+        var menu by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+          Box {
             Column(
                 Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp))
+                    .combinedClickable(onClick = {}, onLongClick = if (mine) null else ({ menu = true }), onLongClickLabel = if (mine) null else "Report")
                     .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
@@ -550,6 +837,17 @@ class SocialChatScreen(private val with: String) : Screen() {
                 Text(m.text, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
                 Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
             }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Report this message") },
+                    leadingIcon = { Icon(Icons.Outlined.Flag, contentDescription = null) },
+                    onClick = {
+                        menu = false
+                        SocialUi.report = m.from to m
+                    },
+                )
+            }
+          }
         }
     }
 }

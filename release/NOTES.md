@@ -5,7 +5,19 @@
 - **No floods**: a burst of messages makes one notification a minute at most, such as "Bob: 3 new messages".
 - **Mute a conversation**: with one person or with everyone, from the chat list or the conversation's bell. A muted conversation still shows its messages and unread count, but doesn't notify. Mutes are kept on the server, so they apply on the website and in the app alike.
 
+## More in Social
+
+- **Profiles**: tap someone's picture to see it full size, with who they are and when they were last online. **Download** saves the picture (in the app: to Pictures/Tachiyomi Web); **Message** opens your chat with them.
+- **Report**: report a message (hover it on the website, hold it in the app) or a person (from their profile). Reports go to the server's admins, who are told at once and find them in Settings → Account, where they can delete the message, mark the report handled or dismiss it. The person reported isn't told.
+- **Read receipts**: "Seen" under your last message the other person has read.
+- **Typing**: "typing…" while the other person writes.
+- **Reactions**: answer a recommendation with **Like** or **Added it**; the person who sent it sees it in Sent and gets told.
+- **Watch party invites** can carry a message ("starting in 5!"), and **Remind me** puts an invite away for 10 minutes: it comes back with a notification if the party's still on.
+
 ## Android app
+
+- **Same Social as the website**: real profile pictures, profiles, reports, read receipts, typing, reactions, the Sent tab, "Seen 5 min ago", and invite messages and reminders.
+- **New chapters your server found** now notify in the app too (the "Chapter updates" channel), from the same 15-minute check; tapping opens Updates.
 
 - **Chat in the app**: Social has a Chat tab with everyone on the server, unread counts and the conversation itself, and Mute/Unmute for each.
 - **Notifications** for recommendations, messages and watch party invites: at once while the app is open, otherwise from a check every 15 minutes. They have their own "Social" channel, which you can turn off in Android's settings.

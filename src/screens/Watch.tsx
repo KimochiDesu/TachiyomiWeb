@@ -562,13 +562,14 @@ export default function Watch() {
           invite={{
             title: "Watch together",
             action: "Invite",
-            send: async (to) => {
+            send: async (to, note) => {
               const el = videoRef.current;
               const p = await startParty(
                 to,
                 animeSeriesOf(anime),
                 { url: episode.url, name: episode.name, number: episode.episodeNumber },
                 el ? { playing: !el.paused, position: el.currentTime } : undefined,
+                note,
               );
               nav(`${watchPath(episode.id)}?party=${encodeURIComponent(p.id)}`, { replace: true });
               toast("Invited: they'll see it under Social");
