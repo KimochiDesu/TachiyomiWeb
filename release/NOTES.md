@@ -15,6 +15,10 @@ On the website and in the app alike:
 - **Covers of recommended manga** now show in For you; anime from a source your phone doesn't have load through your server.
 - Social is labelled **Chat, recommendations and watch parties** in More, so it's easier to find.
 
+## Extensions
+
+- **Jellyfin (anime) logs in**: Select media library now lists your libraries after you enter your password, and an extension setting that starts a login waits for it and says whether it worked.
+
 ## Downloads
 
 - **TachiyomiWeb-Server-Setup-v1.4.1.exe**: installs and runs the server on a Windows 10 or 11 PC.
