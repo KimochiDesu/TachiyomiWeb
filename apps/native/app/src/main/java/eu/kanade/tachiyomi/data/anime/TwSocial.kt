@@ -126,6 +126,8 @@ object TwSocial {
         /** an admin of the server: sees the reports */
         val admin: Boolean = false,
         val openReports: Int = 0,
+        /** admins: extensions people asked for that nobody installed or dismissed yet */
+        val openExtensionRequests: Int = 0,
         /** the server's own emojis */
         val emojis: List<CustomEmoji> = emptyList(),
     )
@@ -269,6 +271,7 @@ object TwSocial {
                 admin = o.optBoolean("admin"),
                 emojis = emojis(o.optJSONArray("emojis")),
                 openReports = o.optInt("openReports"),
+                openExtensionRequests = o.optInt("openExtensionRequests"),
                 mutes = strings(o.optJSONArray("mutes")).toSet(),
             )
         }.onFailure { _state.value = _state.value.copy(available = false) }
@@ -323,6 +326,14 @@ object TwSocial {
             }
             "seen" -> scope.launch { load() }
             "mutes" -> _state.value = _state.value.copy(mutes = strings(ev.optJSONArray("mutes")).toSet())
+            "extension-request" -> {
+                val r = extensionRequest(ev.getJSONObject("request"))
+                if (_state.value.admin) {
+                    if (r.status == "open") scope.launch { load() }
+                } else if (r.status == "installed") {
+                    scope.launch(Dispatchers.Main) { runCatching { android.widget.Toast.makeText(app, "${r.name} is installed on the server: you asked for it", android.widget.Toast.LENGTH_LONG).show() } }
+                }
+            }
             "report" -> {
                 _state.value = _state.value.copy(openReports = _state.value.openReports + 1)
                 notifyNew()
@@ -563,6 +574,56 @@ object TwSocial {
         val r = report(call("POST", "/reports/$id", JSONObject().put("action", action)).getJSONObject("report"))
         load()
         r
+    }
+
+    /** Someone asking the server's admins to install an extension there (only admins may; the website uses it). */
+    data class ExtensionRequest(
+        val id: String,
+        val kind: String,
+        val pkg: String,
+        val name: String,
+        val lang: String,
+        val version: String,
+        val iconUrl: String,
+        val repoUrl: String,
+        val at: Long,
+        val status: String,
+        val asked: Int,
+        /** admins: who asked, and what they wrote */
+        val by: List<String>,
+        val notes: Map<String, String>,
+        /** others: whether you asked */
+        val mine: Boolean,
+    )
+
+    private fun extensionRequest(o: JSONObject): ExtensionRequest {
+        val notes = o.optJSONObject("notes")
+        return ExtensionRequest(
+            o.getString("id"), o.optString("kind"), o.optString("pkg"), o.optString("name"), o.optString("lang"), o.optString("version"),
+            o.optString("iconUrl"), o.optString("repoUrl"), o.optLong("at"), o.optString("status"), o.optInt("asked", 1),
+            strings(o.optJSONArray("by")), notes?.keys()?.asSequence()?.associateWith { notes.optString(it) }.orEmpty(), o.optBoolean("mine"),
+        )
+    }
+
+    /** Admins: every request, open ones first. Others: their own. */
+    suspend fun extensionRequests(): List<ExtensionRequest> = withContext(Dispatchers.IO) {
+        val a = call("GET", "/extension-requests").optJSONArray("requests") ?: JSONArray()
+        (0 until a.length()).map { extensionRequest(a.getJSONObject(it)) }
+    }
+
+    /** Ask the admins to install an extension on the server, from the repo at [repoUrl]. */
+    suspend fun requestExtension(anime: Boolean, pkg: String, name: String, lang: String, version: String, iconUrl: String?, repoUrl: String, note: String) =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("kind", if (anime) "anime" else "manga").put("pkg", pkg).put("name", name).put("lang", lang)
+                .put("version", version).put("repoUrl", repoUrl).put("note", note)
+            if (!iconUrl.isNullOrBlank()) body.put("iconUrl", iconUrl)
+            extensionRequest(call("POST", "/extension-requests", body).getJSONObject("request"))
+        }
+
+    /** Admins: "installed" or "dismiss". Others: "withdraw" (takes back their request). */
+    suspend fun actOnExtensionRequest(id: String, action: String) = withContext(Dispatchers.IO) {
+        call("POST", "/extension-requests/$id", JSONObject().put("action", action))
+        load()
     }
 
     /** Tell the server's admins about an account, or one of its messages. */

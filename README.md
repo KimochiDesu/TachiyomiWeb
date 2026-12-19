@@ -174,7 +174,11 @@ Limits compared to the Android app:
 ## Accounts
 
 Each person signs in with a name and password and gets their own library, history and reading progress.
-Extensions are shared; only admins can install or remove them. **Add an account before opening the server to the internet**:
+Extensions are shared; only admins can install or remove them. Everyone else can **request** one: **Request** in
+Browse → Extensions on the website, or **Ask for it on the website** in the menu of an extension's page in the app, with an
+optional note. Admins get a notification and see what was asked for at the top of Browse → Extensions (or under the
+extensions button in the app's Social), install or dismiss it, and the people who asked hear when it's installed.
+**Add an account before opening the server to the internet**:
 without accounts the site is open to anyone who can reach it.
 
 In the app, **More → Settings → Account** lets everyone change their profile picture (animated GIF, WebP and PNG pictures up to 10 MB stay animated), display name, sign-in name and

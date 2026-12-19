@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { SourceCarousel, SourceIcon } from '../components/SourceResults';
 import { CheckRow, Dialog, Empty, Icon, IconButton, Menu, RadioRow, SearchBar, Spinner, Switch, Tabs, TopBar, useLongPress } from '../components/ui';
-import { repoExtension, reposOfKind, repoStore, WEB_IMPLEMENTATIONS, type ExtensionKind, type RepoExtension } from '../lib/repos';
+import { fetchRepo, repoExtension, reposOfKind, repoStore, WEB_IMPLEMENTATIONS, type ExtensionKind, type RepoExtension } from '../lib/repos';
 import { db, type FeedItem, type SavedSearch } from '../db';
 import { mangaPath, sourcePath, globalSearchPath } from '../lib/routes';
 import { errorMessage, toast } from '../lib/store';
@@ -24,6 +24,16 @@ import { LANGUAGE_NAMES } from '../sources/languages';
 import type { Source } from '../sources/types';
 import { animeSourceName, animeSources } from '../sources/anime';
 import { animeSourcePath } from '../lib/anime';
+import {
+  actOnExtensionRequest,
+  extensionRequestStore,
+  personById,
+  personName,
+  requestExtension,
+  socialStore,
+  useExtensionRequests,
+  type ExtensionRequest,
+} from '../lib/social';
 
 type BrowseTab = 'sources' | 'feed' | 'extensions' | 'migrate';
 
@@ -409,6 +419,15 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [runnerSettings, setRunnerSettings] = useState<RunnerExtension | null>(null);
   const [unavailable, setUnavailable] = useState<RepoExtension | null>(null);
+  // people who aren't admins ask the admins for an extension; admins see what was asked for at the top
+  const social = socialStore.use();
+  const canRequest = !canManage && social.available;
+  const requests = useExtensionRequests().filter((r) => r.kind === kind);
+  const openRequests = requests.filter((r) => r.status === 'open');
+  const myRequest = (pkg: string) => requests.find((r) => r.pkg === pkg && r.status === 'open' && r.mine);
+  const [asking, setAsking] = useState<RepoExtension | null>(null);
+  const [askNote, setAskNote] = useState('');
+  const [installingRequest, setInstallingRequest] = useState<string | null>(null);
   const [limit, setLimit] = useState(150);
   const q = query.toLowerCase();
   const list = anime ? [] : EXTENSIONS.filter((e) => !q || e.name.toLowerCase().includes(q));
@@ -437,10 +456,52 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
     try {
       const ext = await installRunnerExtension(e.pkg, { jarUrl: e.jarUrl, apkUrl: e.apkUrl }, repos.repos[e.repoUrl]?.fingerprint, e.repoUrl);
       toast(`${ext.name} installed`);
+      markRequestInstalled(e.pkg);
     } catch (err) {
       toast(`Couldn't install ${e.name}: ${errorMessage(err)}`, undefined, 7000);
     }
   };
+  // someone asked for it: tell them (and take it off the admins' list)
+  const markRequestInstalled = (pkg: string) => {
+    for (const r of extensionRequestStore.get().list) if (r.pkg === pkg && r.status === 'open') actOnExtensionRequest(r.id, 'installed').catch(() => {});
+  };
+  /** Installs what was asked for, from the repo it was asked from: its index (and signing key) is read here, not taken from the request. */
+  const installRequested = async (r: ExtensionRequest) => {
+    setInstallingRequest(r.id);
+    try {
+      const index = repos.repos[r.repoUrl] ?? (await fetchRepo(r.repoUrl));
+      const e = index.extensions.find((x) => x.pkg === r.pkg);
+      if (!e || !(e.jarUrl || e.apkUrl)) throw new Error(`the repo no longer lists ${r.name}`);
+      if (!index.fingerprint) throw new Error("the repo doesn't say what key signs its extensions");
+      const ext = await installRunnerExtension(e.pkg, { jarUrl: e.jarUrl, apkUrl: e.apkUrl }, index.fingerprint, r.repoUrl);
+      await actOnExtensionRequest(r.id, 'installed');
+      toast(`${ext.name} installed: ${r.asked > 1 ? `the ${r.asked} people who asked are` : 'the person who asked is'} told`);
+    } catch (err) {
+      toast(`Couldn't install ${r.name}: ${errorMessage(err)}`, undefined, 7000);
+    } finally {
+      setInstallingRequest(null);
+    }
+  };
+  const sendRequest = async () => {
+    if (!asking) return;
+    try {
+      await requestExtension({ ...asking, kind }, askNote.trim());
+      toast(`Asked the admins for ${asking.name}`);
+      setAsking(null);
+      setAskNote('');
+    } catch (err) {
+      toast(errorMessage(err));
+    }
+  };
+  const withdraw = async (r: ExtensionRequest) => {
+    try {
+      await actOnExtensionRequest(r.id, 'withdraw');
+      toast(`Request for ${r.name} taken back`);
+    } catch (err) {
+      toast(errorMessage(err));
+    }
+  };
+
   const uninstall = async (e: RunnerExtension) => {
     try {
       await uninstallRunnerExtension(e.pkg);
@@ -519,6 +580,56 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
         </div>
         <Icon name="chevron_right" />
       </div>
+      {canManage && openRequests.length > 0 && (
+        <>
+          <div className="list-header">Requested ({openRequests.length})</div>
+          {openRequests.map((r) => {
+            const who = (r.by ?? []).map((id) => personName(personById(id)) || 'Someone');
+            const notes = Object.entries(r.notes ?? {}).filter(([, t]) => t);
+            const already = runnerPkgs.has(r.pkg);
+            return (
+              <div className="row" key={r.id} style={{ cursor: 'default', alignItems: 'flex-start' }}>
+                {r.iconUrl ? (
+                  <img src={r.iconUrl} alt="" width={40} height={40} loading="lazy" style={{ borderRadius: 10, flexShrink: 0 }} />
+                ) : (
+                  <div className="source-icon" style={{ background: '#607D8B' }}>{r.name.slice(0, 2)}</div>
+                )}
+                <div className="body">
+                  <div className="primary-text">{r.name}</div>
+                  <div className="secondary-text">
+                    {r.lang === 'all' ? 'Multi' : r.lang}
+                    {r.version && ` · ${r.version}`} · {repoName(r.repoUrl) || new URL(r.repoUrl).host}
+                  </div>
+                  <div className="secondary-text wrap">Asked for by {who.join(', ') || 'someone'}</div>
+                  {notes.map(([id, t]) => (
+                    <div key={id} className="share-note">
+                      “{t}” <span className="muted small-text">· {personName(personById(id)) || 'Someone'}</span>
+                    </div>
+                  ))}
+                </div>
+                {installingRequest === r.id ? (
+                  <Spinner small />
+                ) : (
+                  <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                    <button className="btn small outlined" onClick={() => actOnExtensionRequest(r.id, 'dismiss').then(() => toast('Dismissed'), (e) => toast(errorMessage(e)))}>
+                      Dismiss
+                    </button>
+                    {already ? (
+                      <button className="btn small tonal" onClick={() => actOnExtensionRequest(r.id, 'installed').then(() => toast('Marked as installed'), (e) => toast(errorMessage(e)))}>
+                        Done
+                      </button>
+                    ) : (
+                      <button className="btn small tonal" disabled={!runner.available} onClick={() => installRequested(r)}>
+                        Install
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </>
+      )}
       {installed.length + runnerInstalled.length > 0 && <div className="list-header">Installed</div>}
       {installed.map((e) => row(e, true))}
       {runnerInstalled.map((e) => {
@@ -589,6 +700,14 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
                 </button>
               ) : runner.busy[e.pkg] ? (
                 <Spinner small />
+              ) : runner.available && (e.jarUrl || e.apkUrl) && !canManage && myRequest(e.pkg) ? (
+                <button className="btn small outlined" title="You asked the admins for it. Click to take that back." onClick={() => withdraw(myRequest(e.pkg)!)}>
+                  <Icon name="schedule" /> Requested
+                </button>
+              ) : runner.available && (e.jarUrl || e.apkUrl) && canRequest ? (
+                <button className="btn small tonal" title="Only admins install extensions: ask them for this one" onClick={() => setAsking(e)}>
+                  Request
+                </button>
               ) : runner.available && (e.jarUrl || e.apkUrl) && !canManage ? (
                 <button className="btn small outlined" disabled title="Ask an admin of this server to install it">
                   Admin only
@@ -619,6 +738,34 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
         they're loaded. Change shown languages with the language button above.
       </p>
       {runnerSettings && <RunnerExtensionSettings extension={runnerSettings} onClose={() => setRunnerSettings(null)} />}
+      {asking && (
+        <Dialog
+          title={`Ask for ${asking.name}`}
+          small
+          onClose={() => setAsking(null)}
+          actions={
+            <>
+              <button className="btn text" onClick={() => setAsking(null)}>
+                Cancel
+              </button>
+              <button className="btn text" onClick={sendRequest}>
+                Request
+              </button>
+            </>
+          }
+        >
+          <p className="secondary-text">Extensions run on this server for everyone, so only its admins install them. They'll see your request and you'll hear when it's installed.</p>
+          <textarea
+            className="textfield"
+            rows={3}
+            maxLength={500}
+            placeholder="Why you'd like it (optional)"
+            value={askNote}
+            onChange={(ev) => setAskNote(ev.target.value)}
+            style={{ width: '100%', marginTop: 12, resize: 'vertical', fontFamily: 'inherit' }}
+          />
+        </Dialog>
+      )}
       {unavailable && (
         <Dialog
           title={unavailable.name}

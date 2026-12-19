@@ -90,6 +90,8 @@ export interface SocialState {
   /** the server's own emojis */
   emojis: CustomEmoji[];
   admin?: boolean;
+  /** admins: extensions people asked for and nobody installed or dismissed yet */
+  openExtensionRequests?: number;
 }
 
 /** Watching an episode together: play, pause and seek reach everyone in it. */
@@ -288,6 +290,14 @@ function onEvent(e: MessageEvent) {
       socialStore.set((p) => ({ ...p, invites: [ev.party, ...p.invites.filter((x) => x.id !== ev.party.id)] }));
       toast(`The watch party of ${ev.party.series.title} is still on (see Social)`);
       break;
+    case 'extension-request': {
+      const r: ExtensionRequest = ev.request;
+      const had = extensionRequestStore.get().list.find((x) => x.id === r.id);
+      extensionRequestStore.set((p) => ({ ...p, list: [r, ...p.list.filter((x) => x.id !== r.id)] }));
+      if (s.admin && r.status === 'open') toast(`${r.name} was requested (Browse → Extensions)`);
+      else if (!s.admin && r.status === 'installed' && had?.status !== 'installed') toast(`${r.name} is installed: you asked for it`);
+      break;
+    }
     case 'report':
       toast(`${personName(personById(ev.report.from))} reported ${personName(personById(ev.report.user))} (Settings → Account)`);
       break;
@@ -440,6 +450,69 @@ export async function getReports(): Promise<Report[]> {
 
 export async function actOnReport(id: string, action: 'dismiss' | 'resolve' | 'delete-message'): Promise<Report> {
   return (await call<{ report: Report }>('POST', `/reports/${encodeURIComponent(id)}`, { action })).report;
+}
+
+/** Someone asking the server's admins to install an extension (only admins may install them). */
+export interface ExtensionRequest {
+  id: string;
+  kind: 'manga' | 'anime';
+  pkg: string;
+  name: string;
+  lang: string;
+  version: string;
+  iconUrl: string;
+  repoUrl: string;
+  at: number;
+  status: 'open' | 'installed' | 'dismissed';
+  done?: number;
+  doneBy?: string;
+  /** how many people asked */
+  asked: number;
+  /** admins: who asked, and what they wrote */
+  by?: string[];
+  notes?: Record<string, string>;
+  /** others: whether you asked, and what you wrote */
+  mine?: boolean;
+  note?: string;
+}
+
+export const extensionRequestStore = createStore<{ list: ExtensionRequest[]; loaded: boolean }>({ list: [], loaded: false });
+
+export async function loadExtensionRequests() {
+  try {
+    const { requests } = await call<{ requests: ExtensionRequest[] }>('GET', '/extension-requests');
+    extensionRequestStore.set({ list: requests, loaded: true });
+  } catch {
+    extensionRequestStore.set((p) => ({ ...p, loaded: true }));
+  }
+}
+
+/** Loads the requests once a screen that shows them opens (and Social is there: it needs accounts). */
+export function useExtensionRequests() {
+  const st = extensionRequestStore.use();
+  useEffect(() => {
+    loadExtensionRequests();
+  }, []);
+  return st.list;
+}
+
+export async function requestExtension(
+  e: { kind?: 'manga' | 'anime'; pkg: string; name: string; lang: string; version: string; iconUrl?: string; repoUrl: string },
+  note = '',
+) {
+  const { request } = await call<{ request: ExtensionRequest }>('POST', '/extension-requests', {
+    kind: e.kind ?? 'manga', pkg: e.pkg, name: e.name, lang: e.lang, version: e.version, iconUrl: e.iconUrl, repoUrl: e.repoUrl, note,
+  });
+  extensionRequestStore.set((p) => ({ ...p, list: [request, ...p.list.filter((x) => x.id !== request.id)] }));
+  return request;
+}
+
+export async function actOnExtensionRequest(id: string, action: 'installed' | 'dismiss' | 'withdraw') {
+  const res = await call<{ request?: ExtensionRequest }>('POST', `/extension-requests/${encodeURIComponent(id)}`, { action });
+  extensionRequestStore.set((p) => ({
+    ...p,
+    list: res.request ? p.list.map((x) => (x.id === id ? res.request! : x)) : p.list.filter((x) => x.id !== id),
+  }));
 }
 
 export function isMuted(withId: string) {

@@ -29,6 +29,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.OutlinedTextField
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +92,15 @@ fun ExtensionDetailsScreen(
             ?: state.extension?.store?.indexUrl
     }
 
+    // Tachiyomi Web: extensions on the server (used by the website) are installed by its admins; others ask for them here
+    val social by eu.kanade.tachiyomi.data.anime.TwSocial.state.collectAsState()
+    val ext = state.extension
+    val canAsk = eu.kanade.tachiyomi.data.anime.TwSocial.enabled && social.available && !social.admin && ext?.store?.indexUrl?.startsWith("https://") == true
+    var asking by remember { mutableStateOf(false) }
+    if (asking && ext != null) {
+        AskForExtensionDialog(ext, onDismiss = { asking = false })
+    }
+
     Scaffold(
         topBar = { scrollBehavior ->
             AppBar(
@@ -106,6 +120,7 @@ fun ExtensionDetailsScreen(
                                     ),
                                 )
                             }
+                            if (canAsk) add(AppBar.OverflowAction(title = "Ask for it on the website", onClick = { asking = true }))
                             addAll(
                                 listOf(
                                     AppBar.OverflowAction(
@@ -474,5 +489,53 @@ private fun NsfwWarningDialog(
             }
         },
         onDismissRequest = onClickConfirm,
+    )
+}
+
+/** Asks the server's admins to install this extension there too, so it works on the website (only admins install them). */
+@Composable
+private fun AskForExtensionDialog(ext: Extension.Installed, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ask for ${ext.name}") },
+        text = {
+            Column {
+                Text("Extensions on the server work on the website for everyone, so only its admins install them. They'll see your request, and you'll hear when it's installed.")
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(500) },
+                    placeholder = { Text("Why you'd like it (optional)") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        runCatching {
+                            eu.kanade.tachiyomi.data.anime.TwSocial.requestExtension(
+                                ext.isAnime, ext.pkgName, ext.name, ext.lang, ext.versionName, null, ext.store!!.indexUrl, note.trim(),
+                            )
+                        }
+                            .onSuccess {
+                                context.toast("Asked the admins for ${ext.name}")
+                                onDismiss()
+                            }
+                            .onFailure {
+                                busy = false
+                                context.toast(it.message ?: "Couldn't send the request")
+                            }
+                    }
+                },
+            ) { Text("Request") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

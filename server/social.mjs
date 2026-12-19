@@ -20,6 +20,12 @@
 //   POST   /__social/report                  { user, message?, reason }  to the server's admins
 //   GET    /__social/reports                 admins: the reports
 //   POST   /__social/reports/<id>            admins: { action: 'dismiss'|'resolve'|'delete-message' }
+//   POST   /__social/extension-requests      { kind, pkg, name, lang, version?, iconUrl?, repoUrl, note? }  ask the admins
+//                                            to install an extension (only they may); asking again for one that's open
+//                                            adds you to that request
+//   GET    /__social/extension-requests      admins: all of them; others: their own
+//   POST   /__social/extension-requests/<id> admins: { action: 'installed'|'dismiss' }; others: { action: 'withdraw' }
+//                                            (takes them off it). The people who asked hear when it's installed.
 //   POST   /__social/party                   { to: [userId], series, episode: { url, name, number }, state?, note? }  a watch party
 //   GET    /__social/party/<id>
 //   POST   /__social/party/<id>/join | leave
@@ -58,6 +64,7 @@ const MAX_ITEMS = 50;
 const KEEP_SHARES = 300; // per person
 const KEEP_MESSAGES = 500; // per conversation
 const KEEP_REPORTS = 500;
+const KEEP_EXTENSION_REQUESTS = 300;
 const MAX_REASON = 500;
 const REACTIONS = ['like', 'added'];
 const MESSAGES_PER_MINUTE = 30;
@@ -95,6 +102,8 @@ function load() {
   data.lastSeen ??= {};
   data.mutes ??= {};
   data.reports ??= [];
+  /** [{ id, kind, pkg, name, lang, version, iconUrl, repoUrl, by: [userId], notes: { userId: text }, at, status, done?, doneBy? }] */
+  data.extensionRequests ??= [];
   /** id -> { owner, type, at, size, used: conversation key | 'emoji' | null (sent nowhere yet) } */
   data.images ??= {};
   /** the server's own emojis: [{ name, image, by, at }] */
@@ -242,6 +251,12 @@ function notify(to, topic, make, still = () => true) {
     if (p.waiting && p.still()) deliver(to, p.make());
     p.waiting = false;
   }, p.last + PUSH_GAP - now);
+}
+
+/** An extension request as `viewer` sees it: admins see who asked and why, others only that they asked. */
+function requestView(r, viewer, admin) {
+  const { by, notes, ...rest } = r;
+  return admin ? { ...r, asked: by.length } : { ...rest, asked: by.length, mine: by.includes(viewer), note: notes[viewer] ?? '' };
 }
 
 /** unread messages of a conversation, for one of its people */
@@ -516,6 +531,7 @@ export async function handleSocial(req, res, path) {
         // admins see the reports (and how many are open)
         admin: !!req.user?.admin,
         openReports: req.user?.admin ? data.reports.filter((r) => r.status === 'open').length : 0,
+        openExtensionRequests: req.user?.admin ? data.extensionRequests.filter((r) => r.status === 'open').length : 0,
         emojis: emojiView(),
         // watch parties you're invited to and not in
         invites: (sweepParties(), [...parties.values()].filter((p) => p.invited.has(me) && !p.members.has(me)).map(partyView)),
@@ -617,6 +633,80 @@ export async function handleSocial(req, res, path) {
         }, () => data.reports.some((r) => r.status === 'open'));
       }
       return send(res, 200, { ok: true });
+    }
+
+    if (parts[0] === 'extension-requests') {
+      const admin = !!req.user?.admin;
+      const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+      if (!parts[1] && m === 'GET') {
+        const list = data.extensionRequests.filter((r) => admin || r.by.includes(me));
+        return send(res, 200, { requests: [...list].sort((a, b2) => (b2.status === 'open') - (a.status === 'open') || b2.at - a.at).map((r) => requestView(r, me, admin)) });
+      }
+      if (!parts[1] && m === 'POST') {
+        if (admin) return send(res, 400, { error: 'Admins install extensions themselves' });
+        const b = await readJson(req);
+        const pkg = str(b.pkg);
+        const repoUrl = str(b.repoUrl, 500);
+        if (!/^[\w.]+$/.test(pkg) || !/^https:\/\//.test(repoUrl)) return send(res, 400, { error: 'Which extension, from which repo?' });
+        if (data.extensionRequests.filter((r) => r.by.includes(me) && nowMs() - r.at < 3600e3).length >= 30) return send(res, 429, { error: 'Too many requests: try again later' });
+        let r = data.extensionRequests.find((x) => x.status === 'open' && x.pkg === pkg);
+        const note = str(b.note, MAX_REASON);
+        if (r) {
+          if (!r.by.includes(me)) r.by.push(me);
+        } else {
+          r = {
+            id: randomUUID(), kind: b.kind === 'anime' ? 'anime' : 'manga', pkg, name: str(b.name) || pkg, lang: str(b.lang, 20), version: str(b.version, 40),
+            iconUrl: /^https:\/\//.test(str(b.iconUrl, 500)) ? str(b.iconUrl, 500) : '', repoUrl, by: [me], notes: {}, at: nowMs(), status: 'open',
+          };
+          data.extensionRequests.push(r);
+          if (data.extensionRequests.length > KEEP_EXTENSION_REQUESTS) data.extensionRequests.splice(0, data.extensionRequests.length - KEEP_EXTENSION_REQUESTS);
+        }
+        if (note) r.notes[me] = note;
+        save();
+        for (const a of accounts().filter((u) => u.admin)) {
+          emit(a.id, { type: 'extension-request', request: requestView(r, a.id, true) });
+          notify(a.id, 'extension-requests', () => {
+            const open = data.extensionRequests.filter((x) => x.status === 'open');
+            return {
+              title: open.length > 1 ? `${open.length} extensions requested` : `${nameOf(me)} asks for ${r.name}`,
+              body: open.length > 1 ? open.slice(-3).map((x) => x.name).join(', ') : note || `Install it from ${r.kind === 'anime' ? 'Browse → Anime' : 'Browse'} → Extensions`,
+              url: r.kind === 'anime' ? '/browse/tab/extensions?kind=anime' : '/browse/tab/extensions',
+              tag: 'extension-requests',
+            };
+          }, () => data.extensionRequests.some((x) => x.status === 'open'));
+        }
+        return send(res, 200, { request: requestView(r, me, false) });
+      }
+      const r = data.extensionRequests.find((x) => x.id === parts[1]);
+      if (!r || m !== 'POST' || (!admin && !r.by.includes(me))) return send(res, 404, { error: 'No such request' });
+      const b = await readJson(req);
+      if (b.action === 'withdraw' && !admin) {
+        r.by = r.by.filter((x) => x !== me);
+        delete r.notes[me];
+        if (!r.by.length) data.extensionRequests.splice(data.extensionRequests.indexOf(r), 1);
+        save();
+        return send(res, 200, { ok: true });
+      }
+      if (!admin) return send(res, 403, { error: 'Only admins install extensions' });
+      if (b.action !== 'installed' && b.action !== 'dismiss') return send(res, 400, { error: 'Unknown action' });
+      if (r.status === 'open') {
+        r.status = b.action === 'installed' ? 'installed' : 'dismissed';
+        r.done = nowMs();
+        r.doneBy = me;
+        save();
+        for (const id of r.by) {
+          emit(id, { type: 'extension-request', request: requestView(r, id, false) });
+          if (r.status === 'installed') {
+            notify(id, `extension-installed:${r.id}`, () => ({
+              title: `${r.name} is installed`,
+              body: `You asked for it: its sources are in ${r.kind === 'anime' ? 'Browse → Anime' : 'Browse'} now`,
+              url: r.kind === 'anime' ? '/browse?kind=anime' : '/browse',
+              tag: `extension-installed-${r.id}`,
+            }));
+          }
+        }
+      }
+      return send(res, 200, { request: requestView(r, me, true) });
     }
 
     if (parts[0] === 'reports') {

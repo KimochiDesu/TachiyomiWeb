@@ -91,6 +91,9 @@ object AnimeSync {
         .header("X-Sync-Client", clientId)
         .header("Accept", "application/json")
 
+    /** A page of this phone's Tachiyomi Web server, to open in the browser. */
+    fun websiteUrl(path: String) = host() + path
+
     /** A request to this phone's Tachiyomi Web server, signed in with its account token (Social uses it too). */
     fun signedRequest(path: String): Request.Builder = request(path)
 

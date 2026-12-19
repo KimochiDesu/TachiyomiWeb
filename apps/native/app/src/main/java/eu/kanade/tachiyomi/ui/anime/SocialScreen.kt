@@ -81,6 +81,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.outlined.Extension
+import eu.kanade.tachiyomi.data.anime.AnimeSync
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -155,6 +157,16 @@ class SocialScreen(private val inTab: Boolean = false) : Screen() {
                     title = { Text("Social") },
                     actions = {
                         if (s.admin) {
+                            IconButton(onClick = { navigator.push(ExtensionRequestsScreen()) }) {
+                                androidx.compose.material3.BadgedBox(badge = {
+                                    if (s.openExtensionRequests > 0) androidx.compose.material3.Badge { Text("${s.openExtensionRequests}") }
+                                }) {
+                                    Icon(
+                                        Icons.Outlined.Extension,
+                                        contentDescription = "Extension requests (${s.openExtensionRequests} open)",
+                                    )
+                                }
+                            }
                             IconButton(onClick = { navigator.push(SocialReportsScreen()) }) {
                                 androidx.compose.material3.BadgedBox(badge = {
                                     if (s.openReports > 0) androidx.compose.material3.Badge { Text("${s.openReports}") }
@@ -1131,6 +1143,120 @@ class SocialChatScreen(private val with: String) : Screen() {
             }
           }
           ReactionsRow(m, me, mine, onReact)
+        }
+    }
+}
+
+/**
+ * Admins: extensions people asked for. They're installed on the server (for the website) from the website's
+ * Browse → Extensions, where the repo's signing key is checked: Install opens it there.
+ */
+class ExtensionRequestsScreen : Screen() {
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val s by TwSocial.state.collectAsState()
+        var requests by remember { mutableStateOf<List<TwSocial.ExtensionRequest>?>(null) }
+        var showDone by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(s.openExtensionRequests) {
+            runCatching { TwSocial.extensionRequests() }
+                .onSuccess { requests = it }
+                .onFailure {
+                    requests = emptyList()
+                    context.toast(it.message ?: "Couldn't load the requests")
+                }
+        }
+        fun act(r: TwSocial.ExtensionRequest, action: String) = scope.launch {
+            runCatching { TwSocial.actOnExtensionRequest(r.id, action) }
+                .onSuccess {
+                    requests = requests?.map { if (it.id == r.id) it.copy(status = if (action == "installed") "installed" else "dismissed") else it }
+                    context.toast(if (action == "installed") "Marked as installed: they're told" else "Dismissed")
+                }
+                .onFailure { context.toast(it.message ?: "Couldn't do it") }
+        }
+        SocialOverlays()
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    navigationIcon = { IconButton(onClick = { navigator.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                    title = { Text("Extension requests") },
+                )
+            },
+        ) { padding ->
+            val list = requests
+            when {
+                list == null -> Unit
+                list.isEmpty() -> Box(Modifier.padding(padding).fillMaxSize()) {
+                    Empty(
+                        "Nobody asked for an extension",
+                        "Only admins install extensions on the server. Others ask for one from Browse → Extensions on the website, or from an extension's page in the app.",
+                        null,
+                        null,
+                    )
+                }
+                else -> {
+                    val open = list.filter { it.status == "open" }
+                    val done = list.filter { it.status != "open" }
+                    LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        if (open.isEmpty()) item { Text("Nothing open.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        items((if (showDone) open + done else open), key = { it.id }) { r ->
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                Text(r.name, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    listOfNotNull(
+                                        if (r.kind == "anime") "Anime" else "Manga",
+                                        if (r.lang == "all") "Multi" else r.lang.ifBlank { null },
+                                        r.version.ifBlank { null },
+                                        runCatching { java.net.URI(r.repoUrl).host }.getOrNull(),
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    "Asked for by " + r.by.joinToString(", ") { TwSocial.name(it) }.ifBlank { "someone" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                r.notes.filterValues { it.isNotBlank() }.forEach { (who, note) ->
+                                    Text("“$note” · ${TwSocial.name(who)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                                }
+                                if (r.status == "open") {
+                                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = {
+                                            val kind = if (r.kind == "anime") "?kind=anime" else ""
+                                            runCatching {
+                                                context.startActivity(
+                                                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(AnimeSync.websiteUrl("/browse/tab/extensions$kind"))),
+                                                )
+                                            }.onFailure { context.toast("No browser to open the website") }
+                                        }) { Text("Install on the website") }
+                                        TextButton(onClick = { act(r, "installed") }) { Text("Done") }
+                                        TextButton(onClick = { act(r, "dismiss") }) { Text("Dismiss") }
+                                    }
+                                } else {
+                                    Text(
+                                        if (r.status == "installed") "Installed" else "Dismissed",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (done.isNotEmpty()) {
+                            item {
+                                TextButton(onClick = { showDone = !showDone }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                    Text(if (showDone) "Hide handled requests" else "Show handled requests (${done.size})")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
