@@ -35,7 +35,8 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Real Tachiyomi extensions**, run by the server from the extension repos you add, shared by everyone on it.
 - **Anime** (since 1.2.0): Aniyomi anime extensions, with an anime library (categories, filters, sorting, Continue
   watching), new episodes in Updates, history and a player (MP4 and HLS, servers and qualities, subtitles with your
-  own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode). Updates,
+  own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode, and on the website casting to a TV with
+  Chromecast or AirPlay). Updates,
   History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, or move a show to
   another source. On the website they run on the server; in the Android app they run on the phone, with downloads,
   background checks for new episodes and AniList/MyAnimeList tracking. The anime library syncs between both.

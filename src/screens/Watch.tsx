@@ -23,6 +23,7 @@ import {
   startParty,
 } from "../lib/social";
 import { useWatchParty } from "../lib/watchParty";
+import { airPlayPossible, castWithGoogle, googleCastPossible, loadGoogleCast, showAirPlay } from "../lib/cast";
 import { ShareDialog } from "../components/ShareDialog";
 import { PartyChat } from "../components/PartyChat";
 import { useSettings } from "../settings";
@@ -92,6 +93,8 @@ export default function Watch() {
   >(null);
   // a server that doesn't play makes the player try the next one, unless you picked that video yourself
   const [note, setNote] = useState("");
+  // a Cast button: Google Cast (Chrome, Edge) or AirPlay (Safari), when the browser has one
+  const [castKind, setCastKind] = useState<"google" | "airplay" | null>(null);
   // AniSkip's opening/ending times, for sources that don't give any
   const [aniSkip, setAniSkip] = useState<PlayInfo["timestamps"]>([]);
   // the next episode starts by itself after a short countdown (can be turned off)
@@ -517,6 +520,39 @@ export default function Watch() {
     else boxRef.current?.requestFullscreen?.().catch(() => {});
   };
 
+  useEffect(() => {
+    if (airPlayPossible(videoRef.current)) return setCastKind("airplay");
+    if (!googleCastPossible()) return;
+    let live = true;
+    loadGoogleCast().then((ok) => live && ok && setCastKind("google"));
+    return () => {
+      live = false;
+    };
+  }, [play]);
+
+  const castToTv = async () => {
+    const el = videoRef.current;
+    if (!el || !play) return;
+    if (castKind === "airplay") return showAirPlay(el);
+    try {
+      const tv = await castWithGoogle({
+        url: play.url,
+        type: play.type,
+        title: anime?.title ?? "",
+        subtitle: episode ? episodeLabel(episode) : undefined,
+        image: anime?.thumbnailUrl,
+        start: el.currentTime,
+        subtitles: play.subtitles,
+        activeSubtitle: subtitle,
+      });
+      if (!tv) return;
+      el.pause();
+      setNote(`Playing on ${tv}. Use the TV or Chrome's cast controls to pause or stop.`);
+    } catch (e) {
+      toast(errorMessage(e));
+    }
+  };
+
   // keys, as in most players
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -738,6 +774,13 @@ export default function Watch() {
               onClick={() => next && goEpisode(next.id)}
             />
             <div style={{ flex: 1 }} />
+            {castKind && play && (
+              <IconButton
+                icon={castKind === "airplay" ? "airplay" : "cast"}
+                label={castKind === "airplay" ? "AirPlay to a TV" : "Cast to a TV"}
+                onClick={castToTv}
+              />
+            )}
             <button
               className={`chip${panel === "servers" ? " selected" : ""}`}
               onClick={() => setPanel(panel === "servers" ? null : "servers")}

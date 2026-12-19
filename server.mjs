@@ -18,6 +18,18 @@ import { handleVersion, startVersionCheck } from './server/version.mjs';
 import { handleSocial, touchSocial } from './server/social.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
+const CAST_PATH = /^\/ext\/anime\/-?\d+\/(stream|subtitle)$/;
+const PLAY_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A TV's request for a video it was cast: an anime stream or subtitle with a play token (see below). */
+function castRequest(req) {
+  if (req.method !== 'GET' && req.method !== 'OPTIONS') return false;
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    return CAST_PATH.test(url.pathname) && PLAY_TOKEN.test(url.searchParams.get('t') ?? '');
+  } catch {
+    return false;
+  }
+}
 const DIST = resolve('dist');
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -53,6 +65,19 @@ http
       } catch (e) {
         console.warn('link preview:', e.message);
       }
+    }
+    // Casting: the TV (Chromecast, AirPlay) loads the video itself, without the sign-in cookie. A video's stream
+    // and subtitles need only its play token: random, given only to someone signed in, and soon forgotten
+    // (runner/…/AnimeRoutes.kt). The cast receiver is another site, so it also needs CORS.
+    const cast = castRequest(req);
+    if (cast) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, HEAD', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Max-Age': '86400' });
+        return void res.end();
+      }
+      if (req.method === 'GET') return void handleRunner(req, res);
     }
     try {
       if (!(await checkAccess(req, res))) return;
