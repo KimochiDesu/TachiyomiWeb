@@ -12,6 +12,8 @@ services:
     env_file: .env
     environment:
       - RUNNER_MEMORY=768m
+      # sources behind Cloudflare's browser check (AnimePahe) get through with FlareSolverr
+      - FLARESOLVERR_URL=http://flaresolverr:8191/v1
     ports:
       # also reachable on the tailnet: http://k1mochi-server-1:8097
       - "8097:8080"
@@ -20,6 +22,19 @@ services:
     networks:
       - default
       - edge
+    depends_on:
+      - flaresolverr
+
+  # A headless browser that solves Cloudflare checks for the runner. Only tachiyomi-web reaches it: no port is published.
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: tachiyomi-web-flaresolverr
+    restart: unless-stopped
+    environment:
+      - LOG_LEVEL=info
+    mem_limit: 1g
+    networks:
+      - default
 
 networks:
   edge:
