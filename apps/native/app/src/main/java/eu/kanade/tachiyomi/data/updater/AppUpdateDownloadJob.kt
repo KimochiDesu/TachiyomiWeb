@@ -23,11 +23,14 @@ import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
+import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.injectLazy
 import java.io.File
+import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
 
 class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerParameters) :
@@ -92,35 +95,98 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             }
         }
 
-        try {
-            // Download the new update.
-            val response = network.client.newCachelessCallWithProgress(GET(url), progressListener)
-                .await()
-
-            // File where the apk will be saved.
-            val apkFile = File(context.externalCacheDir, "update.apk")
-
-            if (response.isSuccessful) {
-                response.body.source().saveTo(apkFile)
-            } else {
-                response.close()
-                throw Exception("Unsuccessful response")
-            }
-            notifier.cancel()
-            notifier.promptInstall(apkFile.getUriCompat(context))
-        } catch (e: Exception) {
-            val shouldCancel = e is CancellationException ||
-                (e is StreamResetException && e.errorCode == ErrorCode.CANCEL)
-            if (shouldCancel) {
+        // Tachiyomi Web: a download that was cut short or damaged made Android say "There was a problem parsing
+        // the package". The file is checked (whole, the right app, and the release's checksum when it has one)
+        // and downloaded again before the install is offered.
+        val apkFile = File(context.externalCacheDir, "update.apk")
+        val partFile = File(context.externalCacheDir, "update.apk.part")
+        apkFile.delete()
+        val expectedSha = runCatching { releaseChecksum(url) }.getOrNull()
+        var lastError: Exception? = null
+        repeat(MAX_ATTEMPTS) { attempt ->
+            try {
+                partFile.delete()
+                progressListener.savedProgress = 0
+                val response = network.client.newCachelessCallWithProgress(GET(url), progressListener)
+                    .await()
+                if (!response.isSuccessful) {
+                    response.close()
+                    throw Exception("Unsuccessful response")
+                }
+                val expectedLength = response.body.contentLength()
+                response.body.source().saveTo(partFile)
+                problemWith(partFile, expectedLength, expectedSha)?.let { throw Exception(it) }
+                if (!partFile.renameTo(apkFile)) throw Exception("Couldn't save the update")
                 notifier.cancel()
-            } else {
-                notifier.onDownloadError(url)
+                notifier.promptInstall(apkFile.getUriCompat(context))
+                return
+            } catch (e: Exception) {
+                val shouldCancel = e is CancellationException ||
+                    (e is StreamResetException && e.errorCode == ErrorCode.CANCEL)
+                if (shouldCancel) {
+                    partFile.delete()
+                    notifier.cancel()
+                    return
+                }
+                lastError = e
+                logcat(LogPriority.WARN, e) { "Update download ${attempt + 1}/$MAX_ATTEMPTS failed" }
             }
         }
+        partFile.delete()
+        logcat(LogPriority.ERROR, lastError) { "Update download failed" }
+        notifier.onDownloadError(url)
+    }
+
+    /** Why the downloaded file can't be installed, or null when it's fine. */
+    private fun problemWith(file: File, expectedLength: Long, expectedSha: String?): String? {
+        if (expectedLength > 0 && file.length() != expectedLength) {
+            return "Incomplete download: ${file.length()} of $expectedLength bytes"
+        }
+        if (expectedSha != null && sha256(file) != expectedSha) return "The download doesn't match the release's checksum"
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+            ?: return "The download isn't a valid app"
+        if (info.packageName != context.packageName) return "The download is a different app (${info.packageName})"
+        return null
+    }
+
+    /** The APK's SHA-256 from the release's SHA256SUMS.txt (next to it), or null if the release has none. */
+    private suspend fun releaseChecksum(apkUrl: String): String? {
+        val name = apkUrl.substringAfterLast('/')
+        val sums = network.client.newCachelessCallWithProgress(GET(apkUrl.substringBeforeLast('/') + "/SHA256SUMS.txt"), NoProgress)
+            .await()
+        if (!sums.isSuccessful) {
+            sums.close()
+            return null
+        }
+        return sums.body.string().lineSequence()
+            .map { it.trim().split(Regex("\\s+"), limit = 2) }
+            .firstOrNull { it.size == 2 && it[1].removePrefix("*") == name }
+            ?.get(0)?.lowercase()
+            ?.takeIf { it.length == 64 }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private object NoProgress : ProgressListener {
+        override fun update(bytesRead: Long, contentLength: Long, done: Boolean) {}
     }
 
     companion object {
         private const val TAG = "AppUpdateDownload"
+
+        private const val MAX_ATTEMPTS = 3
 
         const val EXTRA_DOWNLOAD_URL = "DOWNLOAD_URL"
         const val EXTRA_DOWNLOAD_TITLE = "DOWNLOAD_TITLE"
