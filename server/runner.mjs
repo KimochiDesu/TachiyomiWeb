@@ -148,6 +148,20 @@ function sendJson(res, status, obj) {
 const ALLOWED =
   /^\/(health|extensions(\/(install|uninstall|origins))?|sources(\/-?\d+\/(popular|latest|search|filters|manga|pages|image|cover|preferences))?|anime-sources|anime\/-?\d+\/(popular|latest|search|filters|anime|videos|hoster|play|stream|subtitle|cover|preferences))$/;
 
+/**
+ * A setting as an account that isn't an admin sees it: read-only, and a text setting without its value (an address,
+ * user name or password), nor a summary that shows it (extensions often repeat the value there, or mask it).
+ * Choices (lists, switches) keep theirs.
+ */
+function withoutSecrets(p) {
+  const out = { ...p, enabled: false };
+  if (p?.type !== 'text') return out;
+  const value = typeof p.value === 'string' ? p.value : '';
+  const summary = typeof p.summary === 'string' ? p.summary : '';
+  const showsValue = (value && summary.includes(value)) || /^[•*●·\u2022\s]+$/.test(summary);
+  return { ...out, value: null, default: null, summary: showsValue ? null : p.summary, hidden: true };
+}
+
 /** Handles /ext/status and relays /ext/<runner path> to the runner. */
 // ---------- where each extension came from ----------
 // The repository each installed extension was installed from (pkg -> index URL), so the Android app can
@@ -278,6 +292,22 @@ export async function handleRunner(req, res) {
     const admin = req.user ? req.user.admin : isLoopback(req.socket.remoteAddress);
     if (path.startsWith('/extensions/') && !admin) {
       return sendJson(res, 403, { error: 'Only an admin can install or remove extensions.' });
+    }
+    // An extension's settings are kept once for the whole server (a Jellyfin login, say): every account browses with
+    // them, so only admins change them, and other accounts see them without what was typed in (a password).
+    const isPrefs = /^\/(sources|anime)\/-?\d+\/preferences$/.test(path);
+    if (isPrefs && req.method === 'POST' && !admin) {
+      return sendJson(res, 403, { error: 'Only an admin can change extension settings.' });
+    }
+    if (isPrefs && !admin) {
+      try {
+        if (!(await whenReady())) return sendJson(res, 503, { error: state.error || 'The extension runner is not running' });
+        const upstream = await fetch(`http://127.0.0.1:${PORT}${path}`, { headers: { 'x-runner-token': TOKEN } });
+        const prefs = await upstream.json();
+        return sendJson(res, upstream.status, upstream.ok && Array.isArray(prefs) ? prefs.map(withoutSecrets) : prefs);
+      } catch (e) {
+        return sendJson(res, 502, { error: `Extension runner error: ${e.cause?.code ?? e.message}` });
+      }
     }
     if (path === '/extensions' && req.method === 'GET') {
       // the installed extensions with the repo each came from, so every account sees their icons (even without

@@ -656,6 +656,8 @@ export function RunnerExtensionSettings({ extension, source: openSource, onClose
   const [editing, setEditing] = useState<{ position: number; draft: any } | null>(null);
   // a change the extension is still acting on (a login, say): the screen waits for its outcome
   const [saving, setSaving] = useState(false);
+  // the settings are the server's, shared by every account: only admins change them (the server says so too)
+  const canEdit = accountStore.use().admin;
 
   useEffect(() => {
     if (!sourceId) return;
@@ -683,7 +685,7 @@ export function RunnerExtensionSettings({ extension, source: openSource, onClose
     const s = p.summary ?? '';
     if (p.type === 'list') return s.includes('%s') ? s.replace('%s', label(p, p.value)) : s || label(p, p.value);
     if (p.type === 'multiselect') return s || (p.value ?? []).map((v: string) => label(p, v)).join(', ');
-    if (p.type === 'text') return s || p.value;
+    if (p.type === 'text') return s || p.value || (p.hidden ? 'Set by an admin' : '');
     return s;
   };
   const editingPref = editing && prefs?.[editing.position];
@@ -711,6 +713,7 @@ export function RunnerExtensionSettings({ extension, source: openSource, onClose
           </div>
         ))}
       {sourceId && !prefs && !error && <Spinner />}
+      {prefs && !canEdit && <p className="secondary-text section">These settings are shared by everyone on this server. Only an admin can change them.</p>}
       {saving && prefs && (
         <div className="row" style={{ cursor: 'default' }} aria-live="polite">
           <Spinner small />
@@ -720,8 +723,8 @@ export function RunnerExtensionSettings({ extension, source: openSource, onClose
       {error && <p className="error-text section">{error}</p>}
       {prefs?.map((p, i) => {
         if (!p.visible) return null;
-        const disabled = !p.enabled || saving;
-        const style = disabled ? { opacity: 0.5, pointerEvents: 'none' as const } : undefined;
+        const disabled = (!p.enabled && canEdit) || saving;
+        const style = disabled ? { opacity: 0.5, pointerEvents: 'none' as const } : !canEdit ? { pointerEvents: 'none' as const } : undefined;
         if (p.type === 'info')
           return (
             <div key={i} className="row" style={{ cursor: 'default' }}>

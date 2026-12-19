@@ -434,6 +434,8 @@ export interface RunnerPreference {
   entryValues?: string[];
   dialogTitle?: string | null;
   dialogMessage?: string | null;
+  /** sent to accounts that aren't admins in place of a text setting's value (it may be a password) */
+  hidden?: boolean;
 }
 
 // anime sources keep their settings under /anime/<id>, manga ones under /sources/<id>
