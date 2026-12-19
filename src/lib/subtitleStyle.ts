@@ -90,8 +90,10 @@ export function adjustCues(track: TextTrack, s: SubtitleStyle) {
     }
     if (!lines.has(cue)) lines.set(cue, { line: cue.line, snap: cue.snapToLines });
     const orig = lines.get(cue)!;
-    const snap = s.raise > 0 ? true : orig.snap;
-    const line = s.raise > 0 ? -1 - s.raise : orig.line;
+    // Signs the subtitle file places somewhere on screen stay there: Raise only moves the usual bottom lines.
+    const raise = s.raise > 0 && orig.line === 'auto';
+    const snap = raise ? true : orig.snap;
+    const line = raise ? -1 - s.raise : orig.line;
     if (cue.snapToLines !== snap) cue.snapToLines = snap;
     if (cue.line !== line) cue.line = line;
   }
