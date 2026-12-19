@@ -1,7 +1,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import type Hls from "hls.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Empty, Icon, IconButton, Spinner, TopBar } from "../components/ui";
 import { db, type Episode } from "../db";
 import {
@@ -622,7 +622,11 @@ export default function Watch() {
       <TopBar
         back
         onBack={goBack}
-        title={anime.title}
+        title={
+          <Link className="title-link" to={animePath(anime.id)} title="Open the series">
+            {anime.title}
+          </Link>
+        }
         subtitle={episodeLabel(episode)}
       />
       {inviting && (
