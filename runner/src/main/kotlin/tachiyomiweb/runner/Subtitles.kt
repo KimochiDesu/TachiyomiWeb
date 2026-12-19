@@ -6,10 +6,29 @@ object Subtitles {
         val text = raw.removePrefix("﻿").replace("\r\n", "\n").replace('\r', '\n')
         val head = text.trimStart()
         return when {
-            head.startsWith("WEBVTT") -> text
+            head.startsWith("WEBVTT") -> withoutDrawings(text)
             head.startsWith("[Script Info]") || head.contains("\n[Events]") -> fromAss(text)
-            else -> fromSrt(text)
+            else -> withoutDrawings(fromSrt(text))
         }
+    }
+
+    /** "m 0 0 l 57 0 57 8 0 8": an ASS vector drawing that a converter upstream kept as words. */
+    private val drawing = Regex("^m\\s+-?[\\d.]+\\s+-?[\\d.]+(\\s+([mnlbspc]|-?[\\d.]+))*$", RegexOption.IGNORE_CASE)
+
+    /**
+     * Some sources send subtitles already turned into WebVTT from styled ASS ones, drawing commands and all:
+     * cues that are only a drawing are taken out, and cues repeated with the same time and words show once.
+     */
+    private fun withoutDrawings(vtt: String): String {
+        val seen = HashSet<String>()
+        return vtt.split(Regex("\n{2,}")).filter { block ->
+            val lines = block.lines()
+            val at = lines.indexOfFirst { it.contains("-->") }
+            if (at < 0) return@filter true
+            val words = lines.drop(at + 1).joinToString("\n") { it.replace(Regex("<[^>]*>"), "").trim() }.trim()
+            if (words.isNotEmpty() && words.lines().all { drawing.matches(it.trim()) || it.isBlank() }) return@filter false
+            seen.add(lines.drop(at).joinToString("\n"))
+        }.joinToString("\n\n")
     }
 
     private fun fromSrt(text: String): String {
