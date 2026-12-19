@@ -539,10 +539,12 @@ export default function Watch() {
       else if (e.key === "P" && prev)
         goEpisode(prev.id);
       else return;
+      // handled here only: a focused <video> would otherwise toggle or seek a second time with its own controls
       e.preventDefault();
+      e.stopPropagation();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [next, prev, nav]);
 
   // Back returns to the page that opened the player (the anime's page, a history list); opened from a link or a
