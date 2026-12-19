@@ -129,17 +129,7 @@ fun MoreScreen(
                     )
                 }
             }
-            // Tachiyomi Web: what people on your server shared with you, and watch party invites
-            if (syncAccount.isNotEmpty()) {
-                item {
-                    TextPreferenceWidget(
-                        title = "Social",
-                        subtitle = "Chat, recommendations and watch parties with people on your server",
-                        icon = Icons.Outlined.Groups,
-                        onPreferenceClick = onClickSocial,
-                    )
-                }
-            }
+            // Tachiyomi Web: Social is a bottom tab now (where Anime was)
             item { HorizontalDivider() }
             item {
                 SwitchPreferenceWidget(

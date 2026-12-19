@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -46,7 +47,7 @@ import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.more.MoreTab
 import eu.kanade.tachiyomi.ui.updates.UpdatesTab
-import eu.kanade.tachiyomi.ui.anime.AnimeTab
+import eu.kanade.tachiyomi.ui.anime.SocialTab
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -80,8 +81,8 @@ object HomeScreen : Screen() {
         UpdatesTab,
         HistoryTab,
         BrowseTab,
-        // Tachiyomi Web: the server's Anime section (Aniyomi extensions run on the server)
-        AnimeTab,
+        // Tachiyomi Web: Social where Anime was (anime is behind the Library's Manga/Anime switch); signed in only
+        SocialTab,
         MoreTab,
     )
 
@@ -288,9 +289,16 @@ object HomeScreen : Screen() {
                         }
                     }
 
-                    // Tachiyomi Web: Browse counts manga extension updates, Anime the anime ones
-                    BrowseTab::class.isInstance(tab) || tab == AnimeTab -> {
-                        val anime = tab == AnimeTab
+                    // Tachiyomi Web: Social counts unread chats and what's new for you
+                    tab == SocialTab -> {
+                        val st by eu.kanade.tachiyomi.data.anime.TwSocial.state.collectAsState()
+                        val count = st.conversations.sumOf { it.unread } + st.shares.count { !it.seen }
+                        if (count > 0) Badge { Text(count.toString()) }
+                    }
+
+                    // Tachiyomi Web: Browse counts the extension updates of the side shown (manga or anime)
+                    BrowseTab::class.isInstance(tab) -> {
+                        val anime = eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value
                         val count by produceState(initialValue = 0, anime) {
                             Injekt.get<eu.kanade.tachiyomi.extension.ExtensionManager>().installedExtensionsFlow
                                 .collectLatest { list -> value = list.count { it.hasUpdate && it.isAnime == anime } }

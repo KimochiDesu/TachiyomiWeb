@@ -2,6 +2,8 @@ package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
@@ -15,6 +17,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
@@ -104,6 +107,9 @@ private fun LibraryRegularToolbar(
                         fontSize = 14.sp,
                     )
                 }
+                // Tachiyomi Web: says what's shown (Manga), tapping switches Library, Updates, History and Browse
+                Spacer(Modifier.width(8.dp))
+                eu.kanade.tachiyomi.ui.anime.MediaModeButton()
             }
         },
         searchQuery = searchQuery,

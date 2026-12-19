@@ -27,6 +27,15 @@ import { ShareDialog } from "../components/ShareDialog";
 import { PartyChat } from "../components/PartyChat";
 import { useSettings } from "../settings";
 import {
+  adjustCues,
+  setSubtitleStyle,
+  SUBTITLE_COLORS,
+  SUBTITLE_DEFAULTS,
+  subtitleCss,
+  subtitleStyleStore,
+  type SubtitleStyle,
+} from "../lib/subtitleStyle";
+import {
   animeSource,
   type HosterInfo,
   type PlayInfo,
@@ -79,7 +88,7 @@ export default function Watch() {
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState("");
   const [panel, setPanel] = useState<
-    "servers" | "subtitles" | "audio" | "speed" | null
+    "servers" | "subtitles" | "subStyle" | "audio" | "speed" | null
   >(null);
   // a server that doesn't play makes the player try the next one, unless you picked that video yourself
   const [note, setNote] = useState("");
@@ -111,6 +120,7 @@ export default function Watch() {
     });
   const currentRow = useRef<HTMLDivElement>(null);
   const [subtitle, setSubtitle] = useState(-1);
+  const subStyle = subtitleStyleStore.use();
   const [levels, setLevels] = useState<{ height: number; bitrate: number }[]>(
     [],
   );
@@ -304,6 +314,8 @@ export default function Watch() {
           startPosition: keepAt > 0 ? keepAt : -1,
         });
         hlsRef.current = hls;
+        // the extension's subtitle list is what the picker shows; the stream's own stay hidden
+        hls.subtitleDisplay = false;
         hls.on(HlsJs.Events.MANIFEST_PARSED, (_e, d) => {
           setLevels(
             d.levels.map((l) => ({ height: l.height, bitrate: l.bitrate })),
@@ -350,12 +362,32 @@ export default function Watch() {
     };
   }, [play]);
 
+  // only the subtitle picked shows: the stream's own (an HLS manifest's, which hls.js adds
+  // and turns on by default) and the last episode's stay off, so two languages never pile up
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
-    for (let i = 0; i < el.textTracks.length; i++)
-      el.textTracks[i].mode = i === subtitle ? "showing" : "disabled";
-  }, [subtitle, play]);
+    const apply = () => {
+      const ours = Array.from(el.querySelectorAll("track")).map((t) => t.track);
+      const want = subtitle >= 0 ? ours[subtitle] : undefined;
+      if (want) adjustCues(want, subStyle);
+      for (let i = 0; i < el.textTracks.length; i++) {
+        const t = el.textTracks[i];
+        const mode = t === want ? "showing" : "disabled";
+        if (t.mode !== mode) t.mode = mode;
+      }
+    };
+    apply();
+    const trackEls = Array.from(el.querySelectorAll("track"));
+    trackEls.forEach((t) => t.addEventListener("load", apply));
+    el.textTracks.addEventListener("addtrack", apply);
+    el.textTracks.addEventListener("change", apply);
+    return () => {
+      trackEls.forEach((t) => t.removeEventListener("load", apply));
+      el.textTracks.removeEventListener("addtrack", apply);
+      el.textTracks.removeEventListener("change", apply);
+    };
+  }, [subtitle, play, subStyle]);
 
   // a new episode starts without the last one's AniSkip times or countdown
   useEffect(() => {
@@ -580,8 +612,10 @@ export default function Watch() {
       <div className={`watch-layout${theater ? " theater" : ""}`}>
         <div className="watch-main">
           <div className="watch-box" ref={boxRef}>
+            <style>{subtitleCss(".watch-video", subStyle)}</style>
             <video
               ref={videoRef}
+              className="watch-video"
               controls
               playsInline
               crossOrigin="anonymous"
@@ -914,8 +948,12 @@ export default function Watch() {
                   {s.lang || `Subtitles ${i + 1}`}
                 </button>
               ))}
+              <button className="chip" onClick={() => setPanel("subStyle")}>
+                <Icon name="format_size" /> Style
+              </button>
             </div>
           )}
+          {panel === "subStyle" && <SubtitleStylePanel />}
           {panel === "speed" && (
             <div className="watch-panel chip-row">
               {SPEEDS.map((s) => (
@@ -1070,4 +1108,75 @@ function defaultSubtitle(p: PlayInfo, remembered?: string) {
   }
   const en = p.subtitles.findIndex((s) => /^(en|eng|english)\b/i.test(s.lang));
   return en >= 0 ? en : 0;
+}
+
+/** Subtitle size, colour, background, font, height and timing, saved for every show (this browser). */
+function SubtitleStylePanel() {
+  const s = subtitleStyleStore.use();
+  const row = (label: string, chips: React.ReactNode) => (
+    <div className="sub-style-row">
+      <span className="sub-style-label">{label}</span>
+      <div className="chip-row">{chips}</div>
+    </div>
+  );
+  const pick = <K extends keyof SubtitleStyle>(key: K, value: SubtitleStyle[K], label: React.ReactNode) => (
+    <button
+      key={String(value)}
+      className={`chip${s[key] === value ? " selected" : ""}`}
+      onClick={() => setSubtitleStyle({ [key]: value } as Partial<SubtitleStyle>)}
+    >
+      {label}
+    </button>
+  );
+  const delay = Math.round(s.delay * 100) / 100;
+  return (
+    <div className="watch-panel sub-style">
+      {row("Size", [75, 100, 125, 150, 200].map((v) => pick("size", v, `${v}%`)))}
+      {row(
+        "Colour",
+        SUBTITLE_COLORS.map((c) =>
+          pick(
+            "color",
+            c.value,
+            <>
+              <span className="sub-swatch" style={{ background: c.value }} /> {c.label}
+            </>,
+          ),
+        ),
+      )}
+      {row("Background", [
+        pick("background", "none", "None"),
+        pick("background", "outline", "Outline"),
+        pick("background", "shadow", "Shadow"),
+        pick("background", "box", "See-through box"),
+        pick("background", "solid", "Black box"),
+      ])}
+      {row("Font", [
+        pick("font", "sans", "Default"),
+        pick("font", "serif", "Serif"),
+        pick("font", "mono", "Typewriter"),
+        pick("font", "rounded", "Rounded"),
+        <button key="bold" className={`chip${s.bold ? " selected" : ""}`} onClick={() => setSubtitleStyle({ bold: !s.bold })}>
+          Bold
+        </button>,
+      ])}
+      {row("Height", [pick("raise", 0, "As the file says"), pick("raise", 1, "Raised"), pick("raise", 3, "Higher"), pick("raise", 6, "Much higher")])}
+      {row("Timing", [
+        <button key="sooner" className="chip" onClick={() => setSubtitleStyle({ delay: Math.round((s.delay - 0.25) * 100) / 100 })}>
+          <Icon name="remove" /> Sooner
+        </button>,
+        <span key="v" className="sub-style-value">
+          {delay === 0 ? "In sync" : `${delay > 0 ? "+" : ""}${delay} s`}
+        </span>,
+        <button key="later" className="chip" onClick={() => setSubtitleStyle({ delay: Math.round((s.delay + 0.25) * 100) / 100 })}>
+          <Icon name="add" /> Later
+        </button>,
+      ])}
+      <div className="chip-row">
+        <button className="chip" onClick={() => setSubtitleStyle(SUBTITLE_DEFAULTS)}>
+          <Icon name="restart_alt" /> Reset
+        </button>
+      </div>
+    </div>
+  );
 }

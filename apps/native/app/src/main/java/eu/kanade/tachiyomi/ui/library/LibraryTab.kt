@@ -90,12 +90,23 @@ data object LibraryTab : Tab {
             )
         }
 
+    // Tachiyomi Web: tapping Library again switches between manga and anime (Updates, History and Browse too)
     override suspend fun onReselect(navigator: Navigator) {
-        requestOpenSettingsSheet()
+        eu.kanade.tachiyomi.ui.anime.MediaMode.toggle()
     }
 
     @Composable
     override fun Content() {
+        // Tachiyomi Web: the anime side when the Manga/Anime switch is on Anime
+        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value) {
+            eu.kanade.tachiyomi.ui.anime.AnimeTab.Section(eu.kanade.tachiyomi.ui.anime.AnimeTab.LIBRARY, this)
+        } else {
+            MangaContent()
+        }
+    }
+
+    @Composable
+    private fun MangaContent() {
         val navigator = LocalNavigator.currentOrThrow
         val context = LocalContext.current
         val scope = rememberCoroutineScope()

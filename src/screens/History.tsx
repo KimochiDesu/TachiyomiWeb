@@ -1,9 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/manga';
-import { CheckRow, ConfirmDialog, Dialog, Empty, IconButton, SearchBar, Spinner, TopBar } from '../components/ui';
-import { db, displayTitle, type Chapter, type History, type Manga } from '../db';
+import { CheckRow, ConfirmDialog, Dialog, Empty, IconButton, SearchBar, Spinner, Tabs, TopBar } from '../components/ui';
+import { db, displayTitle, type Anime as AnimeEntry, type Chapter, type Episode, type History, type Manga } from '../db';
+import { animePath, episodeLabel, formatSeconds, watchPath } from '../lib/anime';
 import { chapterNumberText, dayKey, formatDate, formatTime } from '../lib/format';
 import { coverRef } from '../lib/images';
 import { getMangaChapters, readingOrder } from '../lib/library';
@@ -17,6 +18,26 @@ interface Item {
 }
 
 export default function HistoryScreen() {
+  const [params, setParams] = useSearchParams();
+  // an Anime side once there's anything anime to show, as on Updates
+  const hasAnime =
+    (useLiveQuery(async () => (await db.animeHistory.count()) + (await db.anime.where('favorite').equals(1).count()), []) ?? 0) > 0;
+  const tab = hasAnime && params.get('tab') === 'anime' ? 'anime' : 'manga';
+  const tabs = hasAnime ? (
+    <Tabs
+      fill
+      value={tab}
+      onChange={(t) => setParams(t === 'anime' ? { tab: 'anime' } : {}, { replace: true })}
+      tabs={[
+        { value: 'manga', label: 'Manga' },
+        { value: 'anime', label: 'Anime' },
+      ]}
+    />
+  ) : null;
+  return tab === 'anime' ? <AnimeHistoryScreen tabs={tabs} /> : <MangaHistory tabs={tabs} />;
+}
+
+function MangaHistory({ tabs }: { tabs: React.ReactNode }) {
   const nav = useNavigate();
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -81,6 +102,7 @@ export default function HistoryScreen() {
           }
         />
       )}
+      {tabs}
       {!items ? (
         <Spinner />
       ) : shown.length === 0 ? (
@@ -173,5 +195,106 @@ function RemoveDialog({ item, onClose }: { item: Item; onClose: () => void }) {
       <p style={{ padding: '0 24px' }}>This will remove the read date of this chapter. Are you sure?</p>
       <CheckRow label="Reset all chapters for this entry" checked={all} onChange={setAll} />
     </Dialog>
+  );
+}
+
+/** What you watched: one row per show, its latest episode, newest first. */
+function AnimeHistoryScreen({ tabs }: { tabs: React.ReactNode }) {
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [confirmAll, setConfirmAll] = useState(false);
+  return (
+    <div>
+      {searching ? (
+        <TopBar>
+          <SearchBar
+            value={query}
+            onChange={setQuery}
+            placeholder="Search anime…"
+            onClose={() => {
+              setSearching(false);
+              setQuery('');
+            }}
+          />
+        </TopBar>
+      ) : (
+        <TopBar
+          title="History"
+          actions={
+            <>
+              <IconButton icon="search" label="Search" onClick={() => setSearching(true)} />
+              <IconButton icon="delete_sweep" label="Clear anime history" onClick={() => setConfirmAll(true)} />
+            </>
+          }
+        />
+      )}
+      {tabs}
+      <AnimeHistory q={query} />
+      {confirmAll && (
+        <ConfirmDialog
+          title="Remove everything"
+          message="Are you sure? All anime history will be lost."
+          onClose={() => setConfirmAll(false)}
+          onConfirm={async () => {
+            await db.animeHistory.clear();
+            toast('History deleted');
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function AnimeHistory({ q }: { q: string }) {
+  const nav = useNavigate();
+  const rows = useLiveQuery(async () => {
+    const hist = await db.animeHistory
+      .orderBy("lastWatched")
+      .reverse()
+      .limit(300)
+      .toArray();
+    const eps = await db.episodes.bulkGet(hist.map((h) => h.episodeId));
+    const anime = await db.anime.bulkGet(hist.map((h) => h.animeId));
+    // one row per anime: its latest episode
+    const seen = new Set<string>();
+    const out: { a: AnimeEntry; e: Episode; at: number }[] = [];
+    hist.forEach((h, i) => {
+      const a = anime[i];
+      const e = eps[i];
+      if (!a || !e || seen.has(a.id)) return;
+      seen.add(a.id);
+      out.push({ a, e, at: h.lastWatched });
+    });
+    return out;
+  }, []);
+  if (!rows) return null;
+  const ql = q.trim().toLowerCase();
+  const list = rows.filter((r) => !ql || r.a.title.toLowerCase().includes(ql));
+  if (!list.length) return <Empty message="Nothing watched yet." />;
+  return (
+    <div className="list narrow">
+      {list.map(({ a, e, at }) => (
+        <div key={a.id} className="row" onClick={() => nav(animePath(a.id))}>
+          <Cover src={a.thumbnailUrl} className="thumb" />
+          <div className="body">
+            <div className="primary-text">{a.title}</div>
+            <div className="secondary-text">
+              {episodeLabel(e)}
+              {e.lastSecondSeen > 0 &&
+                ` · ${formatSeconds(e.lastSecondSeen)}`}{" "}
+              · {new Date(at).toLocaleDateString()}
+            </div>
+          </div>
+          <IconButton
+            icon="play_arrow"
+            label="Resume"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              nav(watchPath(e.id));
+            }}
+          />
+        </div>
+      ))}
+    </div>
   );
 }

@@ -5,6 +5,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -104,49 +107,49 @@ import java.util.Date
 private const val SOURCES = 3
 private const val EXTENSIONS = 4
 
-data object AnimeTab : Tab {
+/**
+ * The anime side of Library, Updates, History and Browse (see [MediaMode]): what was the Anime tab's pages,
+ * each shown by its own bottom tab when the switch is on Anime.
+ */
+object AnimeTab {
+    const val LIBRARY = 0
+    const val UPDATES = 1
+    const val HISTORY = 2
+    const val BROWSE = 3
 
-    private val page = mutableStateOf(0)
+    /** Sources or Extensions, the last one open on Browse's anime side. */
+    private val browsePage = mutableStateOf(0)
     internal val libraryCategory = mutableStateOf(-1L)
-
-    override val options: TabOptions
-        @Composable
-        get() {
-            val isSelected = LocalTabNavigator.current.current.key == key
-            return TabOptions(
-                index = 4u,
-                title = "Anime",
-                icon = rememberVectorPainter(if (isSelected) Icons.Filled.Movie else Icons.Outlined.Movie),
-            )
-        }
-
-    override suspend fun onReselect(navigator: Navigator) {
-        page.value = 0
-    }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    override fun Content() {
+    fun Section(section: Int, host: cafe.adriel.voyager.core.screen.Screen) {
         StartAnimeSync()
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        val titles = listOf("Library", "Updates", "History", "Sources", "Extensions")
+        val browse = section == BROWSE
+        val titles = if (browse) listOf("Sources", "Extensions") else listOf("")
         val navigator = LocalNavigator.currentOrThrow
-        val extensions = rememberScreenModel { ExtensionsScreenModel(anime = true) }
+        val tabNavigator = LocalTabNavigator.current
+        val extensions = host.rememberScreenModel(tag = "anime") { ExtensionsScreenModel(anime = true) }
         val extState by extensions.state.collectAsState()
-        val pager = rememberPagerState(initialPage = page.value) { titles.size }
+        val pager = rememberPagerState(initialPage = if (browse) browsePage.value else 0) { titles.size }
+        /** The old page number (Library 0 … Extensions 4) of a page here. */
+        fun pageOf(i: Int) = if (browse) SOURCES + i else section
+        val current = pageOf(pager.currentPage)
         var updating by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         val syncState by AnimeSync.state.collectAsState()
         var showLibraryOptions by remember { mutableStateOf(false) }
         if (showLibraryOptions) AnimeLibraryOptions.Dialog { showLibraryOptions = false }
 
-        LaunchedEffect(page.value) { if (pager.currentPage != page.value) pager.scrollToPage(page.value) }
-        LaunchedEffect(pager.currentPage) { page.value = pager.currentPage }
+        LaunchedEffect(pager.currentPage) { if (browse) browsePage.value = pager.currentPage }
+        // the splash screen waits for the first tab to draw (as the manga tabs do)
+        LaunchedEffect(Unit) { (context as? eu.kanade.tachiyomi.ui.main.MainActivity)?.ready = true }
 
         Scaffold(
             topBar = {
                 Column {
-                    val onExtensions = pager.currentPage == EXTENSIONS
+                    val onExtensions = current == EXTENSIONS
                     val query = extState.searchQuery
                     BackHandler(enabled = onExtensions && query != null) { extensions.search(null) }
                     TopAppBar(
@@ -163,8 +166,13 @@ data object AnimeTab : Tab {
                                     ),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                            } else if (section == LIBRARY) {
+                                TitleWithMediaMode("Library")
                             } else {
-                                Text("Anime")
+                                Column {
+                                    Text(if (section == UPDATES) "Updates" else if (section == HISTORY) "History" else "Browse", maxLines = 1)
+                                    Text("Anime", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                }
                             }
                         },
                         actions = {
@@ -186,24 +194,17 @@ data object AnimeTab : Tab {
                                 }
                                 return@TopAppBar
                             }
-                            if (pager.currentPage == SOURCES) {
+                            if (current == SOURCES) {
                                 IconButton(onClick = { navigator.push(AnimeGlobalSearchScreen()) }) {
                                     Icon(Icons.Outlined.TravelExplore, contentDescription = "Search all anime sources")
                                 }
                             }
-                            if (pager.currentPage == 0) {
+                            if (current == 0) {
                                 IconButton(onClick = { showLibraryOptions = true }) {
                                     Icon(Icons.Outlined.FilterList, contentDescription = "Filter, sort and display")
                                 }
-                                IconButton(onClick = { navigator.push(AnimeCategoriesScreen()) }) {
-                                    Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = "Edit categories")
-                                }
-                                IconButton(onClick = { navigator.push(AnimeSettingsScreen()) }) {
-                                    Icon(Icons.Outlined.Settings, contentDescription = "Anime settings")
-                                }
                             }
-                            if (AnimeSync.enabled) {
-                                IconButton(onClick = {
+                            val syncNow: () -> Unit = {
                                     scope.launch {
                                         if (!AnimeSync.sync()) {
                                             val s = AnimeSync.state.value
@@ -211,11 +212,14 @@ data object AnimeTab : Tab {
                                             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                         }
                                     }
-                                }) {
+                                    Unit
+                            }
+                            if (AnimeSync.enabled && (current == UPDATES || current == HISTORY)) {
+                                IconButton(onClick = syncNow) {
                                     Icon(Icons.Outlined.Sync, contentDescription = "Sync with the website")
                                 }
                             }
-                            IconButton(
+                            if (current <= UPDATES) IconButton(
                                 enabled = updating == null,
                                 onClick = {
                                     scope.launch {
@@ -233,9 +237,23 @@ data object AnimeTab : Tab {
                             ) {
                                 Icon(Icons.Outlined.Refresh, contentDescription = "Check for new episodes")
                             }
+                            // the library's other actions in a menu, so the Manga/Anime button keeps its room
+                            if (current == LIBRARY) {
+                                var menu by remember { mutableStateOf(false) }
+                                Box {
+                                    IconButton(onClick = { menu = true }) {
+                                        Icon(Icons.Outlined.MoreVert, contentDescription = "More options")
+                                    }
+                                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                        DropdownMenuItem(text = { Text("Edit categories") }, onClick = { menu = false; navigator.push(AnimeCategoriesScreen()) })
+                                        DropdownMenuItem(text = { Text("Anime settings") }, onClick = { menu = false; navigator.push(AnimeSettingsScreen()) })
+                                        if (AnimeSync.enabled) DropdownMenuItem(text = { Text("Sync with the website") }, onClick = { menu = false; syncNow() })
+                                    }
+                                }
+                            }
                         },
                     )
-                    ScrollableTabRow(selectedTabIndex = pager.currentPage, edgePadding = 0.dp) {
+                    if (browse) PrimaryTabRow(selectedTabIndex = pager.currentPage) {
                         titles.forEachIndexed { i, t ->
                             Tab(
                                 selected = pager.currentPage == i,
@@ -243,7 +261,7 @@ data object AnimeTab : Tab {
                                 text = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(t, maxLines = 1)
-                                        if (i == EXTENSIONS && extState.updates > 0) {
+                                        if (pageOf(i) == EXTENSIONS && extState.updates > 0) {
                                             Spacer(Modifier.width(4.dp))
                                             Badge { Text(extState.updates.toString()) }
                                         }
@@ -266,11 +284,14 @@ data object AnimeTab : Tab {
             },
         ) { padding ->
             HorizontalPager(pager, Modifier.padding(padding)) { i ->
-                when (i) {
-                    0 -> LibraryPage { scope.launch { pager.animateScrollToPage(SOURCES) } }
+                when (pageOf(i)) {
+                    0 -> LibraryPage {
+                        browsePage.value = 0
+                        tabNavigator.current = eu.kanade.tachiyomi.ui.browse.BrowseTab
+                    }
                     1 -> UpdatesPage()
                     2 -> HistoryPage()
-                    SOURCES -> SourcesPage { scope.launch { pager.animateScrollToPage(EXTENSIONS) } }
+                    SOURCES -> SourcesPage { scope.launch { pager.animateScrollToPage(1) } }
                     else -> ExtensionScreen(
                         state = extState,
                         contentPadding = PaddingValues(),

@@ -114,7 +114,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Tachiyomi Web: what people on your server shared with you, watch parties you're invited to, and chat. */
-class SocialScreen : Screen() {
+/** [inTab]: shown as the Social bottom tab, so without a back arrow. */
+class SocialScreen(private val inTab: Boolean = false) : Screen() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
@@ -148,7 +149,9 @@ class SocialScreen : Screen() {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    navigationIcon = { IconButton(onClick = { navigator.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                    navigationIcon = {
+                        if (!inTab) IconButton(onClick = { navigator.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    },
                     title = { Text("Social") },
                     actions = {
                         if (s.admin) {

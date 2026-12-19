@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.FastForward
@@ -128,6 +129,7 @@ class AnimePlayerActivity : BaseActivity() {
     private val showServers = mutableStateOf(false)
     private val position = mutableStateOf(0L)
     private val showSpeed = mutableStateOf(false)
+    private val showSubStyle = mutableStateOf(false)
     /** AniSkip's opening/ending times, for sources that give none */
     private val aniSkip = mutableStateOf<List<eu.kanade.tachiyomi.animesource.model.TimeStamp>>(emptyList())
     private var aniSkipFor: String? = null
@@ -374,6 +376,7 @@ class AnimePlayerActivity : BaseActivity() {
             keepScreenOn = true
             setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> controlsVisible.value = v == android.view.View.VISIBLE })
         }
+        SubtitleStyle.apply(playerView)
         val overlay = ComposeView(this).apply {
             setContent { TachiyomiTheme { Overlay() } }
         }
@@ -831,6 +834,9 @@ class AnimePlayerActivity : BaseActivity() {
                         Spacer(Modifier.width(4.dp))
                         Text("${speed.value.toString().removeSuffix(".0")}×", color = androidx.compose.ui.graphics.Color.White)
                     }
+                    IconButton(onClick = { showSubStyle.value = true }) {
+                        Icon(Icons.Filled.ClosedCaption, contentDescription = "Subtitle style", tint = androidx.compose.ui.graphics.Color.White)
+                    }
                     IconButton(onClick = { showServers.value = true }) {
                         Icon(Icons.Filled.Dns, contentDescription = "Servers and quality", tint = androidx.compose.ui.graphics.Color.White)
                     }
@@ -903,6 +909,7 @@ class AnimePlayerActivity : BaseActivity() {
         }
         if (showServers.value) ServersDialog()
         if (showSpeed.value) SpeedDialog()
+        if (showSubStyle.value) SubtitleStyle.Dialog(onChange = { SubtitleStyle.apply(playerView) }) { showSubStyle.value = false }
         if (showChat.value) ChatDialog()
         if (showInvite.value) {
             val a = anime

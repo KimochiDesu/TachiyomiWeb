@@ -51,7 +51,11 @@ data object BrowseTab : Tab {
         }
 
     override suspend fun onReselect(navigator: Navigator) {
-        navigator.push(GlobalSearchScreen())
+        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value) {
+            navigator.push(eu.kanade.tachiyomi.ui.anime.AnimeGlobalSearchScreen())
+        } else {
+            navigator.push(GlobalSearchScreen())
+        }
     }
 
     private val switchToExtensionTabChannel = Channel<Unit>(1, BufferOverflow.DROP_OLDEST)
@@ -62,6 +66,16 @@ data object BrowseTab : Tab {
 
     @Composable
     override fun Content() {
+        // Tachiyomi Web: the anime side when the Manga/Anime switch is on Anime
+        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value) {
+            eu.kanade.tachiyomi.ui.anime.AnimeTab.Section(eu.kanade.tachiyomi.ui.anime.AnimeTab.BROWSE, this)
+        } else {
+            MangaContent()
+        }
+    }
+
+    @Composable
+    private fun MangaContent() {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         // SY -->

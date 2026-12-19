@@ -1955,3 +1955,35 @@ kbd {
 .emoji-add-button {
   cursor: pointer;
 }
+
+/* the player's subtitle style panel */
+.watch-panel.sub-style {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sub-style-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sub-style-label {
+  min-width: 90px;
+  color: var(--on-surface-variant, #aaa);
+  font-size: 0.875rem;
+}
+.sub-style-value {
+  align-self: center;
+  min-width: 72px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.sub-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  vertical-align: -1px;
+}

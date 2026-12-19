@@ -34,8 +34,9 @@ browser on any computer, on a tablet, or for your family, each with their own li
   and MyAnimeList, as in the app). It installs as an app from the browser too.
 - **Real Tachiyomi extensions**, run by the server from the extension repos you add, shared by everyone on it.
 - **Anime** (since 1.2.0): Aniyomi anime extensions, with an anime library (categories, filters, sorting, Continue
-  watching), new episodes in Updates, history and a player (MP4 and HLS, servers and qualities, subtitles, skip intro
-  for every show through AniSkip, autoplay of the next episode). Search all anime sources at once, or move a show to
+  watching), new episodes in Updates, history and a player (MP4 and HLS, servers and qualities, subtitles with your
+  own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode). Updates,
+  History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, or move a show to
   another source. On the website they run on the server; in the Android app they run on the phone, with downloads,
   background checks for new episodes and AniList/MyAnimeList tracking. The anime library syncs between both.
 - **Social**: share series and anime with other people on your server, see who's online, chat, and watch an episode
@@ -158,11 +159,11 @@ a small Java program in `runner/` that runs real Tachiyomi/Mihon extensions with
 Installed extensions are shared by every device that uses the server.
 
 Aniyomi anime extensions have their own place: add an Aniyomi repo's `index.min.json` under
-Anime → Extensions → Anime extension repos, and its extensions are listed there, apart from the manga ones in Browse.
+Browse → Anime → Extensions → Anime extension repos, and its extensions are listed there, apart from the manga ones.
 Their repos publish only Android `.apk` files, so the server turns the APK into a `.jar` when it installs
 one (after checking its signature). Videos play through your server.
-The Android app installs the same anime extensions on the phone itself (Anime → Extensions; anime extension stores are
-listed there too) and plays videos with its own player; its anime library syncs with the website through your account.
+The Android app installs the same anime extensions on the phone itself (switch to Anime, then Browse → Extensions;
+anime extension stores are listed there too) and plays videos with its own player; its anime library syncs with the website through your account.
 
 Limits compared to the Android app:
 

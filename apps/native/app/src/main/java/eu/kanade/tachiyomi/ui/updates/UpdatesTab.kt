@@ -53,7 +53,11 @@ data object UpdatesTab : Tab {
         }
 
     override suspend fun onReselect(navigator: Navigator) {
-        navigator.push(DownloadQueueScreen)
+        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value) {
+            navigator.push(eu.kanade.tachiyomi.ui.anime.AnimeDownloadsScreen())
+        } else {
+            navigator.push(DownloadQueueScreen)
+        }
     }
 
     // SY -->
@@ -68,6 +72,16 @@ data object UpdatesTab : Tab {
 
     @Composable
     override fun Content() {
+        // Tachiyomi Web: the anime side when the Manga/Anime switch is on Anime
+        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value) {
+            eu.kanade.tachiyomi.ui.anime.AnimeTab.Section(eu.kanade.tachiyomi.ui.anime.AnimeTab.UPDATES, this)
+        } else {
+            MangaContent()
+        }
+    }
+
+    @Composable
+    private fun MangaContent() {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
         val screenModel = rememberScreenModel { UpdatesScreenModel() }

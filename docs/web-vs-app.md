@@ -31,7 +31,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | | Website | App |
 |---|---|---|
 | Anime library, categories, Continue watching | Same | Same |
-| New episodes in Updates | Yes | Notification from the background check, and in the Anime tab |
+| New episodes in Updates | Yes | Notification from the background check, and in Updates (Anime side) |
 | Player (servers, qualities, subtitles, AniSkip, autoplay) | Yes | Yes |
 | Downloads | No | Yes |
 | Tracking (AniList, MAL) | No | Yes |

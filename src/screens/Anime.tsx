@@ -1,6 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Cover, MangaCard, MangaGrid } from "../components/manga";
 import { useProgressive } from "../lib/useProgressive";
 import {
@@ -17,7 +17,6 @@ import {
 import { db, type Anime as AnimeEntry, type Episode } from "../db";
 import {
   animePath,
-  animeSourcePath,
   episodeLabel,
   formatSeconds,
   sortEpisodes,
@@ -26,17 +25,7 @@ import {
 } from "../lib/anime";
 import { createStore, toast } from "../lib/store";
 import type { DisplayMode } from "../settings";
-import { runnerStore, type RunnerExtension } from "../sources/runner";
-import { animeSourceName, animeSources } from "../sources/anime";
 import { useSettings } from "../settings";
-import { SourceIcon } from "../components/SourceResults";
-import {
-  ExtensionsTab,
-  LanguagesDialog,
-  RunnerExtensionSettings,
-} from "./Browse";
-
-type Tab = "library" | "history" | "sources" | "extensions";
 
 /** How the anime library is filtered, sorted and shown (this browser), as the manga library's sheet. */
 type AnimeSort = "title" | "unwatched" | "lastWatched" | "dateAdded" | "latest";
@@ -176,13 +165,11 @@ function ContinueWatching() {
 /** The anime section: what you watch from Aniyomi extensions, kept apart from manga as in Aniyomi. */
 export default function Anime() {
   const nav = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") as Tab) || "library";
-  const setTab = (t: Tab) =>
-    setParams(t === "library" ? {} : { tab: t }, { replace: true });
+  const [params] = useSearchParams();
+  // History, Sources and Extensions moved to the History and Browse screens (their Anime side)
+  const moved = params.get("tab");
   const [searching, setSearching] = useState(false);
   const [q, setQ] = useState("");
-  const [langDialog, setLangDialog] = useState(false);
   const [libDialog, setLibDialog] = useState(false);
   const [updating, setUpdating] = useState("");
   const update = async () => {
@@ -196,6 +183,10 @@ export default function Anime() {
     );
   };
 
+  if (moved === "history") return <Navigate to="/history?tab=anime" replace />;
+  if (moved === "sources") return <Navigate to="/browse?kind=anime" replace />;
+  if (moved === "extensions")
+    return <Navigate to="/browse/tab/extensions?kind=anime" replace />;
   return (
     <div>
       {searching ? (
@@ -204,9 +195,7 @@ export default function Anime() {
             value={q}
             onChange={setQ}
             onSubmit={() => {}}
-            placeholder={
-              tab === "extensions" ? "Search extensions…" : "Search anime…"
-            }
+            placeholder="Search anime…"
             onClose={() => (setSearching(false), setQ(""))}
           />
         </TopBar>
@@ -217,76 +206,33 @@ export default function Anime() {
             updating ? `Checking for new episodes ${updating}` : undefined
           }
           actions={
-            tab === "sources" ? (
+            <>
               <IconButton
-                icon="travel_explore"
-                label="Search all anime sources"
-                onClick={() => nav("/anime/search")}
+                icon="search"
+                label="Search"
+                onClick={() => setSearching(true)}
               />
-            ) : (
-              <>
-                <IconButton
-                  icon="search"
-                  label="Search"
-                  onClick={() => setSearching(true)}
-                />
-                {tab === "library" && (
-                  <IconButton
-                    icon="refresh"
-                    label="Check for new episodes"
-                    disabled={!!updating}
-                    onClick={update}
-                  />
-                )}
-                {tab === "library" && (
-                  <IconButton
-                    icon="filter_list"
-                    label="Filter, sort and display"
-                    onClick={() => setLibDialog(true)}
-                  />
-                )}
-                {tab === "library" && (
-                  <IconButton
-                    icon="label"
-                    label="Edit anime categories"
-                    onClick={() => nav("/anime/categories")}
-                  />
-                )}
-                {tab === "extensions" && (
-                  <IconButton
-                    icon="translate"
-                    label="Languages"
-                    onClick={() => setLangDialog(true)}
-                  />
-                )}
-              </>
-            )
+              <IconButton
+                icon="refresh"
+                label="Check for new episodes"
+                disabled={!!updating}
+                onClick={update}
+              />
+              <IconButton
+                icon="filter_list"
+                label="Filter, sort and display"
+                onClick={() => setLibDialog(true)}
+              />
+              <IconButton
+                icon="label"
+                label="Edit anime categories"
+                onClick={() => nav("/anime/categories")}
+              />
+            </>
           }
         />
       )}
-      <Tabs
-        fill
-        value={tab}
-        onChange={(t) => (setTab(t), setSearching(false), setQ(""))}
-        tabs={[
-          { value: "library", label: "Library" },
-          { value: "history", label: "History" },
-          { value: "sources", label: "Sources" },
-          { value: "extensions", label: "Extensions" },
-        ]}
-      />
-      {tab === "library" ? (
-        <AnimeLibrary q={q} />
-      ) : tab === "history" ? (
-        <AnimeHistory q={q} />
-      ) : tab === "sources" ? (
-        <AnimeSources />
-      ) : (
-        <div className="narrow">
-          <ExtensionsTab kind="anime" query={q} />
-        </div>
-      )}
-      {langDialog && <LanguagesDialog onClose={() => setLangDialog(false)} />}
+      <AnimeLibrary q={q} />
       {libDialog && <AnimeLibraryDialog onClose={() => setLibDialog(false)} />}
     </div>
   );
@@ -375,7 +321,7 @@ function AnimeLibrary({ q }: { q: string }) {
         message="Your anime library is empty. Find something to watch under Sources."
         face="(￣ー￣)"
       >
-        <Link to="/anime?tab=sources" className="btn tonal">
+        <Link to="/browse?kind=anime" className="btn tonal">
           <Icon name="explore" /> Sources
         </Link>
       </Empty>
@@ -412,139 +358,6 @@ function AnimeLibrary({ q }: { q: string }) {
         }}
       />
     </>
-  );
-}
-
-function AnimeHistory({ q }: { q: string }) {
-  const nav = useNavigate();
-  const rows = useLiveQuery(async () => {
-    const hist = await db.animeHistory
-      .orderBy("lastWatched")
-      .reverse()
-      .limit(300)
-      .toArray();
-    const eps = await db.episodes.bulkGet(hist.map((h) => h.episodeId));
-    const anime = await db.anime.bulkGet(hist.map((h) => h.animeId));
-    // one row per anime: its latest episode
-    const seen = new Set<string>();
-    const out: { a: AnimeEntry; e: Episode; at: number }[] = [];
-    hist.forEach((h, i) => {
-      const a = anime[i];
-      const e = eps[i];
-      if (!a || !e || seen.has(a.id)) return;
-      seen.add(a.id);
-      out.push({ a, e, at: h.lastWatched });
-    });
-    return out;
-  }, []);
-  if (!rows) return null;
-  const ql = q.trim().toLowerCase();
-  const list = rows.filter((r) => !ql || r.a.title.toLowerCase().includes(ql));
-  if (!list.length) return <Empty message="Nothing watched yet." />;
-  return (
-    <div className="list container" style={{ maxWidth: 820 }}>
-      {list.map(({ a, e, at }) => (
-        <div key={a.id} className="row" onClick={() => nav(animePath(a.id))}>
-          <Cover src={a.thumbnailUrl} className="thumb" />
-          <div className="body">
-            <div className="primary-text">{a.title}</div>
-            <div className="secondary-text">
-              {episodeLabel(e)}
-              {e.lastSecondSeen > 0 &&
-                ` · ${formatSeconds(e.lastSecondSeen)}`}{" "}
-              · {new Date(at).toLocaleDateString()}
-            </div>
-          </div>
-          <IconButton
-            icon="play_arrow"
-            label="Resume"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              nav(watchPath(e.id));
-            }}
-          />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function AnimeSources() {
-  const nav = useNavigate();
-  const runner = runnerStore.use();
-  const list = animeSources();
-  const [settings, setSettings] = useState<{
-    extension: RunnerExtension;
-    source: string;
-  } | null>(null);
-  const extensionOf = (id: string) =>
-    runner.extensions.find((e) => e.sources.some((s) => s.id === id));
-  if (runner.available === false)
-    return (
-      <Empty
-        message={`Anime needs the server's extension runner${runner.error ? `: ${runner.error}` : "."}`}
-      />
-    );
-  if (!list.length) {
-    return (
-      <Empty message="No anime sources yet. Add an Aniyomi extension repo under Extensions → Anime extension repos, then install anime extensions from the Extensions list.">
-        <Link to="/anime?tab=extensions" className="btn tonal">
-          <Icon name="extension" /> Extensions
-        </Link>
-      </Empty>
-    );
-  }
-  return (
-    <div className="list container" style={{ maxWidth: 820 }}>
-      {list.map((s) => (
-        <div
-          key={s.id}
-          className="row"
-          onClick={() => nav(animeSourcePath(s.id))}
-        >
-          {/* the extension's icon from its repo, as for manga sources */}
-          <SourceIcon
-            source={{ extensionId: `runner:${s.info.pkg}`, name: s.name }}
-          />
-          <div className="body">
-            <div className="primary-text">{animeSourceName(s.id)}</div>
-            <div className="secondary-text">
-              {s.lang === "all" ? "Multi" : s.lang.toUpperCase()}
-              {s.nsfw && <span className="error-text"> · 18+</span>}
-            </div>
-          </div>
-          {s.supportsLatest && (
-            <button
-              className="btn small text"
-              onClick={(ev) => {
-                ev.stopPropagation();
-                nav(`${animeSourcePath(s.id)}?mode=latest`);
-              }}
-            >
-              Latest
-            </button>
-          )}
-          {s.info.configurable && (
-            <IconButton
-              icon="settings"
-              label="Source settings"
-              onClick={(ev) => {
-                ev.stopPropagation();
-                const extension = extensionOf(s.id);
-                if (extension) setSettings({ extension, source: s.id });
-              }}
-            />
-          )}
-        </div>
-      ))}
-      {settings && (
-        <RunnerExtensionSettings
-          extension={settings.extension}
-          source={settings.source}
-          onClose={() => setSettings(null)}
-        />
-      )}
-    </div>
   );
 }
 

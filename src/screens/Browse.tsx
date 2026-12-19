@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { SourceCarousel, SourceIcon } from '../components/SourceResults';
 import { CheckRow, Dialog, Empty, Icon, IconButton, Menu, RadioRow, SearchBar, Spinner, Switch, Tabs, TopBar, useLongPress } from '../components/ui';
 import { repoExtension, reposOfKind, repoStore, WEB_IMPLEMENTATIONS, type ExtensionKind, type RepoExtension } from '../lib/repos';
@@ -22,13 +22,24 @@ import { getSettings, setSettings, useSettings } from '../settings';
 import { EXTENSIONS, getEnabledSources, getSource, localSource, sourceName } from '../sources';
 import { LANGUAGE_NAMES } from '../sources/languages';
 import type { Source } from '../sources/types';
+import { animeSourceName, animeSources } from '../sources/anime';
+import { animeSourcePath } from '../lib/anime';
 
 type BrowseTab = 'sources' | 'feed' | 'extensions' | 'migrate';
 
 export default function Browse() {
   const params = useParams();
   const nav = useNavigate();
-  const tab = (params.tab as BrowseTab) ?? 'sources';
+  const [search] = useSearchParams();
+  // Manga | Anime, as on Updates and History: anime has only Sources and Extensions
+  const kind: ExtensionKind = search.get('kind') === 'anime' ? 'anime' : 'manga';
+  const anime = kind === 'anime';
+  const tab: BrowseTab = anime ? (params.tab === 'extensions' ? 'extensions' : 'sources') : ((params.tab as BrowseTab) ?? 'sources');
+  const go = (t: BrowseTab, k: ExtensionKind) => {
+    setSearching(false);
+    setQuery('');
+    nav(`${t === 'sources' ? '/browse' : `/browse/tab/${t}`}${k === 'anime' ? '?kind=anime' : ''}`, { replace: true });
+  };
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [langDialog, setLangDialog] = useState(false);
@@ -40,12 +51,14 @@ export default function Browse() {
           <SearchBar
             value={query}
             onChange={setQuery}
-            placeholder={tab === 'extensions' ? 'Search extensions…' : 'Global search…'}
+            placeholder={tab === 'extensions' ? 'Search extensions…' : anime ? 'Search all anime sources…' : 'Global search…'}
             onClose={() => {
               setSearching(false);
               setQuery('');
             }}
-            onSubmit={() => tab !== 'extensions' && query.trim() && nav(globalSearchPath(query.trim()))}
+            onSubmit={() =>
+              tab !== 'extensions' && query.trim() && nav(anime ? `/anime/search?q=${encodeURIComponent(query.trim())}` : globalSearchPath(query.trim()))
+            }
           />
         </TopBar>
       ) : (
@@ -54,31 +67,137 @@ export default function Browse() {
           actions={
             <>
               {tab !== 'migrate' && tab !== 'feed' && (
-                <IconButton icon={tab === 'extensions' ? 'search' : 'travel_explore'} label={tab === 'extensions' ? 'Search' : 'Global search'} onClick={() => setSearching(true)} />
+                <IconButton
+                  icon={tab === 'extensions' ? 'search' : 'travel_explore'}
+                  label={tab === 'extensions' ? 'Search' : anime ? 'Search all anime sources' : 'Global search'}
+                  onClick={() => (anime && tab === 'sources' ? nav('/anime/search') : setSearching(true))}
+                />
               )}
               {(tab === 'sources' || tab === 'extensions') && <IconButton icon="translate" label="Languages" onClick={() => setLangDialog(true)} />}
             </>
           }
         />
       )}
+      <Tabs<ExtensionKind>
+        fill
+        value={kind}
+        onChange={(k) => go(tab === 'extensions' ? 'extensions' : 'sources', k)}
+        tabs={[
+          { value: 'manga', label: 'Manga' },
+          { value: 'anime', label: 'Anime' },
+        ]}
+      />
       <Tabs<BrowseTab>
         fill
         value={tab}
-        onChange={(t) => nav(t === 'sources' ? '/browse' : `/browse/tab/${t}`, { replace: true })}
-        tabs={[
-          { value: 'sources', label: 'Sources' },
-          { value: 'feed', label: 'Feed' },
-          { value: 'extensions', label: 'Extensions' },
-          { value: 'migrate', label: 'Migrate' },
-        ]}
+        onChange={(t) => go(t, kind)}
+        tabs={
+          anime
+            ? [
+                { value: 'sources', label: 'Sources' },
+                { value: 'extensions', label: 'Extensions' },
+              ]
+            : [
+                { value: 'sources', label: 'Sources' },
+                { value: 'feed', label: 'Feed' },
+                { value: 'extensions', label: 'Extensions' },
+                { value: 'migrate', label: 'Migrate' },
+              ]
+        }
       />
       <div className="narrow">
-        {tab === 'sources' && <SourcesTab />}
-        {tab === 'feed' && <FeedTab />}
-        {tab === 'extensions' && <ExtensionsTab query={query} />}
-        {tab === 'migrate' && <MigrateTab />}
+        {anime ? (
+          tab === 'sources' ? <AnimeSources /> : <ExtensionsTab kind="anime" query={query} />
+        ) : (
+          <>
+            {tab === 'sources' && <SourcesTab />}
+            {tab === 'feed' && <FeedTab />}
+            {tab === 'extensions' && <ExtensionsTab query={query} />}
+            {tab === 'migrate' && <MigrateTab />}
+          </>
+        )}
       </div>
       {langDialog && <LanguagesDialog onClose={() => setLangDialog(false)} />}
+    </div>
+  );
+}
+
+/** The installed anime sources (from Aniyomi extensions run by the server's runner). */
+function AnimeSources() {
+  const nav = useNavigate();
+  const runner = runnerStore.use();
+  const list = animeSources();
+  const [settings, setSettings] = useState<{
+    extension: RunnerExtension;
+    source: string;
+  } | null>(null);
+  const extensionOf = (id: string) =>
+    runner.extensions.find((e) => e.sources.some((s) => s.id === id));
+  if (runner.available === false)
+    return (
+      <Empty
+        message={`Anime needs the server's extension runner${runner.error ? `: ${runner.error}` : "."}`}
+      />
+    );
+  if (!list.length) {
+    return (
+      <Empty message="No anime sources yet. Add an Aniyomi extension repo under Extensions → Anime extension repos, then install anime extensions from the Extensions list.">
+        <Link to="/browse/tab/extensions?kind=anime" className="btn tonal">
+          <Icon name="extension" /> Extensions
+        </Link>
+      </Empty>
+    );
+  }
+  return (
+    <div className="list">
+      {list.map((s) => (
+        <div
+          key={s.id}
+          className="row"
+          onClick={() => nav(animeSourcePath(s.id))}
+        >
+          {/* the extension's icon from its repo, as for manga sources */}
+          <SourceIcon
+            source={{ extensionId: `runner:${s.info.pkg}`, name: s.name }}
+          />
+          <div className="body">
+            <div className="primary-text">{animeSourceName(s.id)}</div>
+            <div className="secondary-text">
+              {s.lang === "all" ? "Multi" : s.lang.toUpperCase()}
+              {s.nsfw && <span className="error-text"> · 18+</span>}
+            </div>
+          </div>
+          {s.supportsLatest && (
+            <button
+              className="btn small text"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                nav(`${animeSourcePath(s.id)}?mode=latest`);
+              }}
+            >
+              Latest
+            </button>
+          )}
+          {s.info.configurable && (
+            <IconButton
+              icon="settings"
+              label="Source settings"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                const extension = extensionOf(s.id);
+                if (extension) setSettings({ extension, source: s.id });
+              }}
+            />
+          )}
+        </div>
+      ))}
+      {settings && (
+        <RunnerExtensionSettings
+          extension={settings.extension}
+          source={settings.source}
+          onClose={() => setSettings(null)}
+        />
+      )}
     </div>
   );
 }
