@@ -50,9 +50,22 @@ object TwSocial {
         companion object {
             fun from(o: JSONObject) = Series(
                 o.optString("sourceId"), o.optString("url"), o.optString("title"),
-                o.optString("thumbnailUrl").ifBlank { null }, o.optString("author").ifBlank { null },
+                coverUrl(o.optString("thumbnailUrl")), o.optString("author").ifBlank { null },
                 o.optString("sourceName").ifBlank { null }, o.optString("kind", "manga"),
             )
+
+            /**
+             * The cover's own address. What the website shares is its server's cover proxy
+             * ("/ext/sources/<id>/cover?url=…", "/ext/anime/…/cover?url=…"), which only a browser on that site can
+             * load; the app loads the real cover itself (with the source's headers, or through your server).
+             */
+            fun coverUrl(stored: String?): String? {
+                if (stored.isNullOrBlank()) return null
+                if (!stored.startsWith("/ext/")) return stored
+                val q = stored.substringAfter("?", "")
+                val url = q.split('&').firstOrNull { it.startsWith("url=") }?.removePrefix("url=") ?: return null
+                return runCatching { java.net.URLDecoder.decode(url, "UTF-8") }.getOrNull()?.takeIf { it.startsWith("http") }
+            }
         }
     }
 
