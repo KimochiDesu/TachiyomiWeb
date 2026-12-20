@@ -8,6 +8,8 @@ import { adminApi, inviteLink, type Invite, type Overview } from '../lib/admin';
 import { formatBytes, formatDate, formatTime } from '../lib/format';
 import { errorMessage, toast } from '../lib/store';
 import { Avatar } from './AccountSettings';
+import { PersonNote } from '../components/PersonNote';
+import { useSocial } from '../lib/social';
 
 const HOURS = [3, 6, 12, 24, 48];
 const USES = [1, 2, 3, 5, 10, 25];
@@ -92,6 +94,8 @@ export default function Admin() {
   const [invites, setInvites] = useState<Invite[] | null>(null);
   const [newInvite, setNewInvite] = useState(false);
   const [busy, setBusy] = useState('');
+  const social = useSocial();
+  const [noteFor, setNoteFor] = useState<{ id: string; name: string } | null>(null);
 
   const load = useCallback(() => {
     adminApi.overview().then(
@@ -160,6 +164,7 @@ export default function Admin() {
               <Row
                 key={u.id}
                 lead={<Avatar user={u} size={36} />}
+                onClick={social.available && u.id !== social.me ? () => setNoteFor({ id: u.id, name: u.displayName || u.name }) : undefined}
                 title={
                   <>
                     {u.displayName || u.name}
@@ -176,6 +181,11 @@ export default function Admin() {
                         : 'library not checked yet'
                       : 'library updates off'}
                     {u.updates.devices ? ` · ${u.updates.devices} device${u.updates.devices === 1 ? '' : 's'} with notifications` : ''}
+                    {social.notes[u.id] && (
+                      <span className="person-note-preview">
+                        <Icon name="sticky_note_2" /> {social.notes[u.id]}
+                      </span>
+                    )}
                   </>
                 }
               />
@@ -354,6 +364,11 @@ export default function Admin() {
             ))}
           </Card>
         </div>
+      )}
+      {noteFor && (
+        <Dialog small title={`Note about ${noteFor.name}`} onClose={() => setNoteFor(null)} actions={<button className="btn text" onClick={() => setNoteFor(null)}>Done</button>}>
+          <PersonNote personId={noteFor.id} autoFocus />
+        </Dialog>
       )}
       {newInvite && (
         <NewInviteDialog

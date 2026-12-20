@@ -85,6 +85,8 @@ export interface SocialState {
   invites: Party[];
   /** conversations that don't notify (a person's id, or EVERYONE); shared with the app through the server */
   mutes: string[];
+  /** your own notes about other people (only you see them): person id -> text */
+  notes: Record<string, string>;
   /** who's typing where: conversation -> { from, until } */
   typing: Record<string, { from: string; until: number }>;
   /** the server's own emojis */
@@ -181,6 +183,7 @@ export const socialStore = createStore<SocialState>({
   open: null,
   invites: [],
   mutes: [],
+  notes: {},
   typing: {},
   emojis: [],
 });
@@ -208,7 +211,7 @@ export function personById(id: string) {
 export async function loadSocial() {
   try {
     const s = await call('GET', '/state');
-    socialStore.set((prev) => ({ ...prev, ...s, invites: s.invites ?? [], mutes: s.mutes ?? [], emojis: s.emojis ?? [], available: true, loaded: true }));
+    socialStore.set((prev) => ({ ...prev, ...s, invites: s.invites ?? [], mutes: s.mutes ?? [], notes: s.notes ?? {}, emojis: s.emojis ?? [], available: true, loaded: true }));
   } catch {
     socialStore.set((prev) => ({ ...prev, available: false, loaded: true }));
   }
@@ -303,6 +306,9 @@ function onEvent(e: MessageEvent) {
       break;
     case 'mutes':
       socialStore.set((p) => ({ ...p, mutes: ev.mutes ?? [] }));
+      break;
+    case 'notes':
+      socialStore.set((p) => ({ ...p, notes: ev.notes ?? {} }));
       break;
     case 'read':
       socialStore.set((p) => ({ ...p, conversations: p.conversations.map((c) => (c.with === ev.with ? { ...c, unread: 0, mentions: 0 } : c)) }));
@@ -530,6 +536,12 @@ export async function setMuted(withId: string, muted: boolean) {
     socialStore.set((p) => ({ ...p, mutes: before }));
     throw e;
   }
+}
+
+/** Your personal note about someone (empty removes it); only you see it, on all your devices. */
+export async function setNote(personId: string, text: string) {
+  const r = await call<{ notes: Record<string, string> }>('POST', '/note', { user: personId, text });
+  socialStore.set((p) => ({ ...p, notes: r.notes }));
 }
 
 export function closeThread() {

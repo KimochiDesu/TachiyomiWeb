@@ -35,6 +35,7 @@ import { Avatar } from './AccountSettings';
 import { EmojiGlyph, EmojiPicker } from '../components/EmojiPicker';
 import { loadEmoji, onlyEmoji, rememberEmoji, replaceShortcodes, searchEmoji, useEmojiData } from '../lib/emoji';
 import { deleteMessage, imageUrl, reactToMessage, uploadImage, type Message } from '../lib/social';
+import { PersonNote } from '../components/PersonNote';
 
 type Tab = 'foryou' | 'chat' | 'sent';
 
@@ -130,6 +131,7 @@ function ProfileDialog() {
           @{p.name} · {lastSeenText(p)}
         </div>
       </div>
+      {!mine && <PersonNote personId={p.id} />}
     </Dialog>
   );
 }

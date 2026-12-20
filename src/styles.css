@@ -2063,3 +2063,51 @@ kbd {
   color: var(--primary);
   letter-spacing: 1px;
 }
+
+/* personal notes about people (profile dialog, admin page) */
+.person-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+}
+.person-note-label {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.person-note-state {
+  margin-left: auto;
+  font-weight: 400;
+}
+.person-note textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 72px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--outline-variant, var(--outline));
+  background: var(--surface-container, transparent);
+  color: var(--on-surface);
+  font: inherit;
+  font-size: 14px;
+}
+.person-note textarea:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: -1px;
+}
+.person-note-preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 4px;
+  font-style: italic;
+  white-space: pre-wrap;
+}
+.person-note-preview .material-symbols-outlined,
+.person-note-preview .icon {
+  font-size: 16px;
+}

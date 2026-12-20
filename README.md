@@ -48,7 +48,8 @@ browser on any computer, on a tablet, or for your family, each with their own li
   together in a watch party (play, pause and seek reach everyone in it, on the website and in the app).
   Recommendations, messages and watch party invites come as notifications (web push on the website, Android
   notifications in the app), and any conversation can be muted, on either side, without losing its messages.
-  Read receipts, typing, Like / Added it on recommendations, profiles with downloadable pictures, and reports
+  Read receipts, typing, Like / Added it on recommendations, profiles with downloadable pictures, a personal
+  note on anyone's profile that only you see (also shown on the admin page), and reports
   of messages or people that go to the server's admins. The chat works like Discord's: pictures (pasted or
   attached), reactions with any emoji, an emoji picker and `:shortcodes:`, the server's own emojis that admins
   add, and @mentions in Everyone.

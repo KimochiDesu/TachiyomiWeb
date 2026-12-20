@@ -66,6 +66,7 @@ const KEEP_MESSAGES = 500; // per conversation
 const KEEP_REPORTS = 500;
 const KEEP_EXTENSION_REQUESTS = 300;
 const MAX_REASON = 500;
+const MAX_PERSON_NOTE = 2000;
 const REACTIONS = ['like', 'added'];
 const MESSAGES_PER_MINUTE = 30;
 const EVERYONE = 'everyone';
@@ -101,6 +102,8 @@ function load() {
   data.reads ??= {};
   data.lastSeen ??= {};
   data.mutes ??= {};
+  /** personal notes about other people, seen only by whoever wrote them: { userId: { otherId: text } } */
+  data.notes ??= {};
   data.reports ??= [];
   /** [{ id, kind, pkg, name, lang, version, iconUrl, repoUrl, by: [userId], notes: { userId: text }, at, status, done?, doneBy? }] */
   data.extensionRequests ??= [];
@@ -533,6 +536,7 @@ export async function handleSocial(req, res, path) {
         sent: data.shares.filter((s) => s.from === me).sort((a, b) => b.at - a.at).slice(0, 100),
         conversations: conversations(me),
         mutes: data.mutes[me] ?? [],
+        notes: data.notes[me] ?? {},
         // admins see the reports (and how many are open)
         admin: !!req.user?.admin,
         openReports: req.user?.admin ? data.reports.filter((r) => r.status === 'open').length : 0,
@@ -749,6 +753,22 @@ export async function handleSocial(req, res, path) {
       save();
       emit(me, { type: 'mutes', mutes: list });
       return send(res, 200, { mutes: list });
+    }
+
+    if (parts[0] === 'note' && m === 'POST') {
+      const b = await readJson(req);
+      const other = accounts().find((u) => u.id === b.user && u.id !== me)?.id;
+      if (!other) return send(res, 404, { error: 'No such account' });
+      const text = typeof b.text === 'string' ? b.text.trim().slice(0, MAX_PERSON_NOTE) : '';
+      const notes = { ...(data.notes[me] ?? {}) };
+      if (text) notes[other] = text;
+      else delete notes[other];
+      if (Object.keys(notes).length) data.notes[me] = notes;
+      else delete data.notes[me];
+      save();
+      // your other tabs and devices
+      emit(me, { type: 'notes', notes });
+      return send(res, 200, { notes });
     }
 
     if (parts[0] === 'party') return await handleParty(req, res, me, parts);
