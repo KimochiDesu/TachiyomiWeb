@@ -49,14 +49,16 @@ browser on any computer, on a tablet, or for your family, each with their own li
   Every series and anime page has **Comments** shared by everyone on your server: one thread per series, whichever
   source you read it from, with replies, reactions, @mentions, spoiler tags, editing, and reports. Replies and
   mentions notify you, and the notification opens the series with its comments. People delete their own comments;
-  admins can delete any (on the website for now: the Android app doesn't show comments yet).
+  admins can delete any (on the website for now: the Android app doesn't show comments yet). Social's **Comments**
+  tab lists the newest comments on every series, or only on the ones in your library.
   Recommendations, messages and watch party invites come as notifications (web push on the website, Android
-  notifications in the app), and any conversation can be muted, on either side, without losing its messages.
+  notifications in the app, Windows notifications in the Windows app while it runs), and any conversation can be muted, on either side, without losing its messages.
   Read receipts, typing, Like / Added it on recommendations, profiles with downloadable pictures, a personal
   note on anyone's profile that only you see (also shown on the admin page), and reports
   of messages or people that go to the server's admins. The chat works like Discord's: pictures (pasted or
-  attached), reactions with any emoji, an emoji picker and `:shortcodes:`, the server's own emojis that admins
-  add, and @mentions in Everyone.
+  attached), replies to a message, reactions with any emoji, an emoji picker and `:shortcodes:`, the server's own
+  emojis that admins add, and @mentions in Everyone. Conversations show a line between days, and the time under the
+  last of a run of messages (the others on hover).
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.
@@ -271,6 +273,8 @@ updates must be signed with the same key. It installs over the earlier WebView a
 Unzip it anywhere and run `TachiyomiWeb.exe`; it asks for your server's address on first start. Uses the WebView2
 runtime built into Windows 10/11. Change the server from the window menu (Alt+Space or right-click the title bar) or with
 Ctrl+Shift+S, F11 is full screen, and when the server can't be reached it says so, with **Try again** and **Change server**.
+Turn on notifications in Social (or Settings → Library) and new chapters, recommendations, messages and comment replies
+show up as Windows notifications while the app runs and isn't in front; clicking one brings the app up on that page.
 
 ### Building the Windows programs
 

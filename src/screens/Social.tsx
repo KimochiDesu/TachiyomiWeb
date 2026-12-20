@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/manga';
 import { Dialog, Empty, Icon, IconButton, OverflowMenu, Spinner, Tabs, TopBar } from '../components/ui';
@@ -35,9 +35,10 @@ import { Avatar } from './AccountSettings';
 import { EmojiGlyph, EmojiPicker } from '../components/EmojiPicker';
 import { loadEmoji, onlyEmoji, rememberEmoji, replaceShortcodes, searchEmoji, useEmojiData } from '../lib/emoji';
 import { deleteMessage, imageUrl, reactToMessage, uploadImage, type Message } from '../lib/social';
+import { CommentFeed } from '../components/CommentFeed';
 import { PersonAvatar, Reactions, reportStore, RichText, showProfile } from '../components/SocialBits';
 
-type Tab = 'foryou' | 'chat' | 'sent';
+type Tab = 'foryou' | 'chat' | 'comments' | 'sent';
 
 function timeText(at: number) {
   const d = new Date(at);
@@ -72,6 +73,7 @@ export default function Social() {
         tabs={[
           { value: 'foryou', label: 'For you', count: unseen || undefined },
           { value: 'chat', label: 'Chat', count: unread || undefined },
+          { value: 'comments', label: 'Comments' },
           { value: 'sent', label: 'Sent' },
         ]}
       />
@@ -89,6 +91,8 @@ export default function Social() {
         </>
       ) : tab === 'sent' ? (
         <ShareList shares={s.sent} />
+      ) : tab === 'comments' ? (
+        <CommentFeed />
       ) : (
         <Chat />
       )}
@@ -241,23 +245,31 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
     );
   }
   return (
-    <div className="list container" style={{ maxWidth: 820 }}>
+    <div className="share-grid container">
       {shares.map((sh) => {
         const who = personById(incoming ? sh.from : sh.to);
+        const tag = [sh.series.kind === 'anime' ? 'Anime' : 'Manga', sh.series.sourceName].filter(Boolean).join(' · ');
         return (
-          <div key={sh.id} className={`row share-row${incoming && !sh.seen ? ' unseen' : ''}`} onClick={() => open(sh)}>
+          <div
+            key={sh.id}
+            className={`share-card${incoming && !sh.seen ? ' unseen' : ''}`}
+            role="button"
+            tabIndex={0}
+            onClick={() => open(sh)}
+            onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open(sh)}
+          >
             <Cover src={sh.series.thumbnailUrl} className="cover share-cover" />
-            <div className="body">
-              <div className="primary-text" style={{ whiteSpace: 'normal' }}>
-                {sh.series.title}
-              </div>
-              <div className="secondary-text" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+            <div className="share-body">
+              <div className="share-title">{sh.series.title}</div>
+              <div className="share-tag">{tag}</div>
+              <div className="share-who">
                 <PersonAvatar person={who} size={20} />
                 <span>
                   {incoming ? 'From' : 'To'} {personName(who)} · {timeText(sh.at)}
                 </span>
               </div>
-              {sh.note && <div className="share-note">“{sh.note}”</div>}
+              {sh.note && <div className="share-quote">{sh.note}</div>}
+              <span style={{ flex: 1 }} />
               {incoming ? (
                 <div className="share-reactions" onClick={(e) => e.stopPropagation()}>
                   <button className={`chip${sh.reaction === 'like' ? ' selected' : ''}`} aria-pressed={sh.reaction === 'like'} onClick={() => react(sh, 'like')}>
@@ -267,18 +279,16 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
                     <Icon name="library_add_check" filled={sh.reaction === 'added'} /> Added it
                   </button>
                 </div>
+              ) : sh.reaction ? (
+                <div className="secondary-text small-text share-reaction">
+                  <Icon name={sh.reaction === 'added' ? 'library_add_check' : 'thumb_up'} filled /> {personName(who)} {sh.reaction === 'added' ? 'added it' : 'liked it'}
+                </div>
               ) : (
-                sh.reaction && (
-                  <div className="secondary-text small-text share-reaction">
-                    <Icon name={sh.reaction === 'added' ? 'library_add_check' : 'thumb_up'} filled /> {personName(who)} {sh.reaction === 'added' ? 'added it' : 'liked it'}
-                  </div>
-                )
-              )}
-              {(sh.series.sourceName || sh.series.kind === 'anime') && (
-                <div className="secondary-text small-text">{[sh.series.kind === 'anime' ? 'Anime' : '', sh.series.sourceName].filter(Boolean).join(' · ')}</div>
+                <div className="secondary-text small-text">{sh.seen ? `${personName(who)} saw it` : 'Not seen yet'}</div>
               )}
             </div>
             <IconButton
+              className="share-close"
               icon="close"
               label={incoming ? 'Remove' : 'Take back'}
               onClick={(e) => {
@@ -302,6 +312,10 @@ function Chat() {
     if (current) openThread(current).catch((e) => toast(errorMessage(e)));
     return () => closeThread();
   }, [current]);
+  // a wide screen has room for both: Everyone opens instead of an empty side (a phone shows the list first)
+  useEffect(() => {
+    if (!current && matchMedia('(min-width: 761px)').matches) select(EVERYONE);
+  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const others = s.people
     .filter((p) => p.id !== s.me)
@@ -423,6 +437,19 @@ function PersonRow({
   );
 }
 
+/** "Today", "Yesterday", "Monday" (this week), else the date: the line between days in a conversation */
+function dayLabel(at: number) {
+  const d = new Date(at);
+  const today = new Date();
+  const days = Math.round((new Date(today.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86400e3);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return d.toLocaleDateString([], { weekday: 'long' });
+  return d.toLocaleDateString([], { month: 'long', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+}
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
+
 function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const s = useSocial();
   const messages = s.threads[withId];
@@ -434,6 +461,8 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const lastMine = messages ? [...messages].reverse().find((m) => m.from === s.me)?.id : undefined;
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  useEffect(() => setReplyTo(null), [withId]);
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   // @mentions in Everyone: who matches what's typed after the @ before the cursor
@@ -520,9 +549,10 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
     setBusy(true);
     try {
       const image = picture ? await uploadImage(picture.file) : undefined;
-      await sendMessage(withId, t, image);
+      await sendMessage(withId, t, image, replyTo?.id);
       setText('');
       setPicture(null);
+      setReplyTo(null);
     } catch (e) {
       toast(errorMessage(e));
     } finally {
@@ -574,16 +604,43 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           messages.map((m, i) => {
             const mine = m.from === s.me;
             const prev = messages[i - 1];
-            const showName = withId === EVERYONE && !mine && prev?.from !== m.from;
+            const next = messages[i + 1];
+            const newDay = !prev || !sameDay(prev.at, m.at);
+            const showName = withId === EVERYONE && !mine && (prev?.from !== m.from || newDay);
+            // the time shows under the last of a run (same person, a few minutes apart); the others on hover
+            const lastOfRun = !next || next.from !== m.from || next.at - m.at > 5 * 60e3 || !sameDay(m.at, next.at);
             const jumbo = !!m.text && onlyEmoji(m.text);
             return (
-              <div key={m.id} className={`bubble-row${mine ? ' mine' : ''}`}>
+              <Fragment key={m.id}>
+              {newDay && (
+                <div className="day-sep" role="separator">
+                  <span>{dayLabel(m.at)}</span>
+                </div>
+              )}
+              <div id={`msg-${m.id}`} className={`bubble-row${mine ? ' mine' : ''}`}>
                 <div className="bubble-stack">
                   <div
                     className={`bubble${mine ? ' mine' : ''}${m.mentions?.includes(s.me) ? ' mentions-me' : ''}${m.image ? ' has-image' : ''}${jumbo ? ' jumbo' : ''}`}
                     title={new Date(m.at).toLocaleString()}
                   >
                     {showName && <div className="bubble-name">{personName(personById(m.from))}</div>}
+                    {m.reply && (
+                      <button
+                        type="button"
+                        className="bubble-reply"
+                        onClick={() => {
+                          const el = document.getElementById(`msg-${m.reply!.id}`);
+                          if (!el) return toast('That message is no longer here');
+                          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                          el.classList.remove('flash');
+                          void el.offsetWidth;
+                          el.classList.add('flash');
+                        }}
+                      >
+                        <b>{m.reply.from === s.me ? 'You' : personName(personById(m.reply.from))}</b>
+                        <span>{m.reply.text}</span>
+                      </button>
+                    )}
                     {m.image && (
                       <button type="button" className="bubble-image" onClick={() => setViewer(m.image!)} aria-label="Open the picture">
                         <img src={imageUrl(m.image)} alt="Picture" loading="lazy" />
@@ -594,11 +651,19 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                         <RichText text={m.text} me={s.me} mentions={withId === EVERYONE} jumbo={jumbo} />
                       </span>
                     )}
-                    <span className="bubble-time">{timeText(m.at)}</span>
+                    <span className={`bubble-time${lastOfRun ? '' : ' quiet'}`}>{clock(m.at)}</span>
                   </div>
                   <Reactions m={m} me={s.me} onToggle={(e) => reactToMessage(withId, m.id, e).catch((err) => toast(errorMessage(err)))} />
                 </div>
                 <div className="bubble-actions">
+                  <IconButton
+                    icon="reply"
+                    label="Reply"
+                    onClick={() => {
+                      setReplyTo(m);
+                      box.current?.focus();
+                    }}
+                  />
                   <IconButton
                     icon="add_reaction"
                     label="Add a reaction"
@@ -618,6 +683,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                 </div>
                 {mine && m.id === seenId && <div className="bubble-seen">{m.id === lastMine ? 'Seen' : `Seen up to here`}</div>}
               </div>
+              </Fragment>
             );
           })
         )}
@@ -692,6 +758,16 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
               </div>
             </div>
           ))}
+        </div>
+      )}
+      {replyTo && (
+        <div className="reply-bar">
+          <Icon name="reply" />
+          <div className="body">
+            <div className="small-text">Replying to {replyTo.from === s.me ? 'yourself' : personName(personById(replyTo.from))}</div>
+            <div className="secondary-text reply-bar-text">{replyTo.text || '📷 Picture'}</div>
+          </div>
+          <IconButton icon="close" label="Cancel the reply" onClick={() => setReplyTo(null)} />
         </div>
       )}
       <form
@@ -784,6 +860,11 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                 setNoSuggest(true);
                 return;
               }
+            }
+            if (e.key === 'Escape' && replyTo) {
+              e.preventDefault();
+              setReplyTo(null);
+              return;
             }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();

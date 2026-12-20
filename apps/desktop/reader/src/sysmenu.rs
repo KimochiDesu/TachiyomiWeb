@@ -1,5 +1,6 @@
 //! Windows: Reload, Full screen, Open in browser and Change server in the window menu (Alt+Space or
-//! right-click the title bar), like the C# app had.
+//! right-click the title bar), like the C# app had. Also tells the app when its window comes to the front or
+//! leaves it (WM_ACTIVATE: tao's focus events don't come while the web view has the keyboard).
 
 use std::sync::OnceLock;
 
@@ -8,7 +9,7 @@ use tao::platform::windows::WindowExtWindows;
 use tao::window::Window;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
-use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, GetSystemMenu, MF_SEPARATOR, MF_STRING, WM_SYSCOMMAND};
+use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, GetSystemMenu, MF_SEPARATOR, MF_STRING, WM_ACTIVATE, WM_SYSCOMMAND};
 
 use crate::{MenuCommand, UserEvent};
 
@@ -40,6 +41,13 @@ pub fn install(window: &Window, proxy: EventLoopProxy<UserEvent>) {
 }
 
 unsafe extern "system" fn subclass(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if msg == WM_ACTIVATE {
+        // low word: 0 = deactivated; high word: minimized
+        let active = (wparam & 0xFFFF) != 0 && (wparam >> 16) & 0xFFFF == 0;
+        if let Some(Ok(p)) = PROXY.get().map(|p| p.lock()) {
+            let _ = p.send_event(UserEvent::Active(active));
+        }
+    }
     if msg == WM_SYSCOMMAND {
         // the low four bits of a system command are Windows' own
         let cmd = match wparam & !0xF {

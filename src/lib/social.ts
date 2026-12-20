@@ -5,6 +5,7 @@ import { animeSourceName } from '../sources/anime';
 import { sourceName } from '../sources';
 import { accountStore } from './account';
 import { createStore, toast } from './store';
+import { inDesktopApp, showLiveNotification } from './serverUpdates';
 
 export const EVERYONE = 'everyone';
 
@@ -50,6 +51,8 @@ export interface Message {
   image?: string;
   /** emoji (or :name: of the server's own) -> who reacted */
   reactions?: Record<string, string[]>;
+  /** what it replies to (a short copy) */
+  reply?: { id: string; from: string; text: string };
 }
 
 /** One of the server's own emojis, used as :name: */
@@ -309,8 +312,13 @@ function onEvent(e: MessageEvent) {
       break;
     case 'comment':
       upsertComment(ev.key, ev.comment);
+      commentChanges.set((n) => n + 1);
+      break;
+    case 'notify':
+      showLiveNotification(ev.notification);
       break;
     case 'comment-deleted':
+      commentChanges.set((n) => n + 1);
       commentsStore.set((all) => (all[ev.key] ? { ...all, [ev.key]: all[ev.key].filter((x) => x.id !== ev.id) } : all));
       break;
     case 'comment-reaction':
@@ -353,13 +361,24 @@ function onEvent(e: MessageEvent) {
 
 /** This tab, to the server: while one of your tabs is on screen, Social's notifications don't go to your devices. */
 const TAB = Math.random().toString(36).slice(2, 12);
-const onScreen = () => (document.visibilityState === 'visible' ? 1 : 0);
+// in the Windows app, a window behind others still counts as visible: there only the focused window is on screen
+// (the app says when its window gains or loses focus: its web view always thinks it has it)
+const onScreen = () => {
+  if (document.visibilityState !== 'visible') return 0;
+  if (!inDesktopApp()) return 1;
+  const f = (window as { __twFocused?: boolean }).__twFocused;
+  return (f ?? document.hasFocus()) ? 1 : 0;
+};
 
 /** Connects while signed in to a server with accounts; you show as online while a tab is open. */
 export function startSocial() {
-  document.addEventListener('visibilitychange', () => {
+  const report = () => {
     if (events) call('POST', '/visible', { tab: TAB, visible: !!onScreen() }).catch(() => {});
-  });
+  };
+  document.addEventListener('visibilitychange', report);
+  if (inDesktopApp()) {
+    addEventListener('tw-focus', report);
+  }
   const go = () => {
     const a = accountStore.get();
     if (!a.loaded || !a.me || events) return;
@@ -473,6 +492,28 @@ export interface Comment {
   deleted?: boolean;
   mentions?: string[];
   reactions?: Record<string, string[]>;
+}
+
+/** A comment in Social's Comments tab: with its series. */
+export interface FeedComment {
+  key: string;
+  title: string;
+  kind: 'manga' | 'anime';
+  thumbnailUrl: string | null;
+  /** opens the series at its comments */
+  link: string;
+  comment: Comment;
+}
+
+/** goes up with every comment posted, edited or deleted anywhere (the Comments tab reloads) */
+export const commentChanges = createStore(0);
+
+export const loadCommentFeed = () => call<{ comments: FeedComment[] }>('GET', '/comments/feed').then((r) => r.comments);
+
+/** A series' thread key, as the server makes it: its kind and its title, folded (case, accents, punctuation). */
+export function threadKeyOf(kind: 'manga' | 'anime', title: string) {
+  const folded = title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return `${kind}:${folded}`;
 }
 
 /** the comment threads loaded in this tab: thread key -> comments (kept current by the server's events) */
@@ -611,8 +652,8 @@ export function closeThread() {
   socialStore.set((p) => ({ ...p, open: null }));
 }
 
-export async function sendMessage(to: string, text: string, image?: string) {
-  const r = await call<{ message: Message }>('POST', '/messages', { to, text, image });
+export async function sendMessage(to: string, text: string, image?: string, replyTo?: string) {
+  const r = await call<{ message: Message }>('POST', '/messages', { to, text, image, replyTo });
   socialStore.set((p) => {
     const thread = p.threads[to] ?? [];
     return thread.some((m) => m.id === r.message.id) ? p : { ...p, threads: { ...p.threads, [to]: [...thread, r.message] } };

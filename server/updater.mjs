@@ -244,13 +244,28 @@ async function doRun(only) {
   );
 }
 
+// Everything sent to an account also goes to its open pages (Social's live connection, see server/social.mjs): the
+// Windows app shows them itself, as web push doesn't reach an app's web view.
+const live = new Set();
+/** Called with every notification for an account, whether or not one of its devices signed up for web push. */
+export const onNotification = (fn) => live.add(fn);
+const tellLive = (name, message) => {
+  for (const fn of live) {
+    try {
+      fn(name, message);
+    } catch {}
+  }
+};
+
 async function notify(name, prefs, r) {
   const top = [...r.series].sort((a, b) => b.count - a.count);
   const body = top
     .slice(0, 4)
     .map((s) => `${s.title}${s.count > 1 ? ` (${s.count})` : ''}`)
     .join(', ') + (top.length > 4 ? ` and ${top.length - 4} more` : '');
-  await pushAll(name, prefs, { title: `${r.newChapters} new chapter${r.newChapters === 1 ? '' : 's'}`, body, url: '/updates', tag: 'library-update' });
+  const message = { title: `${r.newChapters} new chapter${r.newChapters === 1 ? '' : 's'}`, body, url: '/updates', tag: 'library-update' };
+  tellLive(name, message);
+  await pushAll(name, prefs, message);
 }
 
 // ---------- web push (RFC 8291 encryption, RFC 8292 VAPID), with node's crypto ----------
@@ -330,7 +345,9 @@ async function pushAll(name, prefs, message) {
 /** A notification to every device of an account that signed up for them (Social's, in server/social.mjs). */
 export async function pushToAccount(name, message) {
   const prefs = readPrefs(name);
-  if (!prefs.push?.length || prefs.social === false) return 0;
+  if (prefs.social === false) return 0;
+  tellLive(name, message);
+  if (!prefs.push?.length) return 0;
   return pushAll(name, prefs, message);
 }
 

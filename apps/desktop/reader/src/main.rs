@@ -37,6 +37,10 @@ pub enum UserEvent {
     /// A link to the server opened as a new window: load it here.
     Navigate(String),
     Menu(MenuCommand),
+    /// The window came to the front (true) or left it (Windows only).
+    Active(bool),
+    /// A page finished loading: it's told whether the window is in front.
+    Loaded,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -78,6 +82,8 @@ struct App {
     fullscreen: bool,
     /// Full screen because a page element asked (a video), not F11.
     element_fullscreen: bool,
+    /// The window is in front (Windows tells; elsewhere assumed).
+    active: bool,
 }
 
 fn main() {
@@ -125,9 +131,10 @@ fn main() {
     {
         sysmenu::install(&window, proxy.clone());
         watch_navigation_errors(&webview, proxy.clone());
+        allow_notifications(&webview, server.clone());
     }
 
-    let mut app = App { window, webview, server, fullscreen: false, element_fullscreen: false };
+    let mut app = App { window, webview, server, fullscreen: false, element_fullscreen: false, active: cfg!(not(windows)) };
     match app.server() {
         Some(u) => app.go(&u),
         None => app.ask_server(""),
@@ -154,17 +161,30 @@ fn window_icon() -> Option<tao::window::Icon> {
 }
 
 fn build_webview(window: &Window, context: &mut WebContext, proxy: &EventLoopProxy<UserEvent>, server: Server) -> wry::Result<WebView> {
-    let (p1, p2, p3, p4) = (proxy.clone(), proxy.clone(), proxy.clone(), proxy.clone());
+    let (p1, p2, p3, p4, p5) = (proxy.clone(), proxy.clone(), proxy.clone(), proxy.clone(), proxy.clone());
     let own = server.clone();
     let own2 = server;
     let current = |s: &Server| s.lock().ok().and_then(|g| g.clone());
-    WebViewBuilder::new_with_web_context(context)
+    #[allow(unused_mut)]
+    let mut builder = WebViewBuilder::new_with_web_context(context);
+    // debug builds: TW_DEVTOOLS_PORT opens the web view to automated tests (wry's own arguments kept)
+    #[cfg(all(windows, debug_assertions))]
+    if let Some(port) = std::env::var("TW_DEVTOOLS_PORT").ok().filter(|p| p.parse::<u16>().is_ok()) {
+        use wry::WebViewBuilderExtWindows;
+        builder = builder.with_additional_browser_args(format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"));
+    }
+    builder
         .with_background_color((0x1b, 0x1b, 0x1f, 0xff))
         .with_initialization_script(INIT_SCRIPT)
         .with_devtools(cfg!(debug_assertions))
         .with_hotkeys_zoom(true)
         .with_ipc_handler(move |req| {
             let _ = p1.send_event(UserEvent::Ipc(req.body().clone()));
+        })
+        .with_on_page_load_handler(move |e, _| {
+            if matches!(e, wry::PageLoadEvent::Finished) {
+                let _ = p5.send_event(UserEvent::Loaded);
+            }
         })
         .with_document_title_changed_handler(move |t| {
             let _ = p2.send_event(UserEvent::Title(t));
@@ -182,6 +202,39 @@ fn build_webview(window: &Window, context: &mut WebContext, proxy: &EventLoopPro
             NewWindowResponse::Deny
         })
         .build(window)
+}
+
+/// Lets the server's pages show notifications (Social and new chapters, sent over its live connection while the
+/// app runs, since web push doesn't reach an app's web view). Asked once by the page; other sites are left alone.
+#[cfg(windows)]
+fn allow_notifications(webview: &WebView, server: Server) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::{take_pwstr, PermissionRequestedEventHandler};
+    use windows_core::PWSTR;
+    use wry::WebViewExtWindows;
+
+    let core = webview.webview();
+    let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+        let mut uri = PWSTR::null();
+        // SAFETY: args is a live COM object for the duration of this callback; the out pointers are locals, and
+        // take_pwstr frees the string WebView2 allocated.
+        unsafe {
+            args.PermissionKind(&mut kind)?;
+            args.Uri(&mut uri)?;
+        }
+        let uri = take_pwstr(uri);
+        let own = server.lock().ok().and_then(|g| g.clone());
+        if kind == COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS && is_own(own.as_ref(), &uri) {
+            // SAFETY: as above.
+            unsafe { args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)? };
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    // SAFETY: core is the window's live ICoreWebView2; the handler is reference-counted by WebView2.
+    let _ = unsafe { core.add_PermissionRequested(&handler, &mut token) };
 }
 
 /// Whether `url` is on the server (same host and port), and so stays in the window.
@@ -205,6 +258,10 @@ pub fn parse_server(text: &str) -> Result<Url, &'static str> {
 }
 
 impl App {
+    fn tell_active(&self) {
+        let _ = self.webview.evaluate_script(&format!("window.__twFocused={};dispatchEvent(new Event('tw-focus'))", self.active));
+    }
+
     fn server(&self) -> Option<Url> {
         self.server.lock().ok().and_then(|g| g.clone())
     }
@@ -218,6 +275,13 @@ impl App {
                 let _ = self.webview.load_url(&url);
             }
             UserEvent::Menu(c) => self.command(c),
+            // the page can't tell (WebView2 says it has focus even minimized or behind other windows): the server
+            // sends notifications only while the window isn't in front
+            UserEvent::Active(a) => {
+                self.active = a;
+                self.tell_active();
+            }
+            UserEvent::Loaded => self.tell_active(),
             UserEvent::Ipc(m) => match m.as_str() {
                 "retry" => {
                     if let Some(u) = self.server() {
@@ -225,6 +289,11 @@ impl App {
                     }
                 }
                 "server" | "key:server" => self.command(MenuCommand::Server),
+                // a notification was clicked: bring the window forward
+                "focus" => {
+                    self.window.set_minimized(false);
+                    self.window.set_focus();
+                }
                 "key:browser" => self.command(MenuCommand::Browser),
                 "key:F5" => self.command(MenuCommand::Reload),
                 "key:F11" => {

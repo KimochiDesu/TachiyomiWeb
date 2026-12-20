@@ -8,7 +8,8 @@
 //   POST   /__social/shares/<id>/react       { reaction: 'like'|'added'|null }  the person it was sent to answers
 //   DELETE /__social/shares/<id>
 //   GET    /__social/messages?with=<userId|everyone>   { messages, read }  read: when the other person last read it
-//   POST   /__social/messages                { to: userId|'everyone', text, image? }  in Everyone, @name mentions someone
+//   POST   /__social/messages                { to: userId|'everyone', text, image?, replyTo? }  in Everyone, @name mentions
+//                                            someone; replyTo: a message of the conversation (copied in as reply)
 //   DELETE /__social/messages/<id>?with=<userId|everyone>   your own message (event 'message-deleted')
 //   POST   /__social/messages/<id>/react     { with, emoji }  add or take back a reaction (event 'message-reaction')
 //   POST   /__social/images                  a picture (PNG, JPEG, WebP or GIF) to send: { id }; then send it in a message
@@ -33,6 +34,8 @@
 //   PATCH  /__social/comments/<id>           { key, text, spoiler? }  your own (event 'comment')
 //   DELETE /__social/comments/<id>?key=<key> your own, or any for admins (event 'comment-deleted')
 //   POST   /__social/comments/<id>/react     { key, emoji }  (event 'comment-reaction')
+//   GET    /__social/comments/feed           the newest 100 comments on any series { comments: [{ key, title, kind,
+//                                            thumbnailUrl, link, comment }] }
 //   POST   /__social/party                   { to: [userId], series, episode: { url, name, number }, state?, note? }  a watch party
 //   GET    /__social/party/<id>
 //   POST   /__social/party/<id>/join | leave
@@ -52,7 +55,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { listUsers } from './users.mjs';
-import { pushToAccount } from './updater.mjs';
+import { onNotification, pushToAccount } from './updater.mjs';
 import { imageType, isAnimated, readBody } from './account.mjs';
 
 const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'social.json');
@@ -219,6 +222,12 @@ function person(u) {
 function emit(userId, event) {
   for (const res of streams.get(userId) ?? []) res.write(`data: ${JSON.stringify(event)}\n\n`);
 }
+
+// notifications reach the account's open pages too (the Windows app shows them: no web push in its web view)
+onNotification((name, notification) => {
+  const u = accounts().find((x) => x.name === name);
+  if (u) emit(u.id, { type: 'notify', notification });
+});
 
 function emitAll(event, except) {
   for (const id of streams.keys()) if (id !== except) emit(id, event);
@@ -401,6 +410,16 @@ const commentSent = new Map(); // userId -> recent comment times
 
 async function handleComments(req, res, me, parts, url, admin) {
   const m = req.method;
+  // the newest comments on every series, for Social's Comments tab
+  if (parts[1] === 'feed' && m === 'GET') {
+    const all = [];
+    for (const [key, list] of Object.entries(data.comments)) {
+      const t = data.commentThreads[key];
+      for (const c of list) if (!c.deleted) all.push({ key, title: t?.title ?? '', kind: t?.kind ?? 'manga', thumbnailUrl: t?.series?.thumbnailUrl ?? null, link: threadLink(key), comment: c });
+    }
+    all.sort((a, b) => b.comment.at - a.comment.at);
+    return send(res, 200, { comments: all.slice(0, 100) });
+  }
   if (!parts[1] && m === 'GET') {
     const key = threadKey(url.searchParams.get('kind'), url.searchParams.get('title'));
     if (!key) return send(res, 400, { error: 'Which series?' });
@@ -1156,6 +1175,12 @@ export async function handleSocial(req, res, path) {
       const mentions = to === EVERYONE ? mentionsIn(text, me) : [];
       if (mentions.length) message.mentions = mentions;
       const list = (data.messages[key] ??= []);
+      // a reply carries a short copy of what it answers (in the same conversation), shown even if that one goes
+      if (typeof b.replyTo === 'string') {
+        const orig = list.find((x) => x.id === b.replyTo);
+        if (!orig) return send(res, 404, { error: 'The message you replied to is gone' });
+        message.reply = { id: orig.id, from: orig.from, text: (orig.text || (orig.image ? '📷 Picture' : '')).slice(0, 200) };
+      }
       list.push(message);
       if (list.length > KEEP_MESSAGES) for (const old of list.splice(0, list.length - KEEP_MESSAGES)) dropImage(old.image);
       (data.reads[me] ??= {})[key] = now;

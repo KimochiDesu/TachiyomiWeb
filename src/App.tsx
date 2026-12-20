@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { lazy, Suspense, useEffect } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Hotkeys } from './components/Hotkeys';
 import { Icon, SnackbarHost, Spinner } from './components/ui';
 import { db } from './db';
@@ -62,6 +62,7 @@ const TOP_LEVEL = ['/library', '/updates', '/history', '/browse', '/anime', '/so
 export default function App() {
   useApplyTheme();
   const location = useLocation();
+  const navigate = useNavigate();
   const { downloadedOnly, incognito } = useSettings();
   const social = useSocialBadge();
   const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading').count(), []) ?? 0;
@@ -82,6 +83,12 @@ export default function App() {
     startSync();
     wrapDirectCoverUrls().catch((e) => console.warn('cover links', e));
   }, []);
+  // a clicked notification (the Windows app shows them itself) opens what it's about
+  useEffect(() => {
+    const go = (e: Event) => navigate((e as CustomEvent<string>).detail);
+    window.addEventListener('tw-navigate', go);
+    return () => window.removeEventListener('tw-navigate', go);
+  }, [navigate]);
   // re-render screens when server-run extensions are installed or removed
   runnerStore.use();
 

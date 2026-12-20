@@ -30,7 +30,8 @@ export const toasts = createStore<Toast[]>([]);
 let toastId = 0;
 export function toast(message: string, action?: Toast['action'], ms = 3500) {
   const id = ++toastId;
-  toasts.set((t) => [...t.slice(-2), { id, message, action }]);
+  // the same message again replaces the one showing instead of stacking up
+  toasts.set((t) => [...t.filter((x) => x.message !== message).slice(-2), { id, message, action }]);
   setTimeout(() => toasts.set((t) => t.filter((x) => x.id !== id)), ms);
 }
 
