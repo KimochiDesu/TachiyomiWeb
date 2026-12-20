@@ -208,6 +208,11 @@ function emitAll(event, except) {
   for (const id of streams.keys()) if (id !== except) emit(id, event);
 }
 
+/** Whether an account has a tab open now, and when it last used the site (for the admin page). */
+export function presence(id) {
+  return { online: online(id), lastSeen: lastSeen.get(id) ?? 0 };
+}
+
 /** Remember that this account is using the site (any signed-in request). */
 export function touchSocial(user) {
   if (user?.id) lastSeen.set(user.id, Date.now());

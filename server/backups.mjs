@@ -92,6 +92,33 @@ function prune() {
 }
 
 /** Starts the daily schedule: a backup at BACKUP_HOUR, and one at start if today's is missing and that hour has passed. */
+/** The backups there are, newest first: { name, at, size }, and when the next one is made (0: off). */
+export function listBackups() {
+  const list = [];
+  try {
+    for (const name of readdirSync(DIR)) {
+      const dir = join(DIR, name);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(name) || !statSync(dir).isDirectory()) continue;
+      let size = 0;
+      const walk = (p) => {
+        for (const f of readdirSync(p)) {
+          const st = statSync(join(p, f));
+          if (st.isDirectory()) walk(join(p, f));
+          else size += st.size;
+        }
+      };
+      walk(dir);
+      list.push({ name, at: statSync(dir).mtimeMs, size });
+    }
+  } catch {}
+  list.sort((a, b) => b.name.localeCompare(a.name));
+  const off = process.env.BACKUPS === '0';
+  const next = new Date();
+  next.setHours(HOUR, 0, 0, 0);
+  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+  return { backups: list, keep: KEEP, nextAt: off ? 0 : next.getTime(), off };
+}
+
 export function startBackups() {
   if (process.env.BACKUPS === '0') return;
   const check = () => {

@@ -1,5 +1,6 @@
 // Settings → Account: your picture, display name, sign-in name and password; admins also manage accounts.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { CheckRow, ConfirmDialog, Dialog, Icon, Spinner } from '../components/ui';
 import { accountApi, accountStore, avatarUrl, prepareAvatar, signOut, type AccountUser, type AppDevice, type Me } from '../lib/account';
 import { errorMessage, toast } from '../lib/store';
@@ -250,6 +251,7 @@ type Open =
 
 export default function AccountSettings() {
   const { me, admin, accounts, loaded } = accountStore.use();
+  const nav = useNavigate();
   const [users, setUsers] = useState<AccountUser[] | null>(null);
   const [apps, setApps] = useState<AppDevice[] | null>(null);
   const [open, setOpen] = useState<Open>(null);
@@ -384,6 +386,7 @@ export default function AccountSettings() {
             />
           ))}
           <Row icon="person_add" title="Add account" sub="Only admins can add accounts" onClick={() => show('add')} />
+          <Row icon="add_link" title="Invite someone" sub="A link they open to make their own account" onClick={() => nav('/more/admin')} />
           <p className="small-text muted section">
             Everyone has their own library, history and reading progress. Extensions are shared; only admins install and remove them.
           </p>

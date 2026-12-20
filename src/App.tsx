@@ -43,6 +43,8 @@ const MigrateSource = lazy(() => import('./screens/MigrateSource'));
 const Settings = lazy(() => import('./screens/Settings'));
 const Social = lazy(() => import('./screens/Social'));
 const Stats = lazy(() => import('./screens/Stats'));
+const Admin = lazy(() => import('./screens/Admin'));
+const Calendar = lazy(() => import('./screens/Calendar'));
 
 const TABS = [
   { to: '/library', icon: 'collections_bookmark', label: 'Library' },
@@ -116,6 +118,7 @@ export default function App() {
           <Route path="/" element={<Navigate to="/library" replace />} />
           <Route path="/library" element={<Library />} />
           <Route path="/updates" element={<Updates />} />
+          <Route path="/updates/calendar" element={<Calendar />} />
           <Route path="/history" element={<HistoryScreen />} />
           <Route path="/browse" element={<Browse />} />
           <Route path="/browse/tab/:tab" element={<Browse />} />
@@ -145,6 +148,7 @@ export default function App() {
           <Route path="/more/downloads" element={<Downloads />} />
           <Route path="/more/categories" element={<Categories />} />
           <Route path="/more/stats" element={<Stats />} />
+          <Route path="/more/admin" element={<Admin />} />
           <Route path="/more/settings" element={<Settings />} />
           <Route path="/more/settings/:section" element={<Settings />} />
           <Route path="/more/about" element={<About />} />

@@ -25,6 +25,8 @@ import {
 import { useWatchParty } from "../lib/watchParty";
 import { airPlayPossible, castWithGoogle, googleCastPossible, loadGoogleCast, showAirPlay } from "../lib/cast";
 import { ShareDialog } from "../components/ShareDialog";
+import { SwitchSourceDialog } from "../components/SwitchSource";
+import { switchAnime } from "../lib/switchSource";
 import { PartyChat } from "../components/PartyChat";
 import { useSettings } from "../settings";
 import {
@@ -87,6 +89,7 @@ export default function Watch() {
   const [choice, setChoice] = useState<Choice | null>(null);
   const [play, setPlay] = useState<PlayInfo | null>(null);
   const [error, setError] = useState<string>();
+  const [switching, setSwitching] = useState(false);
   const [loading, setLoading] = useState("");
   const [panel, setPanel] = useState<
     "servers" | "subtitles" | "subStyle" | "audio" | "speed" | null
@@ -628,7 +631,34 @@ export default function Watch() {
           </Link>
         }
         subtitle={episodeLabel(episode)}
+        actions={
+          <IconButton
+            icon="swap_horiz"
+            label="Find on another source"
+            onClick={() => setSwitching(true)}
+          />
+        }
       />
+      {switching && (
+        <SwitchSourceDialog
+          kind="anime"
+          series={anime}
+          number={episode.episodeNumber}
+          label={episodeLabel(episode)}
+          reason={error ?? (source ? undefined : "its source isn't installed")}
+          onClose={() => setSwitching(false)}
+          onPick={async (alt, move) => {
+            const r = await switchAnime(anime, episode, alt, move);
+            setSwitching(false);
+            if (move) toast(`Moved to ${alt.sourceName}`);
+            if (r.episodeId) nav(watchPath(r.episodeId), { replace: true });
+            else {
+              toast(`${alt.sourceName} doesn't have this episode: here are its episodes`, undefined, 6000);
+              nav(animePath(r.seriesId), { replace: true });
+            }
+          }}
+        />
+      )}
       {inviting && (
         <ShareDialog
           items={[animeSeriesOf(anime)]}
@@ -696,12 +726,18 @@ export default function Watch() {
                 />
               ))}
             </video>
-            {(loading || error) && (
+            {(loading || error || !source) && (
               <div className="watch-overlay">
-                {error ? (
+                {error || !source ? (
                   <div className="watch-error">
                     <Icon name="error" />
-                    <div>{error}</div>
+                    <div>{error ?? "This show's source isn't installed."}</div>
+                    <button
+                      className="btn filled"
+                      onClick={() => setSwitching(true)}
+                    >
+                      <Icon name="swap_horiz" /> Find on another source
+                    </button>
                     {hosters && hosters.length > 0 && (
                       <button
                         className="btn tonal"

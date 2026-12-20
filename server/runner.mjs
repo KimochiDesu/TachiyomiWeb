@@ -207,6 +207,12 @@ async function listWithOrigins() {
   return (await res.json()).map((e) => ({ ...e, repoUrl: origins[e.pkg] ?? null }));
 }
 
+/** Source id -> name, for every source of the installed extensions (manga and anime). */
+export async function sourceNames() {
+  if (!(await whenReady(5_000))) return new Map();
+  return new Map((await listWithOrigins()).flatMap((e) => (e.sources ?? []).map((s) => [String(s.id), s.name])));
+}
+
 /** A source's filter list as the runner describes it (src/sources/runner.ts RFilter[]), or null if it can't say. */
 const filterCache = new Map(); // sourceId -> { at, list }
 export async function sourceFilters(sourceId) {
@@ -257,6 +263,34 @@ export async function runnerCover(kind, sourceId, coverUrl) {
     if (kept) return kept;
     throw e;
   }
+}
+
+/** The runner's state for the admin page: status, when it started, restarts and how much memory it uses. */
+export function runnerInfo() {
+  let memory = null;
+  try {
+    // Linux (the Docker image): the Java process' resident memory
+    const m = /VmRSS:\s+(\d+) kB/.exec(readFileSync(`/proc/${child?.pid}/status`, 'utf8'));
+    if (m) memory = Number(m[1]) * 1024;
+  } catch {}
+  return { status: state.status, error: state.error || null, startedAt: state.startedAt, restarts: state.restarts, memory, memoryLimit: process.env.RUNNER_MEMORY ?? '512m' };
+}
+
+// ---------- requests that failed ----------
+// The last source requests the runner couldn't answer (a site that's down, changed or blocks the server), for the
+// admin page. Only the source, what was asked and when: not the series or who asked.
+const failures = [];
+const OPS = /^\/(sources|anime)\/(-?\d+)\/(\w+)$/;
+function recordFailure(path, status, error) {
+  const m = OPS.exec(path);
+  if (!m || m[3] === 'cover' || m[3] === 'image') return;
+  failures.unshift({ at: Date.now(), kind: m[1] === 'anime' ? 'anime' : 'manga', sourceId: m[2], op: m[3], status, error: error ? String(error).slice(0, 200) : null });
+  failures.length = Math.min(failures.length, 300);
+}
+/** The failures of the last `hours`, newest first. */
+export function recentFailures(hours = 24) {
+  const since = Date.now() - hours * 36e5;
+  return failures.filter((f) => f.at >= since);
 }
 
 /** For the server's own jobs (library updates): a JSON call to the runner, as the website makes it. */
@@ -391,6 +425,17 @@ export async function handleRunner(req, res) {
       if (path === '/extensions/uninstall') delete origins[origin.pkg];
       writeOrigins(origins);
     }
+    if (upstream.status >= 500) {
+      // read the error to keep it (a short JSON answer); the person who asked gets it as it was
+      const text = await upstream.text().catch(() => '');
+      let error = text;
+      try {
+        error = JSON.parse(text).error ?? text;
+      } catch {}
+      recordFailure(path, upstream.status, error);
+      res.writeHead(upstream.status, headers);
+      return void res.end(text);
+    }
     res.writeHead(upstream.status, headers);
     if (!upstream.body) return res.end();
     const reader = upstream.body.getReader();
@@ -402,6 +447,7 @@ export async function handleRunner(req, res) {
     res.end();
   } catch (e) {
     if (e.name === 'AbortError') return void res.end();
+    recordFailure(path, 502, e.cause?.code ?? e.message);
     if (!res.headersSent) sendJson(res, 502, { error: `Extension runner error: ${e.cause?.code ?? e.message}` });
     else res.end();
   }

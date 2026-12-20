@@ -10,6 +10,9 @@ import { errorMessage, toast } from '../lib/store';
 import { setSettings, useSettings, type ReaderBg, type ScaleType, type Settings, type TapLayout } from '../settings';
 import { getSource } from '../sources';
 import { backTo } from '../lib/navHistory';
+import { SwitchSourceDialog } from '../components/SwitchSource';
+import { switchManga } from '../lib/switchSource';
+import { chapterNumberText } from '../lib/format';
 import './reader.css';
 
 type Mode = Exclude<ReadingMode, 'default'>;
@@ -79,6 +82,7 @@ export default function Reader() {
   const [order, setOrder] = useState<Chapter[]>([]);
   const [pages, setPages] = useState<string[] | null>(null);
   const [error, setError] = useState<string>();
+  const [switching, setSwitching] = useState(false);
   const [page, setPage] = useState(0); // index into pages; pages.length = "next chapter" transition
   const [menu, setMenu] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -432,7 +436,32 @@ export default function Reader() {
               </button>
             )}
           </div>
+          {manga && chapter && (
+            <button className="btn filled" onClick={() => setSwitching(true)}>
+              <Icon name="swap_horiz" /> Find on another source
+            </button>
+          )}
         </div>
+      )}
+      {switching && manga && chapter && (
+        <SwitchSourceDialog
+          kind="manga"
+          series={manga}
+          number={chapter.chapterNumber}
+          label={chapter.chapterNumber >= 0 ? `Chapter ${chapterNumberText(chapter.chapterNumber)}` : chapter.name}
+          reason={error}
+          onClose={() => setSwitching(false)}
+          onPick={async (alt, move) => {
+            const r = await switchManga(manga, chapter, alt, move);
+            setSwitching(false);
+            if (move) toast(`Moved to ${alt.sourceName}`);
+            if (r.chapterId) nav(readerPath(r.chapterId), { replace: true });
+            else {
+              toast(`${alt.sourceName} doesn't have this chapter: here are its chapters`, undefined, 6000);
+              nav(mangaPath(r.seriesId), { replace: true });
+            }
+          }}
+        />
       )}
       {!error && !pages && (
         <div className="reader-center">
@@ -529,6 +558,7 @@ export default function Reader() {
               />
             )}
             {sourceUrl && <IconButton icon="public" label="Open in browser" onClick={() => window.open(sourceUrl, '_blank', 'noopener')} />}
+            {manga && chapter && <IconButton icon="swap_horiz" label="Find on another source" onClick={() => setSwitching(true)} />}
           </div>
           <div className="reader-bottom">
             <div className="reader-slider">

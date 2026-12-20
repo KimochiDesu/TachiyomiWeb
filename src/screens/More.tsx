@@ -19,7 +19,7 @@ export function LogoHeader() {
 export default function More() {
   const nav = useNavigate();
   const st = useSettings();
-  const { me } = accountStore.use();
+  const { me, admin } = accountStore.use();
   const [version] = useVersionInfo();
   const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading', 'error').count(), []) ?? 0;
   const item = (icon: string, label: string, to: string, sub?: string) => (
@@ -81,6 +81,7 @@ export default function More() {
       {item('label', 'Categories', '/more/categories')}
       {item('query_stats', 'Statistics', '/more/stats')}
       {item('settings_backup_restore', 'Data and storage', '/more/settings/data')}
+      {me && admin && item('admin_panel_settings', 'Admin', '/more/admin', 'Server, accounts, invite links, extension updates')}
       <div className="divider" />
       {item('settings', 'Settings', '/more/settings')}
       {item('info', 'About', '/more/about')}

@@ -10,7 +10,8 @@
 //
 // A WEB_PASSWORD from before accounts existed becomes the admin account on first start.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { getUser, migrateFromPassword, readUsers, userForAppToken, verifyPassword } from './users.mjs';
+import { handleInvite } from './invites.mjs';
+import { getUser, listUsers, migrateFromPassword, readUsers, userForAppToken, verifyPassword } from './users.mjs';
 
 const COOKIE = 'tw_session';
 /** not secret: the account's permanent id, so the page knows which account it's signed in to before it talks to the server */
@@ -165,6 +166,20 @@ export async function checkAccess(req, res) {
     }
     res.writeHead(303, { Location: safeNext, 'Set-Cookie': sessionCookies(req, newSession(data.secret, user), user.id) });
     res.end();
+    return false;
+  }
+  // an invite link (server/invites.mjs): makes an account without being signed in
+  if (url.pathname.startsWith('/__invite/') && (req.method === 'GET' || req.method === 'POST')) {
+    const addr = clientAddress(req);
+    await handleInvite(req, res, url.pathname.slice('/__invite/'.length), {
+      signIn: (user) => res.setHeader('Set-Cookie', sessionCookies(req, newSession(readUsers().secret, user), user.id)),
+      tooMany: () => tooManyFailures(addr),
+      recordFailure: () => recordFailure(addr),
+      nameOf: (id) => {
+        const u = listUsers().find((x) => x.id === id);
+        return u ? u.displayName || u.name : '';
+      },
+    });
     return false;
   }
   if (url.pathname === '/__logout') {

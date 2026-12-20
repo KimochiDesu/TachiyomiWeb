@@ -32,6 +32,10 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **A website** in the style of Tachiyomi: library, updates, history, a paged and webtoon reader (with zoom and keyboard
   shortcuts), downloads, categories, saved searches, a feed, and **See recommendations** (from AniList, MangaUpdates
   and MyAnimeList, as in the app). It installs as an app from the browser too.
+- **Release calendar** (Updates → calendar button): when each series in your library will likely have its next chapter
+  or episode, guessed from how often it has come out.
+- **Find on another source**: when a chapter or episode won't load, look for the same series on your other sources,
+  see which of them have that chapter or episode, and read or watch it there once, or move the library entry there for good.
 - **Real Tachiyomi extensions**, run by the server from the extension repos you add, shared by everyone on it.
 - **Anime** (since 1.2.0): Aniyomi anime extensions, with an anime library (categories, filters, sorting, Continue
   watching), new episodes in Updates, history and a player (MP4 and HLS, servers and qualities, subtitles with your
@@ -51,7 +55,10 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.
-- **Accounts**: everyone on the server has their own library; admins add people.
+- **Accounts**: everyone on the server has their own library; admins add people, or send an **invite link** that
+  lets someone make their own account.
+- **An admin page** (More → Admin): accounts and who's online, the extension runner, sources that failed today, storage,
+  backups, invite links, and **extension updates** that the server installs by itself.
 - **Your data stays with you**: everything lives in one folder on your server, backed up every night.
 - Backups are compatible with Mihon and Tachiyomi (`.tachibk`), so you can bring your library along.
 - **New chapters, found for you**: the server checks everyone's library on its own and can send notifications.
@@ -149,6 +156,8 @@ Then open `http://<server>:8080` on any device.
 | `PUSH_CONTACT` | the repo's address | Contact (`mailto:` or `https:`) sent to browser push services with new chapter notifications |
 | `UPDATE_CHECK` | `1` | Checks GitHub once a day for a new release of Tachiyomi Web and tells admins; `0` turns it off |
 | `SYNC_DEBUG` | `0` | `1` logs every sync of the Android app (whole or only the changes, and its size) |
+| `EXT_AUTO_UPDATE` | `1` | The server updates extensions by itself when their repo has a newer build (how often is set on the admin page); `0` turns it off |
+| `APP_DOWNLOAD_URL` | the latest GitHub release | Where invite links send people for the Android app |
 | `FLARESOLVERR_URL` | none | A [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) endpoint (e.g. `http://127.0.0.1:8191/v1`) for sites behind Cloudflare's browser check |
 
 ## Extensions
@@ -165,6 +174,10 @@ Their repos publish only Android `.apk` files, so the server turns the APK into 
 one (after checking its signature). Videos play through your server.
 The Android app installs the same anime extensions on the phone itself (switch to Anime, then Browse → Extensions;
 anime extension stores are listed there too) and plays videos with its own player; its anime library syncs with the website through your account.
+
+**Updates by themselves**: every 12 hours (3 hours to 2 days, on the admin page) the server reads the repos the
+installed extensions came from and installs any newer build, with the same signature check. Admins get a notification,
+and More → Admin lists what was updated and anything that couldn't be.
 
 Limits compared to the Android app:
 
@@ -183,7 +196,11 @@ without accounts the site is open to anyone who can reach it.
 
 In the app, **More → Settings → Account** lets everyone change their profile picture (animated GIF, WebP and PNG pictures up to 10 MB stay animated), display name, sign-in name and
 password. Admins also see every account there and can add accounts, set a new password, rename, make or remove admins,
-and remove accounts. Only admins can add accounts; there is no sign-up page. The same can be done from a terminal:
+and remove accounts. Only admins can add accounts; there is no open sign-up page. Instead of typing someone's password
+for them, an admin can make an **invite link** (More → Admin → Invite links, or **Invite someone** in Account): it makes
+1 to 25 accounts and works for 1 to 30 days, and the admin can take it back. Whoever opens it picks their own name and
+password and is signed in; the page also shows the server's address and a link to the Android app, to sign in there
+too. Accounts made this way aren't admins. The same can be done from a terminal:
 
 ```sh
 node server/users.mjs add alex            # asks for a password; the first account is an admin

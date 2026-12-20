@@ -173,19 +173,26 @@ function MangaUpdates({ tabs }: { tabs: React.ReactNode }) {
               : undefined
           }
           actions={
-            update.running ? (
+            <>
               <IconButton
-                icon="close"
-                label="Cancel update"
-                onClick={cancelLibraryUpdate}
+                icon="calendar_month"
+                label="Release calendar"
+                onClick={() => nav("/updates/calendar")}
               />
-            ) : (
-              <IconButton
-                icon="refresh"
-                label="Update library"
-                onClick={() => updateLibrary()}
-              />
-            )
+              {update.running ? (
+                <IconButton
+                  icon="close"
+                  label="Cancel update"
+                  onClick={cancelLibraryUpdate}
+                />
+              ) : (
+                <IconButton
+                  icon="refresh"
+                  label="Update library"
+                  onClick={() => updateLibrary()}
+                />
+              )}
+            </>
           }
         />
       )}
@@ -410,12 +417,19 @@ function AnimeUpdates({ tabs }: { tabs: React.ReactNode }) {
           checking ? `Checking for new episodes ${checking}` : undefined
         }
         actions={
-          <IconButton
-            icon="refresh"
-            label="Check for new episodes"
-            disabled={!!checking}
-            onClick={check}
-          />
+          <>
+            <IconButton
+              icon="calendar_month"
+              label="Release calendar"
+              onClick={() => nav("/updates/calendar?kind=anime")}
+            />
+            <IconButton
+              icon="refresh"
+              label="Check for new episodes"
+              disabled={!!checking}
+              onClick={check}
+            />
+          </>
         }
       />
       {tabs}

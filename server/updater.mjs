@@ -370,6 +370,12 @@ function status(name) {
   };
 }
 
+/** An account's library updates as the admin page shows them. */
+export function updateStatus(name) {
+  const p = readPrefs(name);
+  return { enabled: p.enabled && process.env.SERVER_UPDATES !== '0', lastRun: p.lastRun ?? 0, lastResult: p.lastResult ? { ...p.lastResult, series: undefined } : null, devices: p.push.length };
+}
+
 /** /__account/updates and /__account/push; true when it handled the request. */
 export async function handleUpdates(req, res, path) {
   if (!/^\/__account\/(updates|push)(\/|$)/.test(path)) return false;
