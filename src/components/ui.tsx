@@ -214,6 +214,7 @@ export function Dialog({
   onClose,
   small,
   flush,
+  className,
 }: {
   title?: ReactNode;
   children?: ReactNode;
@@ -221,12 +222,13 @@ export function Dialog({
   onClose: () => void;
   small?: boolean;
   flush?: boolean;
+  className?: string;
 }) {
   useEscape(onClose);
   return createPortal(
     <>
       <div className="scrim" onClick={onClose} />
-      <div className={`dialog${small ? ' small' : ''}`} role="dialog" aria-modal>
+      <div className={`dialog${small ? ' small' : ''}${className ? ` ${className}` : ''}`} role="dialog" aria-modal>
         {title && <h2>{title}</h2>}
         <div className={`dialog-body${flush ? ' flush' : ''}`}>{children}</div>
         {actions && <div className="actions">{actions}</div>}

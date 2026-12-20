@@ -32,6 +32,7 @@ import { globalSearchPath, mangaPath, readerPath, recommendationsPath, sourcePat
 import { errorMessage, toast } from '../lib/store';
 import { accountStore } from '../lib/account';
 import { seriesOf } from '../lib/social';
+import { CommentsPanel, useComments, useCommentsOpen } from '../components/Comments';
 import { ShareDialog } from '../components/ShareDialog';
 import { useSettings } from '../settings';
 import { getSource, sourceName } from '../sources';
@@ -79,6 +80,8 @@ export default function MangaDetails() {
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<null | 'sheet' | 'categories' | 'edit' | 'cover' | 'deleteLocal' | 'unmerge' | 'share'>(null);
+  const comments = useComments('manga', manga?.title);
+  const [commentsOpen, setCommentsOpen] = useCommentsOpen();
   const accounts = accountStore.use();
   const { toggle: toggleFavorite, dialog: favDialog } = useFavoriteToggle();
   const source = manga ? getSource(manga.sourceId) : undefined;
@@ -227,6 +230,9 @@ export default function MangaDetails() {
           <ActionButton icon="edit" label="Edit" onClick={() => setDialog('edit')} />
           <ActionButton icon="merge_type" label={isMerged ? `Merged (${manga.merged!.length + 1})` : 'Merge'} active={isMerged} onClick={() => nav(`/migrate/${encodeURIComponent(manga.id)}?merge=1`)} />
           {accounts.me && manga.sourceId !== '0' && <ActionButton icon="share" label="Share" onClick={() => setDialog('share')} />}
+          {comments.available && manga.sourceId !== '0' && (
+            <ActionButton icon="forum" label={comments.count ? `Comments (${comments.count})` : 'Comments'} onClick={() => setCommentsOpen(true)} />
+          )}
         </div>
 
         {info.description && (
@@ -348,6 +354,9 @@ export default function MangaDetails() {
       )}
       {dialog === 'edit' && <EditInfoDialog manga={manga} onClose={() => setDialog(null)} />}
       {dialog === 'share' && <ShareDialog items={[seriesOf(manga)]} onClose={() => setDialog(null)} />}
+      {commentsOpen && comments.available && manga.sourceId !== '0' && (
+        <CommentsPanel kind="manga" title={manga.title} series={{ ...seriesOf(manga), title: manga.title, kind: 'manga' }} onClose={() => setCommentsOpen(false)} />
+      )}
       {dialog === 'cover' && <CoverDialog manga={manga} onClose={() => setDialog(null)} />}
       {dialog === 'unmerge' && (
         <UnmergeDialog manga={manga} onClose={() => setDialog(null)} />

@@ -22,6 +22,8 @@ import Reader from './screens/Reader';
 import SourceBrowse from './screens/SourceBrowse';
 import Updates from './screens/Updates';
 import { useSettings } from './settings';
+import SeriesOpen from './screens/SeriesOpen';
+import { ProfileDialog, ReportDialog } from './components/SocialBits';
 import { useApplyTheme } from './theme';
 
 // the player brings hls.js: loaded only when someone watches
@@ -144,6 +146,7 @@ export default function App() {
             element={<Watch />}
           />
           <Route path="/social" element={<Social />} />
+          <Route path="/series/open" element={<SeriesOpen />} />
           <Route path="/more" element={<More />} />
           <Route path="/more/downloads" element={<Downloads />} />
           <Route path="/more/categories" element={<Categories />} />
@@ -157,6 +160,8 @@ export default function App() {
         </Suspense>
       </main>
       <SnackbarHost />
+      <ProfileDialog />
+      <ReportDialog />
       <Hotkeys />
     </div>
   );

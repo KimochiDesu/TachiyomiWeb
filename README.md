@@ -46,6 +46,10 @@ browser on any computer, on a tablet, or for your family, each with their own li
   background checks for new episodes and AniList/MyAnimeList tracking. The anime library syncs between both.
 - **Social**: share series and anime with other people on your server, see who's online, chat, and watch an episode
   together in a watch party (play, pause and seek reach everyone in it, on the website and in the app).
+  Every series and anime page has **Comments** shared by everyone on your server: one thread per series, whichever
+  source you read it from, with replies, reactions, @mentions, spoiler tags, editing, and reports. Replies and
+  mentions notify you, and the notification opens the series with its comments. People delete their own comments;
+  admins can delete any (on the website for now: the Android app doesn't show comments yet).
   Recommendations, messages and watch party invites come as notifications (web push on the website, Android
   notifications in the app), and any conversation can be muted, on either side, without losing its messages.
   Read receipts, typing, Like / Added it on recommendations, profiles with downloadable pictures, a personal

@@ -126,7 +126,7 @@ export interface Report {
   id: string;
   from: string;
   user: string;
-  message: { id: string; text: string; at: number; conversation: string } | null;
+  message: { id: string; text: string; at: number; conversation: string; commentKey?: string; series?: string } | null;
   reason: string;
   at: number;
   status: 'open' | 'resolved' | 'dismissed';
@@ -307,6 +307,15 @@ function onEvent(e: MessageEvent) {
     case 'mutes':
       socialStore.set((p) => ({ ...p, mutes: ev.mutes ?? [] }));
       break;
+    case 'comment':
+      upsertComment(ev.key, ev.comment);
+      break;
+    case 'comment-deleted':
+      commentsStore.set((all) => (all[ev.key] ? { ...all, [ev.key]: all[ev.key].filter((x) => x.id !== ev.id) } : all));
+      break;
+    case 'comment-reaction':
+      commentsStore.set((all) => (all[ev.key] ? { ...all, [ev.key]: all[ev.key].map((x) => (x.id === ev.id ? { ...x, reactions: ev.reactions } : x)) } : all));
+      break;
     case 'notes':
       socialStore.set((p) => ({ ...p, notes: ev.notes ?? {} }));
       break;
@@ -446,8 +455,62 @@ export async function reactToShare(id: string, reaction: 'like' | 'added' | null
 }
 
 /** Tell the server's admins about an account, or one of its messages. */
-export function reportUser(user: string, reason: string, message?: string) {
-  return call('POST', '/report', { user, reason, message });
+export function reportUser(user: string, reason: string, message?: string, comment?: { id: string; key: string }) {
+  return call('POST', '/report', { user, reason, message, ...(comment ? { comment: comment.id, commentKey: comment.key } : {}) });
+}
+
+/** A comment on a series. Replies (parent set) are one level deep. */
+export interface Comment {
+  id: string;
+  from: string;
+  text: string;
+  at: number;
+  parent?: string;
+  spoiler?: boolean;
+  /** when it was last edited */
+  edited?: number;
+  /** removed, but kept for its replies */
+  deleted?: boolean;
+  mentions?: string[];
+  reactions?: Record<string, string[]>;
+}
+
+/** the comment threads loaded in this tab: thread key -> comments (kept current by the server's events) */
+export const commentsStore = createStore<Record<string, Comment[]>>({});
+
+const upsertComment = (key: string, c: Comment) =>
+  commentsStore.set((all) => {
+    const list = all[key];
+    if (!list) return all;
+    const i = list.findIndex((x) => x.id === c.id);
+    return { ...all, [key]: i < 0 ? [...list, c] : list.map((x) => (x.id === c.id ? c : x)) };
+  });
+
+/** Loads a series' comments: its thread key (one thread per kind and title, whatever the source). */
+export async function loadComments(kind: 'manga' | 'anime', title: string): Promise<string> {
+  const r = await call<{ key: string; comments: Comment[] }>('GET', `/comments?${new URLSearchParams({ kind, title })}`);
+  commentsStore.set((all) => ({ ...all, [r.key]: r.comments }));
+  return r.key;
+}
+
+export async function postComment(kind: 'manga' | 'anime', title: string, series: SharedSeries, text: string, opts: { parent?: string; spoiler?: boolean } = {}) {
+  const r = await call<{ key: string; comment: Comment }>('POST', '/comments', { kind, title, series, text, ...opts });
+  upsertComment(r.key, r.comment);
+  return r.comment;
+}
+
+export async function editComment(key: string, id: string, text: string, spoiler: boolean) {
+  const r = await call<{ comment: Comment }>('PATCH', `/comments/${encodeURIComponent(id)}`, { key, text, spoiler });
+  upsertComment(key, r.comment);
+}
+
+export async function deleteComment(key: string, id: string) {
+  await call('DELETE', `/comments/${encodeURIComponent(id)}?${new URLSearchParams({ key })}`);
+}
+
+export async function reactToComment(key: string, id: string, emoji: string) {
+  const r = await call<{ reactions: Record<string, string[]> }>('POST', `/comments/${encodeURIComponent(id)}/react`, { key, emoji });
+  commentsStore.set((all) => (all[key] ? { ...all, [key]: all[key].map((x) => (x.id === id ? { ...x, reactions: r.reactions } : x)) } : all));
 }
 
 export async function getReports(): Promise<Report[]> {

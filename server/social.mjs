@@ -17,7 +17,7 @@
 //   POST   /__social/emojis                  admins: { name, image } (an uploaded picture) a new :name:
 //   DELETE /__social/emojis/<name>           admins
 //   POST   /__social/typing                  { to: userId|'everyone' }  (event 'typing' to them, for a few seconds)
-//   POST   /__social/report                  { user, message?, reason }  to the server's admins
+//   POST   /__social/report                  { user, message? | comment? + commentKey?, reason }  to the server's admins
 //   GET    /__social/reports                 admins: the reports
 //   POST   /__social/reports/<id>            admins: { action: 'dismiss'|'resolve'|'delete-message' }
 //   POST   /__social/extension-requests      { kind, pkg, name, lang, version?, iconUrl?, repoUrl, note? }  ask the admins
@@ -26,6 +26,13 @@
 //   GET    /__social/extension-requests      admins: all of them; others: their own
 //   POST   /__social/extension-requests/<id> admins: { action: 'installed'|'dismiss' }; others: { action: 'withdraw' }
 //                                            (takes them off it). The people who asked hear when it's installed.
+//   GET    /__social/comments?kind=manga|anime&title=<title>   a series' comments { key, comments }: one thread per series
+//                                            title, so everyone reading it (from any source) sees the same comments
+//   POST   /__social/comments                { kind, title, series, text, parent?, spoiler? }  parent: a comment's id (a reply);
+//                                            @name mentions someone. Replies and mentions notify (event 'comment')
+//   PATCH  /__social/comments/<id>           { key, text, spoiler? }  your own (event 'comment')
+//   DELETE /__social/comments/<id>?key=<key> your own, or any for admins (event 'comment-deleted')
+//   POST   /__social/comments/<id>/react     { key, emoji }  (event 'comment-reaction')
 //   POST   /__social/party                   { to: [userId], series, episode: { url, name, number }, state?, note? }  a watch party
 //   GET    /__social/party/<id>
 //   POST   /__social/party/<id>/join | leave
@@ -68,6 +75,8 @@ const KEEP_EXTENSION_REQUESTS = 300;
 const MAX_REASON = 500;
 const MAX_PERSON_NOTE = 2000;
 const REACTIONS = ['like', 'added'];
+const KEEP_COMMENTS = 3000; // per series
+const COMMENTS_PER_MINUTE = 10;
 const MESSAGES_PER_MINUTE = 30;
 const EVERYONE = 'everyone';
 
@@ -102,6 +111,10 @@ function load() {
   data.reads ??= {};
   data.lastSeen ??= {};
   data.mutes ??= {};
+  /** series comments: thread key (kind:normalized title) -> [{ id, from, text, at, parent?, spoiler?, edited?, deleted?, mentions?, reactions? }] */
+  data.comments ??= {};
+  /** thread key -> { title, kind, series } (the series as last commented on, to open it from a notification) */
+  data.commentThreads ??= {};
   /** personal notes about other people, seen only by whoever wrote them: { userId: { otherId: text } } */
   data.notes ??= {};
   data.reports ??= [];
@@ -367,6 +380,155 @@ function cleanSeries(s) {
   };
 }
 
+/** One comment thread per series: its kind and its title, folded (case, accents, punctuation). */
+function threadKey(kind, title) {
+  if (typeof title !== 'string' || !title.trim() || title.length > 300) return null;
+  const folded = title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return folded ? `${kind === 'anime' ? 'anime' : 'manga'}:${folded}` : null;
+}
+
+/** where a notification about a thread opens it: the series page (added to the library of whoever opens it if needed) */
+function threadLink(key) {
+  const t = data.commentThreads[key];
+  const s = t?.series;
+  if (!s) return '/social';
+  const q = new URLSearchParams({ kind: s.kind ?? 'manga', source: s.sourceId, url: s.url, title: s.title });
+  if (s.thumbnailUrl) q.set('thumb', s.thumbnailUrl);
+  return `/series/open?${q}#comments`;
+}
+
+const commentSent = new Map(); // userId -> recent comment times
+
+async function handleComments(req, res, me, parts, url, admin) {
+  const m = req.method;
+  if (!parts[1] && m === 'GET') {
+    const key = threadKey(url.searchParams.get('kind'), url.searchParams.get('title'));
+    if (!key) return send(res, 400, { error: 'Which series?' });
+    return send(res, 200, { key, comments: data.comments[key] ?? [] });
+  }
+
+  if (!parts[1] && m === 'POST') {
+    const b = await readJson(req);
+    const key = threadKey(b.kind, b.title);
+    if (!key) return send(res, 400, { error: 'Which series?' });
+    const text = typeof b.text === 'string' ? b.text.trim() : '';
+    if (!text) return send(res, 400, { error: 'Write something first' });
+    if (text.length > MAX_TEXT) return send(res, 400, { error: `Comments are at most ${MAX_TEXT} characters` });
+    const list = (data.comments[key] ??= []);
+    let parent = null;
+    if (b.parent != null) {
+      parent = list.find((c) => c.id === b.parent && !c.parent);
+      if (!parent) return send(res, 404, { error: 'That comment is gone' });
+    }
+    const now = Date.now();
+    const recent = (commentSent.get(me) ?? []).filter((t) => now - t < 60_000);
+    if (recent.length >= COMMENTS_PER_MINUTE) return send(res, 429, { error: 'Slow down a little' });
+    commentSent.set(me, [...recent, now]);
+    const series = cleanSeries(b.series);
+    data.commentThreads[key] = { title: b.title.trim(), kind: key.split(':')[0], series: series ?? data.commentThreads[key]?.series ?? null };
+    const comment = { id: randomUUID(), from: me, text, at: now };
+    if (parent) comment.parent = parent.id;
+    if (b.spoiler) comment.spoiler = true;
+    const mentions = mentionsIn(text, me);
+    if (mentions.length) comment.mentions = mentions;
+    list.push(comment);
+    if (list.length > KEEP_COMMENTS) list.splice(0, list.length - KEEP_COMMENTS);
+    save();
+    emitAll({ type: 'comment', key, comment });
+    const title = data.commentThreads[key].title;
+    const told = new Set([me]);
+    const tell = (to, what) => {
+      if (told.has(to)) return;
+      told.add(to);
+      notify(to, `c:${key}`, () => ({
+        title: `${nameOf(me)} ${what}`,
+        body: `${title} · ${comment.spoiler ? '(spoiler)' : text.slice(0, 160)}`,
+        url: threadLink(key),
+        tag: `comments-${key}`,
+      }));
+    };
+    if (parent) tell(parent.from, 'replied to your comment');
+    for (const id of mentions) tell(id, 'mentioned you in a comment');
+    // the others in a reply thread hear about new replies too
+    if (parent) for (const c of list) if (c.parent === parent.id && c.id !== comment.id) tell(c.from, 'replied in a thread you’re in');
+    return send(res, 200, { key, comment });
+  }
+
+  const raw = m === 'POST' || m === 'PATCH' ? await readJson(req) : {};
+  const key = typeof raw.key === 'string' ? raw.key : url.searchParams.get('key');
+  const list = data.comments[key] ?? [];
+  const c = list.find((x) => x.id === parts[1]);
+  if (!c || c.deleted) return send(res, 404, { error: 'That comment is gone' });
+
+  if (parts.length === 2 && m === 'PATCH') {
+    if (c.from !== me) return send(res, 403, { error: 'You can edit only your own comments' });
+    const text = typeof raw.text === 'string' ? raw.text.trim() : '';
+    if (!text) return send(res, 400, { error: 'Write something first' });
+    if (text.length > MAX_TEXT) return send(res, 400, { error: `Comments are at most ${MAX_TEXT} characters` });
+    c.text = text;
+    c.edited = Date.now();
+    if (raw.spoiler !== undefined) {
+      if (raw.spoiler) c.spoiler = true;
+      else delete c.spoiler;
+    }
+    const mentions = mentionsIn(text, me);
+    if (mentions.length) c.mentions = mentions;
+    else delete c.mentions;
+    save();
+    emitAll({ type: 'comment', key, comment: c });
+    return send(res, 200, { comment: c });
+  }
+
+  if (parts.length === 2 && m === 'DELETE') {
+    if (c.from !== me && !admin) return send(res, 403, { error: 'You can delete only your own comments' });
+    removeComment(key, c);
+    return send(res, 200, { ok: true });
+  }
+
+  if (parts[2] === 'react' && m === 'POST') {
+    const emoji = cleanEmoji(raw.emoji);
+    if (!emoji) return send(res, 400, { error: 'Not an emoji' });
+    const r = (c.reactions ??= {});
+    const who = r[emoji] ?? [];
+    if (who.includes(me)) {
+      r[emoji] = who.filter((x) => x !== me);
+      if (!r[emoji].length) delete r[emoji];
+    } else {
+      if (!r[emoji] && Object.keys(r).length >= MAX_REACTIONS) return send(res, 400, { error: `At most ${MAX_REACTIONS} different reactions` });
+      r[emoji] = [...who, me];
+    }
+    if (!Object.keys(r).length) delete c.reactions;
+    save();
+    emitAll({ type: 'comment-reaction', key, id: c.id, reactions: c.reactions ?? {} });
+    return send(res, 200, { reactions: c.reactions ?? {} });
+  }
+  return send(res, 404, { error: 'Not found' });
+}
+
+/** A comment with replies stays as "deleted" so they keep their place; otherwise it goes. */
+function removeComment(key, c) {
+  const list = data.comments[key] ?? [];
+  const replies = !c.parent && list.some((x) => x.parent === c.id);
+  if (replies) {
+    Object.assign(c, { text: '', deleted: true });
+    delete c.reactions;
+    delete c.mentions;
+    delete c.spoiler;
+    emitAll({ type: 'comment', key, comment: c });
+  } else {
+    list.splice(list.indexOf(c), 1);
+    // a deleted parent with no replies left goes too
+    const parent = c.parent && list.find((x) => x.id === c.parent);
+    if (parent?.deleted && !list.some((x) => x.parent === parent.id)) {
+      list.splice(list.indexOf(parent), 1);
+      emitAll({ type: 'comment-deleted', key, id: parent.id });
+    }
+    emitAll({ type: 'comment-deleted', key, id: c.id });
+  }
+  if (!list.length) delete data.comments[key];
+  save();
+}
+
 function conversations(me) {
   const out = [];
   const reads = data.reads[me] ?? {};
@@ -623,6 +785,11 @@ export async function handleSocial(req, res, path) {
           if (found) message = { id: found.id, text: messageText(found), at: found.at, conversation: key === EVERYONE ? EVERYONE : 'direct' };
         }
         if (!message) return send(res, 404, { error: 'No such message' });
+      } else if (typeof b.comment === 'string' && typeof b.commentKey === 'string') {
+        const found = (data.comments[b.commentKey] ?? []).find((x) => x.id === b.comment && x.from === user.id && !x.deleted);
+        if (!found) return send(res, 404, { error: 'No such comment' });
+        const t = data.commentThreads[b.commentKey];
+        message = { id: found.id, text: found.text, at: found.at, conversation: 'comment', commentKey: b.commentKey, series: t?.title ?? '' };
       }
       if (data.reports.filter((r) => r.from === me && nowMs() - r.at < 3600e3).length >= 20) return send(res, 429, { error: 'Too many reports: try again later' });
       const report = { id: randomUUID(), from: me, user: user.id, message, reason, at: nowMs(), status: 'open' };
@@ -724,7 +891,11 @@ export async function handleSocial(req, res, path) {
       const r = data.reports.find((x) => x.id === parts[1]);
       if (!r || m !== 'POST') return send(res, 404, { error: 'No such report' });
       const b = await readJson(req);
-      if (b.action === 'delete-message' && r.message) {
+      if (b.action === 'delete-message' && r.message?.conversation === 'comment') {
+        const c = (data.comments[r.message.commentKey] ?? []).find((x) => x.id === r.message.id);
+        if (c && !c.deleted) removeComment(r.message.commentKey, c);
+        r.status = 'resolved';
+      } else if (b.action === 'delete-message' && r.message) {
         for (const [key, list] of Object.entries(data.messages)) {
           const i = list.findIndex((x) => x.id === r.message.id);
           if (i < 0) continue;
@@ -772,6 +943,8 @@ export async function handleSocial(req, res, path) {
     }
 
     if (parts[0] === 'party') return await handleParty(req, res, me, parts);
+
+    if (parts[0] === 'comments') return await handleComments(req, res, me, parts, url, !!req.user?.admin);
 
     if (parts[0] === 'share' && m === 'POST') {
       const b = await readJson(req);

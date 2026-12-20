@@ -33,6 +33,7 @@ import {
 import { formatDate } from "../lib/format";
 import { accountStore } from "../lib/account";
 import { animeSeriesOf } from "../lib/social";
+import { CommentsPanel, useComments, useCommentsOpen } from "../components/Comments";
 import { ShareDialog } from "../components/ShareDialog";
 import { errorMessage, toast } from "../lib/store";
 import { useSettings } from "../settings";
@@ -58,6 +59,8 @@ export default function AnimeDetails() {
   const [expanded, setExpanded] = useState(false);
   const [picking, setPicking] = useState<"add" | "set" | null>(null);
   const [sharing, setSharing] = useState(false);
+  const comments = useComments("anime", anime?.title);
+  const [commentsOpen, setCommentsOpen] = useCommentsOpen();
   const accounts = accountStore.use();
   const hasCategories =
     (useLiveQuery(() => db.animeCategories.count(), []) ?? 0) > 0;
@@ -190,6 +193,14 @@ export default function AnimeDetails() {
           onClose={() => setSharing(false)}
         />
       )}
+      {commentsOpen && comments.available && (
+        <CommentsPanel
+          kind="anime"
+          title={anime.title}
+          series={{ ...animeSeriesOf(anime), title: anime.title, kind: "anime" }}
+          onClose={() => setCommentsOpen(false)}
+        />
+      )}
       {picking && (
         <CategoryPickerDialog
           anime
@@ -294,6 +305,26 @@ export default function AnimeDetails() {
           >
             <Icon name="share" />
             Share
+          </button>
+        )}
+        {comments.available && (
+          <button
+            className="action-btn"
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 4,
+              padding: "8px 4px",
+              borderRadius: 12,
+              fontSize: 12,
+              color: "var(--on-surface-variant)",
+            }}
+            onClick={() => setCommentsOpen(true)}
+          >
+            <Icon name="forum" />
+            {comments.count ? `Comments (${comments.count})` : "Comments"}
           </button>
         )}
       </div>
