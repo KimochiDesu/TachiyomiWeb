@@ -57,7 +57,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.
 - **Accounts**: everyone on the server has their own library; admins add people, or send an **invite link** that
-  lets someone make their own account.
+  lets someone make their own account (the page also gives the server address and links to the Android and Windows apps).
 - **An admin page** (More → Admin): accounts and who's online, the extension runner, sources that failed today, storage,
   backups, invite links, and **extension updates** that the server installs by itself.
 - **Your data stays with you**: everything lives in one folder on your server, backed up every night.
@@ -159,6 +159,7 @@ Then open `http://<server>:8080` on any device.
 | `SYNC_DEBUG` | `0` | `1` logs every sync of the Android app (whole or only the changes, and its size) |
 | `EXT_AUTO_UPDATE` | `1` | The server updates extensions by itself when their repo has a newer build (how often is set on the admin page); `0` turns it off |
 | `APP_DOWNLOAD_URL` | the latest GitHub release | Where invite links send people for the Android app |
+| `DESKTOP_DOWNLOAD_URL` | the latest GitHub release | Where invite links send people for the Windows app (the viewer) |
 | `FLARESOLVERR_URL` | none | A [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) endpoint (e.g. `http://127.0.0.1:8191/v1`) for sites behind Cloudflare's browser check |
 
 ## Extensions

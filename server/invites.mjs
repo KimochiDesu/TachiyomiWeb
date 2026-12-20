@@ -20,6 +20,8 @@ const KEEP_OLD = 7 * 864e5;
 const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
 // where the Android app is downloaded (APP_DOWNLOAD_URL to point elsewhere)
 const APP_URL = process.env.APP_DOWNLOAD_URL || 'https://github.com/KimochiDesu/TachiyomiWeb/releases/latest';
+// where the Windows app (the viewer, not the server) is downloaded (DESKTOP_DOWNLOAD_URL to point elsewhere)
+const DESKTOP_URL = process.env.DESKTOP_DOWNLOAD_URL || 'https://github.com/KimochiDesu/TachiyomiWeb/releases/latest';
 
 /** This server's address as the person opening the link reached it (behind a proxy too). */
 function serverAddress(req) {
@@ -117,10 +119,11 @@ function page(res, status, { token, message = '', name = '', by = '', closed = f
 <input type="password" name="password" placeholder="Password (8 characters or more)" autocomplete="new-password" required minlength="8">
 <input type="password" name="password2" placeholder="Password again" autocomplete="new-password" required minlength="8">
 <button>Make my account</button><p>${esc(message)}</p><a href="/">I already have an account</a>
-<div class="box"><b>On your phone</b>
+<div class="box"><b>On your phone or computer</b>
 ${address ? `<div>Server address</div><div class="addr"><code id="addr">${esc(address)}</code><button type="button" class="copy" onclick="navigator.clipboard.writeText(document.getElementById('addr').textContent).then(()=>this.textContent='Copied')">Copy</button></div>` : ''}
-<div>Use the website in any browser, or get the Android app and sign in during its setup with ${address ? 'this address and ' : ''}the name and password you pick here.</div>
-<a class="dl" href="${esc(APP_URL)}" target="_blank" rel="noopener">Download the Android app</a><div class="hint">Install the TachiyomiWeb-v….apk from the latest release.</div></div>`;
+<div>Use the website in any browser, or get an app and sign in with ${address ? 'this address and ' : ''}the name and password you pick here.</div>
+<a class="dl" href="${esc(APP_URL)}" target="_blank" rel="noopener">Download the Android app</a><div class="hint">Install the TachiyomiWeb-v….apk from the latest release.</div>
+<a class="dl" href="${esc(DESKTOP_URL)}" target="_blank" rel="noopener">Download for Windows</a><div class="hint">Unzip TachiyomiWeb-Desktop-Windows-v….zip from the latest release and run TachiyomiWeb.exe: it asks for the server address on first start.</div></div>`;
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#1b1b1f"><meta name="robots" content="noindex"><title>Join · Tachiyomi Web</title><style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1b1b1f;color:#e4e1e6;font:16px system-ui,sans-serif}
