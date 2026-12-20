@@ -179,6 +179,11 @@ anime extension stores are listed there too) and plays videos with its own playe
 installed extensions came from and installs any newer build, with the same signature check. Admins get a notification,
 and More → Admin lists what was updated and anything that couldn't be.
 
+**Source health** (Browse → Migrate → Source health) opens each source's first page through your server and shows which
+ones work, how fast, and, for any that fail, the error and what it usually means (a site turning the server away, a site
+that changed, a site that's down). Results are kept for 15 minutes, so coming back to the page doesn't check everything
+again; a source whose extension was updated is checked again by itself, and **Check again** redoes them all.
+
 Limits compared to the Android app:
 
 - No WebView: extensions that need one to log in or to solve a check can't do that part.
