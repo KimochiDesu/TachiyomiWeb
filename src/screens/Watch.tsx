@@ -61,7 +61,12 @@ type WebkitVideo = HTMLVideoElement & {
   webkitSetPresentationMode?: (mode: string) => void;
   webkitPresentationMode?: string;
 };
+/** Chrome's and Edge's small window for any part of a page: the plain one shows the video without its subtitles. */
+const docPip = (
+  window as { documentPictureInPicture?: { requestWindow: (o: { width: number; height: number }) => Promise<Window> } }
+).documentPictureInPicture;
 const PIP =
+  !!docPip ||
   !!document.pictureInPictureEnabled ||
   !!(document.createElement("video") as WebkitVideo).webkitSupportsPresentationMode?.("picture-in-picture");
 
@@ -543,11 +548,61 @@ export default function Watch() {
     };
   }, [play]);
 
+  const subtitleRef = useRef(subtitle);
+  subtitleRef.current = subtitle;
+  const pipRef = useRef<Window | null>(null);
+  const [pipWindow, setPipWindow] = useState<Window | null>(null);
+  useEffect(() => () => pipRef.current?.close(), []);
+
+  /** Puts the playing video in the small window until that closes, then back in the page. */
+  const moveToWindow = (el: HTMLVideoElement, win: Window) => {
+    // the page may have been left while the window opened
+    if (!boxRef.current) return win.close();
+    const move = (to: () => void) => {
+      const playing = !el.paused;
+      to();
+      if (playing && el.paused) el.play().catch(() => {});
+    };
+    win.document.title = document.title;
+    const look = win.document.createElement("style");
+    look.textContent =
+      "html,body{margin:0;height:100%;background:#000;overflow:hidden}video{display:block;width:100%;height:100%;object-fit:contain;outline:none}";
+    win.document.head.append(look);
+    move(() => win.document.body.append(el));
+    win.addEventListener("pagehide", () => {
+      pipRef.current = null;
+      setPipWindow(null);
+      const box = boxRef.current;
+      // left the player: nothing to go back to
+      if (box) move(() => box.prepend(el));
+      else el.pause();
+    });
+    pipRef.current = win;
+    setPipWindow(win);
+  };
+  // the subtitle look follows the video; the text is larger there, as the window is small
+  useEffect(() => {
+    if (!pipWindow) return;
+    const css = pipWindow.document.createElement("style");
+    css.textContent = subtitleCss("video", { ...subStyle, size: subStyle.size * 1.4 });
+    pipWindow.document.head.append(css);
+    return () => css.remove();
+  }, [pipWindow, subStyle]);
+
   // picture-in-picture: the video in a small window over other apps (iPhones have their own way of asking)
   const togglePip = async () => {
     const el = videoRef.current as WebkitVideo | null;
     if (!el) return;
+    if (pipRef.current) return pipRef.current.close();
     try {
+      // with subtitles on, the player itself moves into the small window: they are drawn there as on the page
+      if (docPip && !document.pictureInPictureElement && el.readyState >= 1 && subtitleRef.current >= 0) {
+        const width = 480;
+        const win = await docPip
+          .requestWindow({ width, height: Math.round((width * (el.videoHeight || 9)) / (el.videoWidth || 16)) })
+          .catch(() => null);
+        if (win) return moveToWindow(el, win);
+      }
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
       else if (document.pictureInPictureEnabled) await el.requestPictureInPicture();
       else
@@ -610,9 +665,10 @@ export default function Watch() {
       e.preventDefault();
       e.stopPropagation();
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [next, prev, nav]);
+    const windows = pipWindow ? [window, pipWindow] : [window];
+    windows.forEach((w) => w.addEventListener("keydown", onKey, true));
+    return () => windows.forEach((w) => w.removeEventListener("keydown", onKey, true));
+  }, [next, prev, nav, pipWindow]);
 
   // Back returns to the page that opened the player (the anime's page, a history list); opened from a link or a
   // reload, it goes to the anime's page in place of the player
@@ -754,6 +810,15 @@ export default function Watch() {
                 />
               ))}
             </video>
+            {pipWindow && (
+              <div className="watch-overlay watch-next">
+                <Icon name="picture_in_picture_alt" />
+                <div>Playing in picture-in-picture</div>
+                <button className="btn tonal" onClick={togglePip}>
+                  Bring it back
+                </button>
+              </div>
+            )}
             {(loading || error || !source) && (
               <div className="watch-overlay">
                 {error || !source ? (
