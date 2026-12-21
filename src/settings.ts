@@ -65,6 +65,8 @@ export interface Settings {
   webtoonPadding: number; // percent
   webtoonGap: boolean;
   skipRead: boolean;
+  /** the same chapter from another scanlator is passed over */
+  skipDuplicates: boolean;
   skipFiltered: boolean;
   autoNextChapter: boolean;
   brightness: number; // 20 - 120
@@ -134,6 +136,7 @@ export const DEFAULT_SETTINGS: Settings = {
   webtoonPadding: 0,
   webtoonGap: false,
   skipRead: false,
+  skipDuplicates: true,
   skipFiltered: true,
   autoNextChapter: true,
   brightness: 100,

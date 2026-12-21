@@ -105,7 +105,7 @@ class ReaderPreferences(
 
     val skipFiltered: Preference<Boolean> = preferenceStore.getBoolean("skip_filtered", true)
 
-    val skipDupe: Preference<Boolean> = preferenceStore.getBoolean("skip_dupe", false)
+    val skipDupe: Preference<Boolean> = preferenceStore.getBoolean("skip_dupe", true)
 
     val webtoonDisableZoomOut: Preference<Boolean> = preferenceStore.getBoolean("webtoon_disable_zoom_out", false)
 

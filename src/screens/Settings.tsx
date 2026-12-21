@@ -448,6 +448,7 @@ function ReaderSettings() {
       {sw('Automatically go to next chapter', 'autoNextChapter')}
       <Header>Navigation</Header>
       {sw('Skip chapters marked read', 'skipRead')}
+      {sw('Skip duplicate chapters', 'skipDuplicates', 'When several scanlators have a chapter, go on to the next one')}
       <ListPref
         title="Preload pages"
         value={st.preloadPages}

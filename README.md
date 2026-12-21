@@ -30,8 +30,8 @@ Tachiyomi Web is a manga reader you host yourself, for when you want Tachiyomi (
 browser on any computer, on a tablet, or for your family, each with their own library.
 
 - **A website** in the style of Tachiyomi: library, updates, history, a paged and webtoon reader (with zoom and keyboard
-  shortcuts), downloads, categories, saved searches, a feed, and **See recommendations** (from AniList, MangaUpdates
-  and MyAnimeList, as in the app). It installs as an app from the browser too.
+  shortcuts, and it skips other scanlators' versions of the chapter you just read), downloads, categories, saved
+  searches, a feed, and **See recommendations** (from AniList, MangaUpdates and MyAnimeList, as in the app). It installs as an app from the browser too.
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
   likely have its next chapter or episode, guessed from how often it has come out.
 - **Find on another source**: when a chapter or episode won't load, look for the same series on your other sources,

@@ -5,11 +5,13 @@ import { Cover } from '../components/manga';
 import { CheckRow, ConfirmDialog, Dialog, Empty, IconButton, SearchBar, Spinner, Tabs, TopBar } from '../components/ui';
 import { db, displayTitle, type Anime as AnimeEntry, type Chapter, type Episode, type History, type Manga } from '../db';
 import { animePath, episodeLabel, formatSeconds, watchPath } from '../lib/anime';
+import { withoutDuplicates } from '../lib/chapterVersions';
 import { chapterNumberText, dayKey, formatDate, formatTime } from '../lib/format';
 import { coverRef } from '../lib/images';
 import { getMangaChapters, readingOrder } from '../lib/library';
 import { mangaPath, readerPath } from '../lib/routes';
 import { toast } from '../lib/store';
+import { getSettings } from '../settings';
 
 interface Item {
   history: History;
@@ -68,7 +70,8 @@ function MangaHistory({ tabs }: { tabs: React.ReactNode }) {
 
   const resume = async (it: Item) => {
     if (!it.chapter.read) return nav(readerPath(it.chapter.id));
-    const order = readingOrder(it.manga, await getMangaChapters(it.manga));
+    const all = readingOrder(it.manga, await getMangaChapters(it.manga));
+    const order = getSettings().skipDuplicates ? withoutDuplicates(all, it.chapter) : all;
     const idx = order.findIndex((c) => c.id === it.chapter.id);
     const next = order.slice(idx + 1).find((c) => !c.read) ?? order[idx + 1];
     if (next) nav(readerPath(next.id));

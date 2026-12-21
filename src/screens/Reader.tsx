@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'r
 import { useNavigate, useParams } from 'react-router-dom';
 import { Icon, IconButton, RadioRow, Sheet, Spinner, Switch, Tabs } from '../components/ui';
 import { db, displayTitle, type Chapter, type Manga, type ReadingMode } from '../db';
+import { withoutDuplicates } from '../lib/chapterVersions';
 import { getChapterPages } from '../lib/downloads';
 import { useImageSrc } from '../lib/images';
 import { getMangaChapters, markChapters, readingOrder, refreshManga } from '../lib/library';
@@ -198,10 +199,12 @@ export default function Reader() {
   const paged = mode === 'ltr' || mode === 'rtl' || mode === 'vertical';
   pagedRef.current = paged;
   const neighbour = (c: Chapter | undefined, dir: 1 | -1) => {
-    const i0 = c ? order.findIndex((x) => x.id === c.id) : -1;
+    // other scanlators' versions of a chapter are passed over
+    const list = c && st.skipDuplicates ? withoutDuplicates(order, c) : order;
+    const i0 = c ? list.findIndex((x) => x.id === c.id) : -1;
     if (i0 < 0) return undefined;
-    for (let i = i0 + dir; i >= 0 && i < order.length; i += dir) {
-      if (!st.skipRead || !order[i].read || dir === -1) return order[i];
+    for (let i = i0 + dir; i >= 0 && i < list.length; i += dir) {
+      if (!st.skipRead || !list[i].read || dir === -1) return list[i];
     }
     return undefined;
   };
@@ -904,6 +907,7 @@ function ReaderSheet({ st, mangaMode, onMode, onClose }: { st: Settings; mangaMo
           {row('Keep screen on', st.keepScreenOn, 'keepScreenOn')}
           {row('Automatically go to next chapter (webtoon)', st.autoNextChapter, 'autoNextChapter')}
           {row('Skip chapters marked read', st.skipRead, 'skipRead')}
+          {row('Skip duplicate chapters', st.skipDuplicates, 'skipDuplicates')}
           <div className="section">
             <div className="field-label">Preload pages: {st.preloadPages}</div>
             <input type="range" min={0} max={10} value={st.preloadPages} onChange={(e) => set({ preloadPages: Number(e.target.value) })} />

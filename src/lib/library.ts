@@ -13,6 +13,7 @@ import { getSource, localSource, sourceName } from '../sources';
 import { isSourceCoverUrl, runnerCoverUrl } from '../sources/runner';
 import type { SChapter, SManga } from '../sources/types';
 import { chapterNum, recognizeChapterNumber } from './chapterNumber';
+import { chapterVersions, withoutDuplicates } from './chapterVersions';
 import { enqueueDownloads } from './downloads';
 import { createStore, errorMessage, toast } from './store';
 import { markLocalOnly } from './sync';
@@ -264,7 +265,20 @@ export function readingOrder(manga: Manga, list: Chapter[]) {
 }
 
 export function nextUnread(manga: Manga, list: Chapter[]): Chapter | undefined {
-  const order = readingOrder(manga, list);
+  let order = readingOrder(manga, list);
+  if (getSettings().skipDuplicates) {
+    // a chapter read in one version is read; the others follow the scanlator read last
+    const last = order.filter((c) => c.read || c.lastPageRead > 0).at(-1);
+    const read = new Set(
+      chapterVersions(order)
+        .filter((g) => g.some((c) => c.read))
+        .flatMap((g) => g.map((c) => c.id)),
+    );
+    const started = order.find((c) => !read.has(c.id) && c.lastPageRead > 0);
+    if (started) return started;
+    if (last) order = withoutDuplicates(order, last);
+    return order.find((c) => !read.has(c.id));
+  }
   const started = order.find((c) => !c.read && c.lastPageRead > 0);
   return started ?? order.find((c) => !c.read);
 }
