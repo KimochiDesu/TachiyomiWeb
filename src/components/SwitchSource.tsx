@@ -161,7 +161,13 @@ export function SwitchSourceDialog({
                   {a.has === 'yes' ? (
                     <span style={{ color: 'var(--primary)' }}>{number >= 0 ? `has ${label.toLowerCase()}` : 'has ' + what + 's'}</span>
                   ) : a.has === 'no' ? (
-                    a.newest !== undefined ? `up to ${what} ${chapterNumberText(a.newest)}` : `no ${what}s`
+                    a.newest === undefined ? (
+                      `no ${what}s`
+                    ) : a.newest > number ? (
+                      `doesn't have ${label.toLowerCase()}`
+                    ) : (
+                      `up to ${what} ${chapterNumberText(a.newest)}`
+                    )
                   ) : a.has === 'error' ? (
                     "couldn't check"
                   ) : (

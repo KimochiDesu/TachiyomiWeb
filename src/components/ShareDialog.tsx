@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorMessage, toast } from '../lib/store';
-import { lastSeenText, loadSocial, personName, shareSeries, useSocial, type SharedSeries } from '../lib/social';
+import { EVERYONE, lastSeenText, loadSocial, personName, shareSeries, useSocial, type SharedSeries } from '../lib/social';
 import { Avatar } from '../screens/AccountSettings';
 import { Dialog, Icon, Spinner } from './ui';
 
@@ -15,7 +15,14 @@ export function ShareDialog({
   onClose: () => void;
   onSent?: () => void;
   /** pick people for something else (a watch party) instead of sending the series */
-  invite?: { title: string; action: string; send: (to: string[], note: string) => Promise<void> };
+  invite?: {
+    title: string;
+    action: string;
+    placeholder?: string;
+    /** offers the chat with everyone too */
+    everyone?: boolean;
+    send: (to: string[], note: string) => Promise<void>;
+  };
 }) {
   const s = useSocial();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -84,6 +91,22 @@ export function ShareDialog({
       ) : (
         <>
           <div className="list">
+            {invite?.everyone && (
+              <div className="row" role="checkbox" aria-checked={chosen.has(EVERYONE)} onClick={() => toggle(EVERYONE)}>
+                <span className="everyone-icon">
+                  <Icon name="groups" />
+                </span>
+                <div className="body">
+                  <div className="primary-text">Everyone</div>
+                  <div className="secondary-text">The chat with everyone on this server</div>
+                </div>
+                <Icon
+                  name={chosen.has(EVERYONE) ? 'check_box' : 'check_box_outline_blank'}
+                  filled={chosen.has(EVERYONE)}
+                  className={chosen.has(EVERYONE) ? 'check-icon' : undefined}
+                />
+              </div>
+            )}
             {others.map((p) => (
               <div key={p.id} className="row" role="checkbox" aria-checked={chosen.has(p.id)} onClick={() => toggle(p.id)}>
                 <span style={{ position: 'relative', display: 'inline-flex' }}>
@@ -103,7 +126,7 @@ export function ShareDialog({
               className="textfield"
               rows={2}
               maxLength={invite ? 200 : 500}
-              placeholder={invite ? 'Add a message (optional): "starting in 5!"' : 'Add a note (optional)'}
+              placeholder={invite ? (invite.placeholder ?? 'Add a message (optional): "starting in 5!"') : 'Add a note (optional)'}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}

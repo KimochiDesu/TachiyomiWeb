@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FilterList
@@ -214,6 +215,11 @@ object AnimeTab {
                                     }
                                     Unit
                             }
+                            if (current == UPDATES) {
+                                IconButton(onClick = { navigator.push(mihon.feature.upcoming.UpcomingScreen()) }) {
+                                    Icon(Icons.Outlined.CalendarMonth, contentDescription = "Upcoming releases")
+                                }
+                            }
                             if (AnimeSync.enabled && (current == UPDATES || current == HISTORY)) {
                                 IconButton(onClick = syncNow) {
                                     Icon(Icons.Outlined.Sync, contentDescription = "Sync with the website")
@@ -328,14 +334,7 @@ private fun LibraryPage(onBrowse: () -> Unit) {
         history.forEach { h -> if (h.lastWatched > (watched[h.animeId] ?: 0L)) watched[h.animeId] = h.lastWatched }
         val entries = db.library().map { a -> AnimeLibraryOptions.Entry(a, db.episodes(a.id), watched[a.id] ?: 0L) }
         // Continue watching: the episode you stopped in, or the next one not watched yet, latest shows first
-        val seen = HashSet<String>()
-        val resume = history.filter { seen.add(it.animeId) }.mapNotNull { h ->
-            val a = db.anime(h.animeId) ?: return@mapNotNull null
-            val eps = db.episodes(a.id)
-            val last = eps.find { it.id == h.episodeId }
-            val e = if (last != null && !last.seen) last else eps.filter { !it.seen && (last == null || it.sourceOrder < last.sourceOrder) }.maxByOrNull { it.sourceOrder }
-            e?.let { a to it }
-        }.take(12)
+        val resume = AnimeLibrary.resume(history, 12).map { it.first to it.second }
         Triple(entries, db.categories().filter { !it.hidden }, resume)
     }
     val (all, categories, resume) = library ?: return

@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
@@ -39,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
@@ -50,6 +53,8 @@ import androidx.compose.material3.Tab
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.Lifecycle
@@ -93,9 +98,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -376,7 +383,7 @@ class SocialScreen(private val inTab: Boolean = false) : Screen() {
     }
 }
 
-/** Pick people on the server: to share a show with, or to invite to a watch party. */
+/** Pick people on the server: to share a show with, or to invite to a watch party. [everyone]: that chat can be picked too. */
 @Composable
 fun SocialPeopleDialog(
     title: String,
@@ -385,6 +392,7 @@ fun SocialPeopleDialog(
     onDismiss: () -> Unit,
     notePlaceholder: String = "Add a note (optional)",
     noteMax: Int = 500,
+    everyone: Boolean = false,
     onSend: suspend (List<String>, String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -405,6 +413,20 @@ fun SocialPeopleDialog(
                     !s.available -> Text("Sharing needs accounts on your Tachiyomi Web server.")
                     others.isEmpty() -> Text("You're the only account on this server.")
                     else -> LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        if (everyone) {
+                            item(key = TwSocial.EVERYONE) {
+                                val on = TwSocial.EVERYONE in chosen
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { chosen = if (on) chosen - TwSocial.EVERYONE else chosen + TwSocial.EVERYONE },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = on, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+                                    EveryonePicture()
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Everyone")
+                                }
+                            }
+                        }
                         items(others, key = { it.id }) { p ->
                             Row(
                                 Modifier.fillMaxWidth().clickable { chosen = if (p.id in chosen) chosen - p.id else chosen + p.id },
@@ -556,7 +578,10 @@ internal fun SocialOverlays() {
         AlertDialog(
             onDismissRequest = { SocialUi.profile = null },
             text = {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     TachiyomiWebAvatar(profile.id, profile.avatar, profile.name, 220.dp, shape = RoundedCornerShape(24.dp))
                     Spacer(Modifier.size(12.dp))
                     Text(profile.name, style = MaterialTheme.typography.titleLarge)
@@ -565,6 +590,7 @@ internal fun SocialOverlays() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    s.notes?.takeIf { !mine }?.let { notes -> PersonNote(profile.id, notes[profile.id].orEmpty()) }
                 }
             },
             dismissButton = {
@@ -652,6 +678,41 @@ internal fun SocialOverlays() {
             },
         )
     }
+}
+
+private const val NOTE_MAX = 2000
+
+/** Your private note about someone: saved as you type and when it closes, seen only by you (as on the website). */
+@Composable
+private fun PersonNote(id: String, saved: String) {
+    var text by remember(id) { mutableStateOf(saved) }
+    var kept by remember(id) { mutableStateOf(saved) }
+    var status by remember(id) { mutableStateOf("Only you can see it") }
+    // changed on another device while nothing is being written here
+    LaunchedEffect(saved) {
+        if (text == kept) text = saved
+        kept = saved
+    }
+    LaunchedEffect(text) {
+        val t = text.trim()
+        if (t == kept.trim()) return@LaunchedEffect
+        delay(800)
+        status = "Saving…"
+        TwSocial.setNote(id, t) { e ->
+            status = if (e == null) "Saved · only you can see it" else e.message ?: "Couldn't save it"
+        }
+    }
+    DisposableEffect(id) {
+        onDispose { if (text.trim() != kept.trim()) TwSocial.setNote(id, text.trim()) }
+    }
+    OutlinedTextField(
+        text, { text = it.take(NOTE_MAX) },
+        label = { Text("Note") },
+        placeholder = { Text("Add a note about this person") },
+        supportingText = { Text(status) },
+        maxLines = 5,
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+    )
 }
 
 /** Everyone, then the people on the server: who's online, the last message, unread, muted. */
@@ -783,6 +844,10 @@ class SocialChatScreen(private val with: String) : Screen() {
             field = androidx.compose.ui.text.input.TextFieldValue(next, androidx.compose.ui.text.TextRange(start + insertText.length))
         }
         var picture by remember { mutableStateOf<ByteArray?>(null) }
+        // the message being answered
+        var replying by remember { mutableStateOf<TwSocial.Message?>(null) }
+        // a message jumped to from its answer, lit up for a moment
+        var flash by remember { mutableStateOf<String?>(null) }
         var picker by remember { mutableStateOf(false) }
         var reactFor by remember { mutableStateOf<String?>(null) }
         var viewing by remember { mutableStateOf<String?>(null) }
@@ -822,18 +887,56 @@ class SocialChatScreen(private val with: String) : Screen() {
         LaunchedEffect(messages?.size) {
             if (!messages.isNullOrEmpty()) list.scrollToItem(messages.size - 1)
         }
+        // pictures make the list longer once they load, and the keyboard makes its place shorter: at the newest message,
+        // it stays there
+        LaunchedEffect(list) {
+            var newest = true
+            snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (scrolling, more) ->
+                if (scrolling) {
+                    newest = !more
+                } else if (newest && more) {
+                    list.scrollToItem(list.layoutInfo.totalItemsCount - 1)
+                }
+            }
+        }
+        // answering a message: ready to type
+        val composer = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(replying?.id) {
+            if (replying != null) {
+                // once the message's menu is gone, which has the focus until then
+                delay(150)
+                runCatching { composer.requestFocus() }
+                keyboard?.show()
+            }
+        }
+        fun jumpTo(id: String) {
+            val i = messages?.indexOfFirst { it.id == id } ?: -1
+            if (i < 0) {
+                context.toast("That message is no longer here")
+                return
+            }
+            scope.launch {
+                list.animateScrollToItem(i, -200)
+                flash = id
+                delay(1200)
+                if (flash == id) flash = null
+            }
+        }
         fun send() {
             if ((text.isBlank() && picture == null) || sending) return
+            val answers = replying
             sending = true
             scope.launch {
                 runCatching {
                     val t = withContext(Dispatchers.IO) { eu.kanade.tachiyomi.data.anime.TwEmoji.replaceShortcodes(context, text.trim(), s.emojis) }
                     val image = picture?.let { TwSocial.uploadImage(it) }
-                    TwSocial.sendMessage(with, t, image)
+                    TwSocial.sendMessage(with, t, image, answers?.id)
                 }
                     .onSuccess {
                         field = androidx.compose.ui.text.input.TextFieldValue("")
                         picture = null
+                        if (replying == answers) replying = null
                     }
                     .onFailure { context.toast(it.message ?: "Couldn't send") }
                 sending = false
@@ -899,9 +1002,15 @@ class SocialChatScreen(private val with: String) : Screen() {
                             items(messages.size, key = { messages[it].id }) { i ->
                                 val m = messages[i]
                                 val mine = m.from == s.me
-                                val showName = with == TwSocial.EVERYONE && !mine && messages.getOrNull(i - 1)?.from != m.from
+                                val before = messages.getOrNull(i - 1)
+                                val newDay = before == null || !sameDay(before.at, m.at)
+                                val showName = with == TwSocial.EVERYONE && !mine && (newDay || before?.from != m.from)
+                                if (newDay) DayLine(m.at)
                                 Bubble(
                                     m, mine, if (showName) TwSocial.name(m.from) else null, s.people.takeIf { with == TwSocial.EVERYONE }, s.me, s.emojis,
+                                    lit = flash == m.id,
+                                    onReply = { replying = m },
+                                    onOpenReply = ::jumpTo,
                                     onReact = { e -> react(m.id, e) },
                                     onMoreReactions = { reactFor = m.id },
                                     onDelete = {
@@ -934,6 +1043,25 @@ class SocialChatScreen(private val with: String) : Screen() {
                                 Text(h.label, Modifier.padding(start = 12.dp))
                             }
                         }
+                    }
+                }
+                replying?.let { r ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(
+                                "Replying to ${if (r.from == s.me) "yourself" else TwSocial.name(r.from)}",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                r.preview, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { replying = null }) { Icon(Icons.Outlined.Close, contentDescription = "Don't reply to it") }
                     }
                 }
                 picture?.let { bytes ->
@@ -972,7 +1100,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                             if (it.text.isNotBlank() && it.text != text) TwSocial.sendTyping(with)
                         },
                         // a picture from the keyboard (GIFs, stickers) or pasted
-                        modifier = Modifier.weight(1f).contentReceiver { content ->
+                        modifier = Modifier.weight(1f).focusRequester(composer).contentReceiver { content ->
                             val uri = content.clipEntry.clipData.let { c -> (0 until c.itemCount).firstNotNullOfOrNull { c.getItemAt(it).uri } }
                             if (uri != null) {
                                 scope.launch { picture = preparePicture(context, uri) ?: run { context.toast("Couldn't read that picture"); null } }
@@ -981,7 +1109,9 @@ class SocialChatScreen(private val with: String) : Screen() {
                                 content
                             }
                         },
-                        placeholder = { Text(if (with == TwSocial.EVERYONE) "Message (@ to mention someone)" else "Message") },
+                        placeholder = {
+                            Text(if (with == TwSocial.EVERYONE) "Message (@ to mention someone)" else "Message", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        },
                         trailingIcon = { IconButton(onClick = { picker = true }) { Icon(Icons.Outlined.Mood, contentDescription = "Emoji") } },
                         maxLines = 4,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -995,7 +1125,20 @@ class SocialChatScreen(private val with: String) : Screen() {
         }
     }
 
-    /** A message: hold it to react, to delete it (yours) or report it (someone else's). */
+    /** Between two days: "Today", "Yesterday", "Monday", or the date. */
+    @Composable
+    private fun DayLine(at: Long) {
+        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Text(
+                remember(at) { dayText(at) },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+    }
+
+    /** A message: hold it to react, to answer it, to delete it (yours) or report it (someone else's). */
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun Bubble(
@@ -1005,6 +1148,9 @@ class SocialChatScreen(private val with: String) : Screen() {
         people: List<TwSocial.Person>?,
         me: String,
         emojis: List<TwSocial.CustomEmoji>,
+        lit: Boolean,
+        onReply: () -> Unit,
+        onOpenReply: (String) -> Unit,
         onReact: (String) -> Unit,
         onMoreReactions: () -> Unit,
         onDelete: () -> Unit,
@@ -1054,7 +1200,8 @@ class SocialChatScreen(private val with: String) : Screen() {
                 append(m.text.substring(last))
             }
         }
-        val time = remember(m.at) { timeText(m.at) }
+        // the day is on the line above
+        val time = remember(m.at) { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(m.at)) }
         var menu by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
           Box {
@@ -1068,7 +1215,13 @@ class SocialChatScreen(private val with: String) : Screen() {
                             else -> MaterialTheme.colorScheme.surfaceContainerHigh
                         },
                     )
-                    .then(if (mentionsMe) Modifier.border(2.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(16.dp)) else Modifier)
+                    .then(
+                        when {
+                            lit -> Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+                            mentionsMe -> Modifier.border(2.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(16.dp))
+                            else -> Modifier
+                        },
+                    )
                     .padding(if (m.image != null) 4.dp else 0.dp)
                     .padding(horizontal = if (m.image != null) 0.dp else 12.dp, vertical = if (m.image != null) 0.dp else 8.dp),
             ) {
@@ -1077,6 +1230,24 @@ class SocialChatScreen(private val with: String) : Screen() {
                         name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = if (m.image != null) 8.dp else 0.dp),
                     )
+                }
+                // what it answers: tap to go there
+                m.reply?.let { r ->
+                    Column(
+                        Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                            .clickable(onClickLabel = "Show the message") { onOpenReply(r.id) }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            if (r.from == me) "You" else TwSocial.name(r.from),
+                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            r.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 m.image?.let { id ->
                     SocialImage(
@@ -1113,6 +1284,14 @@ class SocialChatScreen(private val with: String) : Screen() {
                         ) { Text(e, fontSize = 22.sp) }
                     }
                 }
+                DropdownMenuItem(
+                    text = { Text("Reply") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = null) },
+                    onClick = {
+                        menu = false
+                        onReply()
+                    },
+                )
                 DropdownMenuItem(
                     text = { Text("More reactions") },
                     leadingIcon = { Icon(Icons.Outlined.AddReaction, contentDescription = null) },
@@ -1370,6 +1549,26 @@ class SocialReportsScreen : Screen() {
             }
         }
     }
+}
+
+private fun dayOf(at: Long): java.time.LocalDate =
+    java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+
+private fun sameDay(a: Long, b: Long) = dayOf(a) == dayOf(b)
+
+private fun dayText(at: Long): String {
+    val day = dayOf(at)
+    val today = java.time.LocalDate.now()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(day, today)
+    val pattern = when {
+        days == 0L -> return "Today"
+        days == 1L -> return "Yesterday"
+        days in 2L..6L -> "EEEE"
+        day.year == today.year -> "MMMMd"
+        else -> "yMMMMd"
+    }
+    val locale = java.util.Locale.getDefault()
+    return day.format(java.time.format.DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, pattern), locale))
 }
 
 /** an @mention in a message: the sign-in name (a–z 0–9 - _), as the server finds them */

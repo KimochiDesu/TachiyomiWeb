@@ -376,6 +376,18 @@ object AnimeLibrary {
     /** Oldest unseen episode (the one to watch next). */
     fun nextEpisode(list: List<EpisodeRec>): EpisodeRec? = list.sortedByDescending { it.sourceOrder }.firstOrNull { !it.seen }
 
+    /** Shows to go on with, the latest first: the episode you stopped in, or the next one not watched, and when it was. */
+    fun resume(history: List<AnimeHistoryRec>, limit: Int): List<Triple<AnimeRec, EpisodeRec, Long>> {
+        val shows = HashSet<String>()
+        return history.asSequence().filter { shows.add(it.animeId) }.mapNotNull { h ->
+            val a = db.anime(h.animeId) ?: return@mapNotNull null
+            val eps = db.episodes(a.id)
+            val last = eps.find { it.id == h.episodeId }
+            val e = if (last != null && !last.seen) last else eps.filter { !it.seen && (last == null || it.sourceOrder < last.sourceOrder) }.maxByOrNull { it.sourceOrder }
+            e?.let { Triple(a, it, h.lastWatched) }
+        }.take(limit).toList()
+    }
+
     fun label(e: EpisodeRec) = e.name.ifBlank { if (e.episodeNumber >= 0) "Episode ${fmtNumber(e.episodeNumber)}" else "Episode" }
 
     private fun fmtNumber(d: Double) = if (d == floor(d)) d.toLong().toString() else d.toString()

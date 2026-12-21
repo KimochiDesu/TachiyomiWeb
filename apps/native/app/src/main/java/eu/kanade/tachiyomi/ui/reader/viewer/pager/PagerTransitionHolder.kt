@@ -10,6 +10,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatTextView
 import com.google.android.material.progressindicator.CircularProgressIndicator
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderButton
@@ -135,6 +136,19 @@ class PagerTransitionHolder(
 
         pagesContainer.addView(textView)
         pagesContainer.addView(retryBtn)
+
+        // Tachiyomi Web: the same chapter on the other sources
+        val chapter = transition.to
+        if (chapter != null && this@PagerTransitionHolder.viewer.activity.canFindOtherSource) {
+            pagesContainer.addView(
+                ReaderButton(context).apply {
+                    viewer = this@PagerTransitionHolder.viewer
+                    wrapContent()
+                    text = context.getString(R.string.tw_find_source)
+                    setOnClickListener { this@PagerTransitionHolder.viewer.activity.findOtherSource(chapter, error) }
+                },
+            )
+        }
     }
 
     /**

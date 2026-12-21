@@ -28,6 +28,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.AlertDialog
+import eu.kanade.presentation.util.formattedMessage
+import eu.kanade.tachiyomi.data.anime.TwSwitchSource
+import exh.source.MERGED_SOURCE_ID
+import eu.kanade.tachiyomi.ui.anime.SwitchMangaSourceDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -237,10 +241,11 @@ class ReaderActivity : BaseActivity() {
                     }
                     withUIContext {
                         if (fresh != null) {
-                            startActivity(
-                                newIntent(this@ReaderActivity, manga, fresh, page).putExtra(EXTRA_REFRESHED, true),
-                            )
-                            finish()
+                            reopen(newIntent(this@ReaderActivity, manga, fresh, page).putExtra(EXTRA_REFRESHED, true))
+                        } else if (TwSwitchSource.canSwitch(viewModel.manga)) {
+                            // stay, to try again or find the chapter on another source
+                            logcat(LogPriority.ERROR, exception)
+                            viewModel.showLoadFailed(chapter, with(this@ReaderActivity) { exception.formattedMessage })
                         } else {
                             setInitialChapterError(exception)
                         }
@@ -314,6 +319,43 @@ class ReaderActivity : BaseActivity() {
             .launchIn(lifecycleScope)
     }
 
+    /**
+     * Opens another chapter in place of this reader. This one ends first: there is one reader at a time
+     * (singleTask), so while it's here Android hands it the new chapter instead of starting afresh.
+     */
+    private fun reopen(intent: Intent) {
+        finish()
+        startActivity(intent)
+    }
+
+    /** Another chapter was opened (the home screen widget, a notification) while this reader was still around. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val chapter = intent.getLongExtra("chapter", -1)
+        if (isFinishing || chapter == -1L || chapter == viewModel.state.value.currentChapter?.chapter?.id) return
+        reopen(newIntent(this, intent.getLongExtra("manga", -1), chapter, intent.getIntExtra("page", -1).takeUnless { it == -1 }))
+    }
+
+    /** From a page or chapter that didn't load: whether other sources can be searched for it. */
+    val canFindOtherSource get() = TwSwitchSource.canSwitch(viewModel.manga)
+
+    fun findOtherSource(chapter: ReaderChapter, error: Throwable?) {
+        viewModel.findOtherSource(chapter.chapter.id ?: return, error?.let { with(this) { it.formattedMessage } })
+    }
+
+    private fun openOnOtherSource(mangaId: Long, chapterId: Long?, source: String) {
+        if (chapterId != null) return reopen(newIntent(this, mangaId, chapterId))
+        toast("$source doesn't have this chapter: here's the series there")
+        finish()
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                action = Constants.SHORTCUT_MANGA
+                putExtra(Constants.MANGA_EXTRA, mangaId)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
+        )
+    }
+
     private fun ReaderActivityBinding.setComposeOverlay(): Unit = composeOverlay.setComposeContent {
         val state by viewModel.state.collectAsState()
         val showPageNumber by readerPreferences.showPageNumber.collectAsState()
@@ -342,7 +384,34 @@ class ReaderActivity : BaseActivity() {
         }
 
         val onDismissRequest = viewModel::closeDialog
-        when (state.dialog) {
+        when (val twDialog = state.dialog) {
+            is ReaderViewModel.Dialog.LoadFailed -> AlertDialog(
+                onDismissRequest = { finish() },
+                title = { Text("The chapter didn't load") },
+                text = { Text(twDialog.reason) },
+                dismissButton = {
+                    TextButton(onClick = { finish() }) { Text(stringResource(MR.strings.action_close)) }
+                },
+                confirmButton = {
+                    Row {
+                        TextButton(
+                            onClick = { state.manga?.let { reopen(newIntent(this@ReaderActivity, it.id, twDialog.chapterId)) } },
+                        ) { Text(stringResource(MR.strings.action_retry)) }
+                        TextButton(
+                            onClick = { viewModel.findOtherSource(twDialog.chapterId, twDialog.reason, initial = true) },
+                        ) { Text("Find on another source") }
+                    }
+                },
+            )
+
+            is ReaderViewModel.Dialog.FindSource -> SwitchMangaSourceDialog(
+                chapterId = twDialog.chapterId,
+                reason = twDialog.reason,
+                canMove = state.manga?.source != MERGED_SOURCE_ID,
+                onDismiss = { if (twDialog.initial) finish() else onDismissRequest() },
+                onOpen = ::openOnOtherSource,
+            )
+
             is ReaderViewModel.Dialog.Loading -> {
                 AlertDialog(
                     onDismissRequest = {},

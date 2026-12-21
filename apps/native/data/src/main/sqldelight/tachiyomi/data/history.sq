@@ -78,6 +78,14 @@ getAllReadAt:
 SELECT last_read FROM history
 WHERE last_read > 0;
 
+-- Tachiyomi Web: a year's reading, for "Your year" in Stats
+getReadBetween:
+SELECT C.manga_id, C.read, H.last_read, H.time_read
+FROM history H
+JOIN chapters C
+ON H.chapter_id = C._id
+WHERE H.last_read >= :from AND H.last_read < :until;
+
 -- Tachiyomi Web: changes since the last sync, for quick automatic syncs
 countReadSince:
 SELECT count(*) FROM history

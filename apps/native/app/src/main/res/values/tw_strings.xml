@@ -2,4 +2,8 @@
 <resources>
     <!-- Tachiyomi Web: the anime downloads' notification channel -->
     <string name="tw_anime_downloads">Anime downloads</string>
+    <string name="tw_find_source">Find on another source</string>
+    <!-- the home screen widget -->
+    <string name="tw_continue_widget">Continue</string>
+    <string name="tw_continue_widget_description">Go on with the chapter or episode where you stopped</string>
 </resources>

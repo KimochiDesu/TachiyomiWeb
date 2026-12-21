@@ -6,7 +6,14 @@ import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.core.util.insertSeparatorsReversed
 import eu.kanade.tachiyomi.util.lang.toLocalDate
+import eu.kanade.tachiyomi.data.anime.AnimeCalendar
+import eu.kanade.tachiyomi.data.anime.AnimeLibrary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.domain.upcoming.interactor.GetUpcomingManga
@@ -22,9 +29,15 @@ class UpcomingScreenModel(
 
     init {
         screenModelScope.launch {
-            getUpcomingManga.subscribe().collectLatest {
+            // Tachiyomi Web: the anime library's next episodes among the manga
+            combine(
+                getUpcomingManga.subscribe(),
+                AnimeLibrary.db.changes.map { runCatching { AnimeCalendar.load() }.getOrDefault(emptyList()) }
+                    .distinctUntilChanged().flowOn(Dispatchers.IO),
+                ::Pair,
+            ).collectLatest { (manga, anime) ->
                 mutableState.update { state ->
-                    val upcomingItems = it.toUpcomingUIModels()
+                    val upcomingItems = toUpcomingUIModels(manga, anime)
                     state.copy(
                         items = upcomingItems,
                         events = upcomingItems.toEvents(),
@@ -35,14 +48,23 @@ class UpcomingScreenModel(
         }
     }
 
-    private fun List<Manga>.toUpcomingUIModels(): List<UpcomingUIModel> {
+    private fun dateOf(item: UpcomingUIModel?): LocalDate? = when (item) {
+        is UpcomingUIModel.Item -> item.manga.expectedNextUpdate?.toLocalDate()
+        is UpcomingUIModel.AnimeItem -> item.upcoming.date
+        is UpcomingUIModel.Header -> item.date
+        null -> null
+    }
+
+    private fun toUpcomingUIModels(manga: List<Manga>, anime: List<AnimeCalendar.Upcoming>): List<UpcomingUIModel> {
         var mangaCount = 0
-        return fastMap { UpcomingUIModel.Item(it) }
+        // each day's manga first, then its anime (sorting keeps their order)
+        return (manga.fastMap { UpcomingUIModel.Item(it) } + anime.fastMap { UpcomingUIModel.AnimeItem(it) })
+            .sortedBy { dateOf(it) ?: LocalDate.MIN }
             .insertSeparatorsReversed { before, after ->
                 if (after != null) mangaCount++
 
-                val beforeDate = before?.manga?.expectedNextUpdate?.toLocalDate()
-                val afterDate = after?.manga?.expectedNextUpdate?.toLocalDate()
+                val beforeDate = dateOf(before)
+                val afterDate = dateOf(after)
 
                 if (beforeDate != afterDate && afterDate != null) {
                     UpcomingUIModel.Header(afterDate, mangaCount).also { mangaCount = 0 }

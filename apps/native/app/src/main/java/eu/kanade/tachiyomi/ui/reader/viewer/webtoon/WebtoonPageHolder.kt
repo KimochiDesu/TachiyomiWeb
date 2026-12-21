@@ -287,6 +287,12 @@ class WebtoonPageHolder(
             }
         }
 
+        // Tachiyomi Web: the same chapter on the other sources
+        errorLayout?.actionFindSource?.isVisible = viewer.activity.canFindOtherSource
+        errorLayout?.actionFindSource?.setOnClickListener {
+            page?.let { viewer.activity.findOtherSource(it.chapter, error) }
+        }
+
         val imageUrl = page?.imageUrl
         errorLayout?.actionOpenInWebView?.isVisible = imageUrl != null
         if (imageUrl != null) {

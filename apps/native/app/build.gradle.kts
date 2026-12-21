@@ -202,6 +202,8 @@ dependencies {
     implementation(projects.domain)
     implementation(projects.presentationCore)
     implementation(projects.presentationWidget)
+    // Tachiyomi Web: the Continue widget
+    implementation(libs.androidx.glance.appWidget)
 
     // Compose
     implementation(libs.androidx.activity.compose)

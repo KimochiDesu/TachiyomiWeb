@@ -30,6 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.cash.sqldelight.async.coroutines.awaitAsList
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.tachiyomi.data.anime.AnimeLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -106,7 +108,7 @@ private suspend fun loadTwStats(): TwStats = withContext(Dispatchers.IO) {
 
 private fun daysText(n: Int) = "$n ${if (n == 1) "day" else "days"}"
 
-private fun durationText(ms: Long): String {
+internal fun durationText(ms: Long): String {
     val m = ms / 60_000
     return when {
         m <= 0 -> "None"
@@ -117,6 +119,23 @@ private fun durationText(ms: Long): String {
 }
 
 fun LazyListScope.TwStatsSections() {
+    item(key = "tw-wrapped") {
+        val navigator = LocalNavigator.currentOrThrow
+        ElevatedCard(
+            onClick = { navigator.push(WrappedScreen()) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Your ${java.time.LocalDate.now().year}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Your year of reading and watching, with a picture to share",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
     item(key = "tw-stats") {
         var stats by remember { mutableStateOf<TwStats?>(null) }
         LaunchedEffect(Unit) { stats = runCatching { loadTwStats() }.getOrNull() }

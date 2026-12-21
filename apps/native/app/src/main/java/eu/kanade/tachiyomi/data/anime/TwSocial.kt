@@ -73,6 +73,9 @@ object TwSocial {
      * [mentions]: in Everyone, the people it @mentions; [image]: a picture's id ([imageUrl]); [reactions]: emoji (or
      * the server's own :name:) to who reacted
      */
+    /** What a message answers: whose, and how it began (kept with the answer, so it reads on when that one is deleted). */
+    data class Reply(val id: String, val from: String, val text: String)
+
     data class Message(
         val id: String,
         val from: String,
@@ -81,6 +84,7 @@ object TwSocial {
         val mentions: List<String> = emptyList(),
         val image: String? = null,
         val reactions: Map<String, List<String>> = emptyMap(),
+        val reply: Reply? = null,
     ) {
         /** what it says in a list or a notification */
         val preview: String get() = text.ifBlank { if (image != null) "📷 Picture" else "" }
@@ -130,6 +134,8 @@ object TwSocial {
         val openExtensionRequests: Int = 0,
         /** the server's own emojis */
         val emojis: List<CustomEmoji> = emptyList(),
+        /** your own notes about people (person's id to text), seen only by you; null when the server has none of it */
+        val notes: Map<String, String>? = null,
     )
 
     /** A report to the admins: about [user], or one of their messages ([message]: id, text, where). */
@@ -230,7 +236,10 @@ object TwSocial {
         o.optJSONArray("mentions")?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList(),
         o.optString("image").ifBlank { null },
         reactions(o.optJSONObject("reactions")),
+        o.optJSONObject("reply")?.let { Reply(it.optString("id"), it.optString("from"), it.optString("text")) },
     )
+
+    private fun notes(o: JSONObject?): Map<String, String>? = o?.keys()?.asSequence()?.associateWith { o.optString(it) }
 
     private fun reactions(o: JSONObject?): Map<String, List<String>> {
         if (o == null) return emptyMap()
@@ -273,6 +282,7 @@ object TwSocial {
                 openReports = o.optInt("openReports"),
                 openExtensionRequests = o.optInt("openExtensionRequests"),
                 mutes = strings(o.optJSONArray("mutes")).toSet(),
+                notes = notes(o.optJSONObject("notes")),
             )
         }.onFailure { _state.value = _state.value.copy(available = false) }
     }
@@ -325,6 +335,7 @@ object TwSocial {
                 runCatching { TwSocialNotifier.check(app) }
             }
             "seen" -> scope.launch { load() }
+            "notes" -> _state.value = _state.value.copy(notes = notes(ev.optJSONObject("notes")))
             "mutes" -> _state.value = _state.value.copy(mutes = strings(ev.optJSONArray("mutes")).toSet())
             "extension-request" -> {
                 val r = extensionRequest(ev.getJSONObject("request"))
@@ -461,8 +472,10 @@ object TwSocial {
         TwSocialNotifier.cancel(app, with)
     }
 
-    suspend fun sendMessage(to: String, text: String, image: String? = null) = withContext(Dispatchers.IO) {
-        val m = message(call("POST", "/messages", JSONObject().put("to", to).put("text", text).put("image", image)).getJSONObject("message"))
+    /** [replyTo]: the id of the message (in the same conversation) this one answers */
+    suspend fun sendMessage(to: String, text: String, image: String? = null, replyTo: String? = null) = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("to", to).put("text", text).put("image", image).put("replyTo", replyTo)
+        val m = message(call("POST", "/messages", body).getJSONObject("message"))
         val s = _state.value
         val thread = s.threads[to] ?: emptyList()
         if (thread.none { it.id == m.id }) {
@@ -532,6 +545,15 @@ object TwSocial {
                 throw it
             }
         if (muted) TwSocialNotifier.cancel(app, with)
+    }
+
+    /** Your private note about someone, on all your devices; empty takes it away. Saved even if the screen closes. */
+    fun setNote(user: String, text: String, done: (Throwable?) -> Unit = {}) {
+        scope.launch {
+            val r = runCatching { call("POST", "/note", JSONObject().put("user", user).put("text", text)) }
+            r.onSuccess { _state.value = _state.value.copy(notes = notes(it.optJSONObject("notes"))) }
+            withContext(Dispatchers.Main) { done(r.exceptionOrNull()) }
+        }
     }
 
     private var typingSent = 0L

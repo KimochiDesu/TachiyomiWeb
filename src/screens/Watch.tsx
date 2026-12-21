@@ -55,6 +55,16 @@ interface Choice {
 const listLoaded = new Set<string>();
 
 /** The anime player, as Aniyomi's: servers and qualities from the extension, subtitles, skip intro, resume. */
+/** Safari's picture-in-picture, where the standard one is missing */
+type WebkitVideo = HTMLVideoElement & {
+  webkitSupportsPresentationMode?: (mode: string) => boolean;
+  webkitSetPresentationMode?: (mode: string) => void;
+  webkitPresentationMode?: string;
+};
+const PIP =
+  !!document.pictureInPictureEnabled ||
+  !!(document.createElement("video") as WebkitVideo).webkitSupportsPresentationMode?.("picture-in-picture");
+
 export default function Watch() {
   const { episodeId: raw = "" } = useParams();
   const episodeId = decodeURIComponent(raw);
@@ -533,6 +543,23 @@ export default function Watch() {
     };
   }, [play]);
 
+  // picture-in-picture: the video in a small window over other apps (iPhones have their own way of asking)
+  const togglePip = async () => {
+    const el = videoRef.current as WebkitVideo | null;
+    if (!el) return;
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else if (document.pictureInPictureEnabled) await el.requestPictureInPicture();
+      else
+        el.webkitSetPresentationMode?.(
+          el.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture",
+        );
+    } catch (e) {
+      // before the video has loaded there is nothing to show
+      toast(el.readyState < 1 ? "Wait for the video to load first" : errorMessage(e));
+    }
+  };
+
   const castToTv = async () => {
     const el = videoRef.current;
     if (!el || !play) return;
@@ -573,6 +600,7 @@ export default function Watch() {
       else if (e.key === "f") toggleFullscreen();
       else if (e.key === "m") el.muted = !el.muted;
       else if (e.key === "t") toggleTheater();
+      else if (e.key === "i" && PIP) togglePip();
       else if (e.key === "N" && next)
         goEpisode(next.id);
       else if (e.key === "P" && prev)
@@ -913,6 +941,14 @@ export default function Watch() {
             >
               <Icon name="speed" /> {speed}×
             </button>
+            {PIP && (
+              <IconButton
+                icon="picture_in_picture_alt"
+                label="Picture-in-picture (I)"
+                disabled={!play}
+                onClick={togglePip}
+              />
+            )}
             <IconButton
               icon={theater ? "fit_screen" : "theaters"}
               label={theater ? "Default view (T)" : "Theater mode (T)"}

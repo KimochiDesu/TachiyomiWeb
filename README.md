@@ -32,15 +32,21 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **A website** in the style of Tachiyomi: library, updates, history, a paged and webtoon reader (with zoom and keyboard
   shortcuts), downloads, categories, saved searches, a feed, and **See recommendations** (from AniList, MangaUpdates
   and MyAnimeList, as in the app). It installs as an app from the browser too.
-- **Release calendar** (Updates → calendar button): when each series in your library will likely have its next chapter
-  or episode, guessed from how often it has come out.
+- **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
+  likely have its next chapter or episode, guessed from how often it has come out.
 - **Find on another source**: when a chapter or episode won't load, look for the same series on your other sources,
-  see which of them have that chapter or episode, and read or watch it there once, or move the library entry there for good.
+  see which of them have that chapter or episode, and read or watch it there once, or move the library entry there for
+  good. On the website and in the app.
+- **Your year** (Statistics → Your year): the chapters and episodes of a year, the time, your longest streak, busiest month
+  and top series, with a picture of it to save or send in Social. Leave any series out of the picture first. Each
+  chapter or episode counts once, in the year you last opened it.
+- **Continue widget** for the Android home screen: the chapters and episodes you stopped in, or the next ones; a tap goes
+  straight there. It shows nothing while the app is locked with a fingerprint or PIN.
 - **Real Tachiyomi extensions**, run by the server from the extension repos you add, shared by everyone on it.
 - **Anime** (since 1.2.0): Aniyomi anime extensions, with an anime library (categories, filters, sorting, Continue
   watching), new episodes in Updates, history and a player (MP4 and HLS, servers and qualities, subtitles with your
-  own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode, and on the website casting to a TV with
-  Chromecast or AirPlay). Updates,
+  own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode, and on the website picture-in-picture
+  and casting to a TV with Chromecast or AirPlay). Updates,
   History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, or move a show to
   another source. On the website they run on the server; in the Android app they run on the phone, with downloads,
   background checks for new episodes and AniList/MyAnimeList tracking. The anime library syncs between both.

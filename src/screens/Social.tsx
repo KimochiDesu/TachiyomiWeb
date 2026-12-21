@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/manga';
 import { Dialog, Empty, Icon, IconButton, OverflowMenu, Spinner, Tabs, TopBar } from '../components/ui';
 import { upsertNetworkManga } from '../lib/library';
@@ -303,18 +303,56 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
   );
 }
 
+/** where the list and a conversation don't fit side by side (as in styles.css) */
+const PHONE = '(max-width: 760px)';
+
+/**
+ * A conversation on a phone fills what's visible, above the keyboard too: browsers lay the keyboard over the page
+ * instead of making the page shorter, so the height comes from the visual viewport.
+ */
+function useFullScreenChat(open: boolean) {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!open || !vv) return;
+    const root = document.documentElement;
+    const fit = () => {
+      // pinch-zoomed: leave it, or the conversation would shrink along
+      if (vv.scale > 1.01) return;
+      root.style.setProperty('--chat-h', `${vv.height}px`);
+      root.style.setProperty('--chat-top', `${vv.offsetTop}px`);
+    };
+    fit();
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    return () => {
+      vv.removeEventListener('resize', fit);
+      vv.removeEventListener('scroll', fit);
+      root.style.removeProperty('--chat-h');
+      root.style.removeProperty('--chat-top');
+    };
+  }, [open]);
+}
+
 function Chat() {
   const s = useSocial();
   const [params, setParams] = useSearchParams();
   const current = params.get('with');
-  const select = (id: string | null) => setParams(id ? { tab: 'chat', with: id } : { tab: 'chat' }, { replace: true });
+  const nav = useNavigate();
+  const location = useLocation();
+  // on a phone a conversation fills the screen, so Back (the phone's too) returns to the list
+  const select = (id: string | null) => {
+    if (id && !current && matchMedia(PHONE).matches) return setParams({ tab: 'chat', with: id }, { state: { fromChats: true } });
+    if (!id && (location.state as { fromChats?: boolean } | null)?.fromChats) return nav(-1);
+    setParams(id ? { tab: 'chat', with: id } : { tab: 'chat' }, { replace: true });
+  };
+  useFullScreenChat(!!current);
   useEffect(() => {
     if (current) openThread(current).catch((e) => toast(errorMessage(e)));
     return () => closeThread();
   }, [current]);
   // a wide screen has room for both: Everyone opens instead of an empty side (a phone shows the list first)
   useEffect(() => {
-    if (!current && matchMedia('(min-width: 761px)').matches) select(EVERYONE);
+    if (!current && !matchMedia(PHONE).matches) select(EVERYONE);
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const others = s.people
@@ -531,6 +569,33 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
   }, [messages?.length]);
+  // the keyboard opening makes the list shorter, and pictures make it longer once they load: the newest messages
+  // stay in view if they were
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    let bottom = true;
+    let last = el.scrollTop;
+    // only scrolling up leaves the newest: a picture loading moves the list down by itself, short of the new end
+    const onScroll = () => {
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) bottom = true;
+      else if (el.scrollTop < last) bottom = false;
+      last = el.scrollTop;
+    };
+    const stay = () => {
+      if (bottom) el.scrollTop = el.scrollHeight;
+    };
+    const ro = new ResizeObserver(stay);
+    el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('load', stay, true);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('load', stay, true);
+      ro.disconnect();
+    };
+  }, []);
   // Escape closes the conversation (the first one, while typing, only leaves the message box)
   const back = useRef(onBack);
   back.current = onBack;
@@ -591,7 +656,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           onClick={() => mute(withId, !s.mutes.includes(withId))}
         />
       </div>
-      <div className="chat-messages">
+      <div className="chat-messages" ref={scroller}>
         {!messages ? (
           <div className="center" style={{ padding: 24 }}>
             <Spinner />

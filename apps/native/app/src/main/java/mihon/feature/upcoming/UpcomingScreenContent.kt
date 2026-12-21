@@ -26,6 +26,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.util.isTabletUi
 import kotlinx.coroutines.launch
+import mihon.feature.upcoming.components.UpcomingAnimeItem
 import mihon.feature.upcoming.components.UpcomingItem
 import mihon.feature.upcoming.components.calendar.Calendar
 import tachiyomi.core.common.Constants
@@ -44,6 +45,7 @@ fun UpcomingScreenContent(
     state: UpcomingScreenModel.State,
     setSelectedYearMonth: (YearMonth) -> Unit,
     onClickUpcoming: (manga: Manga) -> Unit,
+    onClickAnime: (id: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -69,6 +71,7 @@ fun UpcomingScreenContent(
                 setSelectedYearMonth = setSelectedYearMonth,
                 onClickDay = { onClickDay(it, 0) },
                 onClickUpcoming = onClickUpcoming,
+                onClickAnime = onClickAnime,
             )
         } else {
             UpcomingScreenSmallImpl(
@@ -80,6 +83,7 @@ fun UpcomingScreenContent(
                 setSelectedYearMonth = setSelectedYearMonth,
                 onClickDay = { onClickDay(it, 1) },
                 onClickUpcoming = onClickUpcoming,
+                onClickAnime = onClickAnime,
             )
         }
     }
@@ -141,6 +145,7 @@ private fun UpcomingScreenSmallImpl(
     setSelectedYearMonth: (YearMonth) -> Unit,
     onClickDay: (LocalDate) -> Unit,
     onClickUpcoming: (manga: Manga) -> Unit,
+    onClickAnime: (id: String) -> Unit,
 ) {
     FastScrollLazyColumn(
         contentPadding = paddingValues,
@@ -161,6 +166,7 @@ private fun UpcomingScreenSmallImpl(
                 when (it) {
                     is UpcomingUIModel.Header -> "header"
                     is UpcomingUIModel.Item -> "item"
+                    is UpcomingUIModel.AnimeItem -> "anime"
                 }
             },
         ) { item ->
@@ -169,6 +175,12 @@ private fun UpcomingScreenSmallImpl(
                     UpcomingItem(
                         upcoming = item.manga,
                         onClick = { onClickUpcoming(item.manga) },
+                    )
+                }
+                is UpcomingUIModel.AnimeItem -> {
+                    UpcomingAnimeItem(
+                        upcoming = item.upcoming,
+                        onClick = { onClickAnime(item.upcoming.anime.id) },
                     )
                 }
                 is UpcomingUIModel.Header -> {
@@ -192,6 +204,7 @@ private fun UpcomingScreenLargeImpl(
     setSelectedYearMonth: (YearMonth) -> Unit,
     onClickDay: (LocalDate) -> Unit,
     onClickUpcoming: (manga: Manga) -> Unit,
+    onClickAnime: (id: String) -> Unit,
 ) {
     TwoPanelBox(
         modifier = Modifier.padding(paddingValues),
@@ -212,6 +225,7 @@ private fun UpcomingScreenLargeImpl(
                         when (it) {
                             is UpcomingUIModel.Header -> "header"
                             is UpcomingUIModel.Item -> "item"
+                            is UpcomingUIModel.AnimeItem -> "anime"
                         }
                     },
                 ) { item ->
@@ -220,6 +234,12 @@ private fun UpcomingScreenLargeImpl(
                             UpcomingItem(
                                 upcoming = item.manga,
                                 onClick = { onClickUpcoming(item.manga) },
+                            )
+                        }
+                        is UpcomingUIModel.AnimeItem -> {
+                            UpcomingAnimeItem(
+                                upcoming = item.upcoming,
+                                onClick = { onClickAnime(item.upcoming.anime.id) },
                             )
                         }
                         is UpcomingUIModel.Header -> {

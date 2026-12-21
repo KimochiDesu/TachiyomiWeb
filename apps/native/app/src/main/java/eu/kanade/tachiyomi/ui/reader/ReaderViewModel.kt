@@ -1066,6 +1066,15 @@ class ReaderViewModel @JvmOverloads constructor(
     }
     // SY <--
 
+    fun showLoadFailed(chapterId: Long, reason: String) {
+        mutableState.update { it.copy(dialog = Dialog.LoadFailed(chapterId, reason)) }
+    }
+
+    /** [initial]: nothing is open behind it, so closing it leaves the reader */
+    fun findOtherSource(chapterId: Long, reason: String?, initial: Boolean = false) {
+        mutableState.update { it.copy(dialog = Dialog.FindSource(chapterId, reason, initial)) }
+    }
+
     fun showLoadingDialog() {
         mutableState.update { it.copy(dialog = Dialog.Loading) }
     }
@@ -1421,6 +1430,10 @@ class ReaderViewModel @JvmOverloads constructor(
         // SY -->
         data object ChapterList : Dialog
         // SY <--
+
+        // Tachiyomi Web: the chapter opened didn't load; and looking for one on the other sources
+        data class LoadFailed(val chapterId: Long, val reason: String) : Dialog
+        data class FindSource(val chapterId: Long, val reason: String?, val initial: Boolean) : Dialog
 
         data class PageActions(
             val page: ReaderPage/* SY --> */,

@@ -7,6 +7,7 @@ import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.ui.anime.AnimeDetailsScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 
 class UpcomingScreen : Screen() {
@@ -22,6 +23,7 @@ class UpcomingScreen : Screen() {
             state = state,
             setSelectedYearMonth = screenModel::setSelectedYearMonth,
             onClickUpcoming = { navigator.push(MangaScreen(it.id)) },
+            onClickAnime = { navigator.push(AnimeDetailsScreen(it)) },
         )
     }
 }

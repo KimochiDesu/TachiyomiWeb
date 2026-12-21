@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { Icon, Spinner, TopBar } from '../components/ui';
 import { db, MangaStatus } from '../db';
 import { formatBytes, formatDuration } from '../lib/format';
@@ -74,6 +75,14 @@ export default function Stats() {
         <Spinner />
       ) : (
         <div className="narrow">
+          <Link to="/more/wrapped" className="wrapped-link">
+            <Icon name="celebration" />
+            <span>
+              <b>Your {new Date().getFullYear()}</b>
+              <span className="small-text">Your year of reading and watching, with a picture to share</span>
+            </span>
+            <Icon name="chevron_right" />
+          </Link>
           <Card title="Overview">
             <Stat icon="collections_bookmark" value={data.library} label="In library" />
             <Stat icon="schedule" value={formatDuration(data.readTime)} label="Read duration" />

@@ -100,6 +100,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uy.kohesive.injekt.Injekt
@@ -129,6 +130,7 @@ class AnimePlayerActivity : BaseActivity() {
     private val showServers = mutableStateOf(false)
     private val position = mutableStateOf(0L)
     private val showSpeed = mutableStateOf(false)
+    private val showFindSource = mutableStateOf(false)
     private val showSubStyle = mutableStateOf(false)
     /** AniSkip's opening/ending times, for sources that give none */
     private val aniSkip = mutableStateOf<List<eu.kanade.tachiyomi.animesource.model.TimeStamp>>(emptyList())
@@ -428,6 +430,8 @@ class AnimePlayerActivity : BaseActivity() {
         AnimeDownloads.delete(drop)
     }
 
+    private var waitedForExtensions = false
+
     private fun open(episodeId: String?) {
         dropWatchedDownloads(keep = episodeId)
         val ep = episodeId?.let { AnimeLibrary.db.episode(it) }
@@ -456,6 +460,20 @@ class AnimePlayerActivity : BaseActivity() {
             return
         }
         if (s == null) {
+            // opened from the home screen before the app has loaded its extensions
+            val manager = Injekt.get<eu.kanade.tachiyomi.extension.ExtensionManager>()
+            if (!waitedForExtensions) {
+                waitedForExtensions = true
+                loadJob?.cancel()
+                loadJob = lifecycleScope.launch {
+                    kotlinx.coroutines.withTimeoutOrNull(5000) {
+                        manager.isInitialized.first { it }
+                        AnimeSources.entries.first { list -> list.any { it.source.id == a.source } }
+                    }
+                    open(episodeId)
+                }
+                return
+            }
             fail("This anime's extension isn't installed")
             return
         }
@@ -898,7 +916,12 @@ class AnimePlayerActivity : BaseActivity() {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(msg!!, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.bodyLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                        // a watch party stays on the source everyone is on
+                        if (anime != null && episode.value != null && partyId == null) {
+                            FilledTonalButton(onClick = { showFindSource.value = true }) { Text("Find on another source") }
+                        }
                         if (!servers.value.isNullOrEmpty()) {
                             FilledTonalButton(onClick = { showServers.value = true }) { Text("Other servers") }
                         }
@@ -908,6 +931,22 @@ class AnimePlayerActivity : BaseActivity() {
             }
         }
         if (showServers.value) ServersDialog()
+        if (showFindSource.value) {
+            val a = anime
+            val ep = episode.value
+            if (a != null && ep != null) {
+                eu.kanade.tachiyomi.ui.anime.SwitchAnimeSourceDialog(a, ep, message.value, onDismiss = { showFindSource.value = false }) { _, there, name ->
+                    if (there != null) {
+                        showFindSource.value = false
+                        save()
+                        open(there.id)
+                    } else {
+                        Toast.makeText(this@AnimePlayerActivity, "$name doesn't have this episode", Toast.LENGTH_LONG).show()
+                        showFindSource.value = false
+                    }
+                }
+            }
+        }
         if (showSpeed.value) SpeedDialog()
         if (showSubStyle.value) SubtitleStyle.Dialog(onChange = { SubtitleStyle.apply(playerView) }) { showSubStyle.value = false }
         if (showChat.value) ChatDialog()

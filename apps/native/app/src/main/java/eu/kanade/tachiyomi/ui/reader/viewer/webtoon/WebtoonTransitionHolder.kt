@@ -9,6 +9,7 @@ import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isNotEmpty
 import androidx.core.view.isVisible
 import com.google.android.material.progressindicator.CircularProgressIndicator
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderTransitionView
@@ -136,5 +137,17 @@ class WebtoonTransitionHolder(
 
         pagesContainer.addView(textView)
         pagesContainer.addView(retryBtn)
+
+        // Tachiyomi Web: the same chapter on the other sources
+        val chapter = transition.to
+        if (chapter != null && this@WebtoonTransitionHolder.viewer.activity.canFindOtherSource) {
+            pagesContainer.addView(
+                AppCompatButton(context).apply {
+                    wrapContent()
+                    text = context.getString(R.string.tw_find_source)
+                    setOnClickListener { this@WebtoonTransitionHolder.viewer.activity.findOtherSource(chapter, error) }
+                },
+            )
+        }
     }
 }

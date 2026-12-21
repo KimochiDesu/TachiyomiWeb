@@ -443,6 +443,11 @@ class PagerPageHolder(
             }
         }
 
+        // Tachiyomi Web: the same chapter on the other sources
+        errorLayout?.actionFindSource?.isVisible = viewer.activity.canFindOtherSource
+        errorLayout?.actionFindSource?.viewer = viewer
+        errorLayout?.actionFindSource?.setOnClickListener { viewer.activity.findOtherSource(page.chapter, error) }
+
         val imageUrl = page.imageUrl
         errorLayout?.actionOpenInWebView?.isVisible = imageUrl != null
         if (imageUrl != null) {
