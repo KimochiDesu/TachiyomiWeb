@@ -16,8 +16,8 @@
 
 ## Downloads
 
-- **TachiyomiWeb-Server-Setup-v1.6.2.exe**: installs and runs the server on a Windows 10 or 11 PC.
-- **TachiyomiWeb-Desktop-Windows-v1.6.2.zip**: the desktop app for Windows 10 and 11. Unzip it anywhere and run TachiyomiWeb.exe.
-- **TachiyomiWeb-v1.6.2.apk**: the Android app (Android 8 or newer).
-- **TachiyomiWeb-Server-v1.6.2.zip**: the server for Docker or your own setup; see the README inside.
+- **TachiyomiWeb-Server-Setup-v1.6.3.exe**: installs and runs the server on a Windows 10 or 11 PC.
+- **TachiyomiWeb-Desktop-Windows-v1.6.3.zip**: the desktop app for Windows 10 and 11. Unzip it anywhere and run TachiyomiWeb.exe.
+- **TachiyomiWeb-v1.6.3.apk**: the Android app (Android 8 or newer).
+- **TachiyomiWeb-Server-v1.6.3.zip**: the server for Docker or your own setup; see the README inside.
 - **SHA256SUMS.txt**: checksums.
