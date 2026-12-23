@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.sync
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
@@ -15,9 +16,10 @@ import uy.kohesive.injekt.injectLazy
 class SyncNotifier(private val context: Context) {
 
     private val preferences: SecurityPreferences by injectLazy()
+    private val syncPreferences: SyncPreferences by injectLazy()
 
     private val progressNotificationBuilder = context.notificationBuilder(
-        Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS,
+        Notifications.CHANNEL_SYNC,
     ) {
         setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
         setSmallIcon(R.drawable.ic_tachi)
@@ -26,12 +28,12 @@ class SyncNotifier(private val context: Context) {
         setOnlyAlertOnce(true)
     }
 
-    private val completeNotificationBuilder = context.notificationBuilder(
-        Notifications.CHANNEL_BACKUP_RESTORE_COMPLETE,
+    private val errorNotificationBuilder = context.notificationBuilder(
+        Notifications.CHANNEL_SYNC,
     ) {
         setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
         setSmallIcon(R.drawable.ic_tachi)
-        setAutoCancel(false)
+        setAutoCancel(true)
     }
 
     private fun NotificationCompat.Builder.show(id: Int) {
@@ -65,7 +67,7 @@ class SyncNotifier(private val context: Context) {
     fun showSyncError(error: String?) {
         context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
 
-        with(completeNotificationBuilder) {
+        with(errorNotificationBuilder) {
             setContentTitle(context.getString(R.string.sync_error))
             setContentText(error)
 
@@ -73,14 +75,15 @@ class SyncNotifier(private val context: Context) {
         }
     }
 
-    fun showSyncSuccess(message: String?) {
-        context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
-
-        with(completeNotificationBuilder) {
-            setContentTitle(context.getString(R.string.sync_complete))
-            setContentText(message)
-
-            show(Notifications.ID_RESTORE_COMPLETE)
-        }
+    /**
+     * Tachiyomi Web: a sync failed. The More tab always shows it. An automatic one ([quiet]) only gets a notification
+     * for something new that needs you: not without internet ([offline]), and not again for the same problem.
+     */
+    fun syncFailed(message: String, quiet: Boolean, offline: Boolean = false) {
+        val again = syncPreferences.lastSyncError.get() == message
+        syncPreferences.lastSyncError.set(message)
+        syncPreferences.lastSyncErrorAt.set(System.currentTimeMillis())
+        if (quiet && (offline || again)) return
+        showSyncError(message)
     }
 }

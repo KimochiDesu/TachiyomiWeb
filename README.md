@@ -82,6 +82,9 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **An admin page** (More → Admin): accounts and who's online, the extension runner, sources that failed today, storage,
   backups, invite links, and **extension updates** that the server installs by itself. Once a day the server also opens a
   chapter or episode from each source people use, and tells the admins when a source **stops working**.
+- **Report a problem** (More, on the website and in the app): people write what went wrong and a debug report goes with it
+  (versions, settings, the last errors or the app's log), without passwords, keys and email addresses. Admins get a
+  notification and find it on the admin page, to read or download; anyone can also save it as a file.
 - **Your data stays with you**: everything lives in one folder on your server, backed up every night, to a second
   disk too if you give it one.
 - Backups are compatible with Mihon and Tachiyomi (`.tachibk`), so you can bring your library along.
@@ -280,6 +283,9 @@ After its first sync it sends and receives only what changed, so a sync with not
 While the app is open it keeps a live connection to the server (`/api/sync/events`): changes on the website reach it within
 seconds, and its own changes are sent a few seconds after the last one. In the background it doesn't sync (Android would
 need a permanent notification for that) and catches up as soon as it's opened.
+
+The app's sync is quiet: syncs that run by themselves show nothing, one you start shows a silent progress line, and a
+problem is on the More tab (with one silent notification when it needs you).
 
 To restore a nightly backup, stop the server, unzip (gunzip) the files of one day's folder in `data/backups/` back into
 `data/`, and start it again. With `BACKUP_COPY_DIR` set, the same folders are in the second place too (in Docker, mount

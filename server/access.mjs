@@ -200,10 +200,12 @@ export async function checkAccess(req, res) {
     // the app's anime library syncs with the website's sync (server/sync.mjs), for its own account
     url.pathname === '/sync' || url.pathname === '/sync/status' || url.pathname === '/sync/events' ||
     // and Social (shares, watch parties) and the skip-intro times, for its anime
-    url.pathname === '/__social' || url.pathname.startsWith('/__social/') || url.pathname === '/skiptimes')) {
+    url.pathname === '/__social' || url.pathname.startsWith('/__social/') || url.pathname === '/skiptimes' ||
+    // and problem reports (server/problems.mjs)
+    (req.method === 'POST' && url.pathname === '/__problem'))) {
     // the Android app's token (server/syncyomi.mjs) works for the account settings, covers (for those its
-    // phone can't load: a source it doesn't have, a site that turns phones away), the anime sync, Social and skip
-    // times, nothing else
+    // phone can't load: a source it doesn't have, a site that turns phones away), the anime sync, Social, skip
+    // times and problem reports, nothing else
     user = userForAppToken(String(req.headers['x-api-token']));
   } else {
     const header = req.headers.authorization ?? '';

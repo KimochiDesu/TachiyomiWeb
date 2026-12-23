@@ -19,6 +19,7 @@ import { handleSocial, touchSocial } from './server/social.mjs';
 import { handleAdmin } from './server/admin.mjs';
 import { startExtensionUpdates } from './server/extupdates.mjs';
 import { startSourceChecks } from './server/sourcecheck.mjs';
+import { handleProblem } from './server/problems.mjs';
 import { handleTracking, startTracking } from './server/tracking.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -99,6 +100,7 @@ http
     if (path === '/skiptimes') return void handleSkipTimes(req, res);
     if (path === '/__social' || path.startsWith('/__social/')) return void handleSocial(req, res, path);
     if (path === '/__track' || path.startsWith('/__track/')) return void handleTracking(req, res, path);
+    if (path === '/__problem') return void handleProblem(req, res);
     if (path.startsWith('/__admin/')) return void handleAdmin(req, res, path);
     if (path.startsWith('/__version') && (await handleVersion(req, res, path))) return;
     if (path.startsWith('/__account/') && (await handleUpdates(req, res, path))) return;

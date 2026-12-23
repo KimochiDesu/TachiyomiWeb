@@ -120,6 +120,7 @@ data object MoreTab : Tab {
             syncNewExtensions = newExtensions,
             onClickAccount = { navigator.push(TachiyomiWebAccountScreen()) },
             onClickSocial = { navigator.push(eu.kanade.tachiyomi.ui.anime.SocialScreen()) },
+            onClickReport = { navigator.push(ReportProblemScreen()) },
         )
     }
 }

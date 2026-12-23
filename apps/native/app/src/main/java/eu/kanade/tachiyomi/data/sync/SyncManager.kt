@@ -208,13 +208,12 @@ class SyncManager(
             // nothing changed
             logcat(LogPriority.DEBUG) { "Skip restore due to remote was overwrite from local" }
             syncPreferences.lastSyncTimestamp.set(syncStartedAt)
-            if (manual) notifier.showSyncSuccess("Sync completed successfully")
             return
         }
 
         // Stop the sync early if the remote backup is null or empty
         if (remoteBackup.backupManga.isEmpty() && remoteBackup.backupCategories.isEmpty() && remoteBackup.backupSources.isEmpty()) {
-            notifier.showSyncError("No data found on remote server.")
+            notifier.syncFailed("No data found on remote server.", quiet = !manual)
             return
         }
 
@@ -267,7 +266,6 @@ class SyncManager(
         ) {
             // update the sync timestamp
             syncPreferences.lastSyncTimestamp.set(syncStartedAt)
-            if (manual) notifier.showSyncSuccess("Sync completed successfully")
             return
         }
 

@@ -27,6 +27,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Merged entries, custom covers and info | Yes | Yes |
 | Stats | Reading and watching, streaks, the last 12 weeks | The same, with Mihon's tracker stats |
 | Backups (.tachibk) | Server makes them nightly (to a second disk too, if set); import/export | Yes |
+| Report a problem, with a debug report | Yes (admins read them on the admin page) | Yes, with the app's log |
 | Local source | Server folder | Phone folder |
 
 ## Anime

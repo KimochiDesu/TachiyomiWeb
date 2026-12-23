@@ -86,6 +86,7 @@ export default function More() {
       <div className="divider" />
       {item('settings', 'Settings', '/more/settings')}
       {item('info', 'About', '/more/about')}
+      {item('bug_report', 'Report a problem', '/more/report', 'Tell the people who run this server')}
       <div className="row" onClick={() => window.open('https://mihon.app/docs/guides/getting-started', '_blank', 'noopener')}>
         <Icon name="help" className="lead" style={{ color: 'var(--primary)' }} />
         <div className="body">

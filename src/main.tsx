@@ -6,7 +6,10 @@ import './styles.css';
 // before anything writes to the database: notes changes for sync
 import './lib/sync';
 import { prepareAccount } from './lib/account';
+import { startDebugLog } from './lib/debugLog';
 import App from './App';
+
+startDebugLog();
 
 // a different account on this device: clear the last one's library before anything else runs
 prepareAccount()

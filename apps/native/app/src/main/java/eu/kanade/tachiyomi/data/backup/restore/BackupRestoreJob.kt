@@ -16,6 +16,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
@@ -31,7 +32,8 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
     // Tachiyomi Web: applying an automatic sync shows no progress or completion notifications
     private val quiet get() = inputData.getBoolean(QUIET_KEY, false)
-    private val notifier by lazy { BackupNotifier(context, quiet) }
+    private val isSync get() = inputData.getBoolean(SYNC_KEY, false)
+    private val notifier by lazy { BackupNotifier(context, quiet, sync = isSync) }
 
     override suspend fun doWork(): Result {
         val uri = inputData.getString(LOCATION_URI_KEY)?.toUri()
@@ -40,8 +42,6 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
         if (uri == null || options == null) {
             return Result.failure()
         }
-
-        val isSync = inputData.getBoolean(SYNC_KEY, false)
 
         if (!quiet) setForegroundSafely()
 
@@ -52,11 +52,15 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
         } catch (e: Exception) {
             if (isSync) finishSync(restored = false)
             if (e is CancellationException) {
-                notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
+                if (!quiet) notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
                 Result.success()
             } else {
                 logcat(LogPriority.ERROR, e)
-                notifier.showRestoreError(e.message)
+                if (isSync) {
+                    SyncNotifier(context).syncFailed("Couldn't apply the library: ${e.message}", quiet)
+                } else {
+                    notifier.showRestoreError(e.message)
+                }
                 Result.failure()
             }
         } finally {

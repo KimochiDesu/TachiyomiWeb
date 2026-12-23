@@ -20,13 +20,14 @@ import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-// Tachiyomi Web: [quiet] (applying an automatic sync) shows no progress or completion, only errors
-class BackupNotifier(private val context: Context, private val quiet: Boolean = false) {
+// Tachiyomi Web: [quiet] (applying an automatic sync) shows no progress or completion, only errors;
+// for a [sync] they're silent, and it says nothing when all went well
+class BackupNotifier(private val context: Context, private val quiet: Boolean = false, sync: Boolean = false) {
 
     private val preferences: SecurityPreferences by injectLazy()
 
     private val progressNotificationBuilder = context.notificationBuilder(
-        Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS,
+        if (sync) Notifications.CHANNEL_SYNC else Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS,
     ) {
         setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
         setSmallIcon(R.drawable.ic_tachi)
@@ -36,7 +37,7 @@ class BackupNotifier(private val context: Context, private val quiet: Boolean = 
     }
 
     private val completeNotificationBuilder = context.notificationBuilder(
-        Notifications.CHANNEL_BACKUP_RESTORE_COMPLETE,
+        if (sync) Notifications.CHANNEL_SYNC else Notifications.CHANNEL_BACKUP_RESTORE_COMPLETE,
     ) {
         setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
         setSmallIcon(R.drawable.ic_tachi)
@@ -140,7 +141,7 @@ class BackupNotifier(private val context: Context, private val quiet: Boolean = 
         file: String?,
         sync: Boolean,
     ) {
-        if (quiet) return
+        if (quiet || (sync && errorCount == 0)) return
         val contentTitle = if (sync) {
             context.stringResource(MR.strings.library_sync_complete)
         } else {

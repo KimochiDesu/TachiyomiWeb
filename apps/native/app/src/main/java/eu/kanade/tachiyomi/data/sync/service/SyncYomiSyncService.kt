@@ -130,9 +130,7 @@ class SyncYomiSyncService(
             }
             logcat(LogPriority.ERROR) { "Error syncing: ${e.message}" }
             val message = syncErrorMessage(e)
-            syncPreferences.lastSyncError.set(message)
-            syncPreferences.lastSyncErrorAt.set(System.currentTimeMillis())
-            if (!(quiet && e is java.io.IOException)) notifier.showSyncError(message)
+            notifier.syncFailed(message, quiet, offline = e is java.io.IOException)
             reportSyncEvent(SyncEventStatus.SYNC_ERROR, e.message)
             return null
         }
@@ -209,7 +207,6 @@ class SyncYomiSyncService(
             return Pull(SyncData(backup = snapshot.apply(base, backup)), newETag, deltas = deltas, changed = changed)
         } else {
             val responseBody = response.body.string()
-            notifier.showSyncError("Failed to download sync data: $responseBody")
             logcat(LogPriority.ERROR) { "SyncError: $responseBody" }
             throw SyncYomiException("Failed to download sync data: $responseBody")
         }
@@ -271,7 +268,7 @@ class SyncYomiSyncService(
             return null
         } else {
             val responseBody = response.body.string()
-            notifier.showSyncError("Failed to upload sync data: $responseBody")
+            notifier.syncFailed("Failed to upload sync data: $responseBody", quiet)
             logcat(LogPriority.ERROR) { "SyncError: $responseBody" }
             return null
         }

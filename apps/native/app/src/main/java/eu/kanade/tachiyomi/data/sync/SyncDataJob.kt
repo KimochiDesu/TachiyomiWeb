@@ -63,10 +63,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             // Tachiyomi Web: an automatic sync that can't reach the server (no internet) fails quietly and is tried
             // again at the next one; the More tab shows it
             val message = eu.kanade.tachiyomi.data.sync.service.syncErrorMessage(e)
-            val syncPreferences = Injekt.get<eu.kanade.domain.sync.SyncPreferences>()
-            syncPreferences.lastSyncError.set(message)
-            syncPreferences.lastSyncErrorAt.set(System.currentTimeMillis())
-            if (manual || e !is java.io.IOException) notifier.showSyncError(message)
+            notifier.syncFailed(message, quiet = !manual, offline = e is java.io.IOException)
             Result.success() // try again next time
         } finally {
             context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)

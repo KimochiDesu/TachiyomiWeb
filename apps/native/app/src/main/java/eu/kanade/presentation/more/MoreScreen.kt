@@ -7,6 +7,7 @@ import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.GetApp
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
@@ -71,6 +72,7 @@ fun MoreScreen(
     syncNewExtensions: Int,
     onClickAccount: () -> Unit,
     onClickSocial: () -> Unit = {},
+    onClickReport: () -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
 
@@ -247,6 +249,14 @@ fun MoreScreen(
                     title = stringResource(MR.strings.pref_category_about),
                     icon = Icons.Outlined.Info,
                     onPreferenceClick = onClickAbout,
+                )
+            }
+            item {
+                TextPreferenceWidget(
+                    title = "Report a problem",
+                    subtitle = "Tell the people who run your server",
+                    icon = Icons.Outlined.BugReport,
+                    onPreferenceClick = onClickReport,
                 )
             }
             item {

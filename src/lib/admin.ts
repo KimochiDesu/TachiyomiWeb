@@ -58,6 +58,13 @@ export interface Invite {
   revoked: boolean;
   open: boolean;
 }
+export interface Problem {
+  id: string;
+  at: number;
+  name: string;
+  app: string;
+  text: string;
+}
 export interface Overview {
   server: { version: string; startedAt: number; node: string; platform: string; memory: number; heap: number; systemFree: number; systemTotal: number };
   runner: { status: string; error: string | null; startedAt: number; restarts: number; memory: number | null; memoryLimit: string };
@@ -92,6 +99,8 @@ export const adminApi = {
   runExtensionUpdates: () => call<ExtensionUpdates>('POST', '/extension-updates/run'),
   setSourceChecks: (enabled: boolean) => call<SourceChecks>('POST', '/source-checks', { enabled }),
   runSourceChecks: () => call<SourceChecks>('POST', '/source-checks/run'),
+  problems: () => call<{ problems: Problem[] }>('GET', '/problems'),
+  deleteProblem: (id: string) => call<{ problems: Problem[] }>('DELETE', `/problems/${id}`),
   invites: () => call<{ invites: Invite[] }>('GET', '/invites'),
   createInvite: (o: { uses: number; days: number; note: string }) => call<{ invite: Invite }>('POST', '/invites', o),
   revokeInvite: (id: string) => call<{ invites: Invite[] }>('DELETE', `/invites/${id}`),

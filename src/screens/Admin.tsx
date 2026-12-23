@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Dialog, Icon, IconButton, Spinner, Switch, TopBar } from '../components/ui';
 import { accountStore } from '../lib/account';
-import { adminApi, inviteLink, type Invite, type Overview, type SourceChecks } from '../lib/admin';
+import { adminApi, inviteLink, type Invite, type Overview, type Problem, type SourceChecks } from '../lib/admin';
 import { formatBytes, formatDate, formatTime } from '../lib/format';
 import { errorMessage, toast } from '../lib/store';
 import { Avatar } from './AccountSettings';
@@ -92,6 +92,7 @@ export default function Admin() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState('');
   const [invites, setInvites] = useState<Invite[] | null>(null);
+  const [problems, setProblems] = useState<Problem[]>([]);
   const [newInvite, setNewInvite] = useState(false);
   const [busy, setBusy] = useState('');
   const social = useSocial();
@@ -102,6 +103,7 @@ export default function Admin() {
       (d) => (setData(d), setError('')),
       (e) => setError(errorMessage(e)),
     );
+    adminApi.problems().then((r) => setProblems(r.problems), () => {});
     adminApi.invites().then((r) => setInvites(r.invites), () => {});
   }, []);
   useEffect(() => {
@@ -160,6 +162,33 @@ export default function Admin() {
             {data.runner.error && <Row icon="error" title="The extension runner isn't running" sub={data.runner.error} />}
             {data.runner.restarts > 0 && <Row icon="restart_alt" title={`The runner restarted ${data.runner.restarts} time${data.runner.restarts === 1 ? '' : 's'}`} sub={`Running since ${when(data.runner.startedAt)}`} />}
           </Card>
+
+          {problems.length > 0 && (
+            <Card title={`Problem reports (${problems.length})`}>
+              {problems.map((p) => (
+                <Row
+                  key={p.id}
+                  icon="bug_report"
+                  title={p.text}
+                  sub={`${p.name} · ${p.app} · ${when(p.at)}`}
+                  trailing={
+                    <>
+                      <a className="icon-btn" href={`/__admin/problems/${p.id}`} download title="Download the report" aria-label="Download the report">
+                        <Icon name="download" />
+                      </a>
+                      <IconButton
+                        icon="delete"
+                        label="Delete the report"
+                        onClick={() => {
+                          if (confirm('Delete this report?')) adminApi.deleteProblem(p.id).then((r) => setProblems(r.problems), (e) => toast(errorMessage(e)));
+                        }}
+                      />
+                    </>
+                  }
+                />
+              ))}
+            </Card>
+          )}
 
           <Card title="Accounts" action={<button className="btn small text" onClick={() => nav('/more/settings/account')}>Manage</button>}>
             {data.users.map((u) => (

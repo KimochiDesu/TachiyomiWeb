@@ -64,6 +64,9 @@ object Notifications {
     const val ID_BACKUP_COMPLETE = -502
     const val ID_RESTORE_COMPLETE = -504
 
+    /** Tachiyomi Web: syncing has its own silent channel: never a sound or a banner */
+    const val CHANNEL_SYNC = "tw_sync_channel"
+
     /**
      * Notification channel used for Incognito Mode
      */
@@ -161,6 +164,11 @@ object Notifications {
                     setGroup(GROUP_BACKUP_RESTORE)
                     setShowBadge(false)
                     setSound(null, null)
+                },
+                buildNotificationChannel(CHANNEL_SYNC, IMPORTANCE_LOW) {
+                    setName("Sync")
+                    setGroup(GROUP_BACKUP_RESTORE)
+                    setShowBadge(false)
                 },
                 buildNotificationChannel(CHANNEL_INCOGNITO_MODE, IMPORTANCE_LOW) {
                     setName(context.stringResource(MR.strings.pref_incognito_mode))
