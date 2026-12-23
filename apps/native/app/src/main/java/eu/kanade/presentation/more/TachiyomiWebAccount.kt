@@ -359,6 +359,7 @@ private fun AccountSettings(prefs: SyncPreferences, modifier: Modifier) {
         prefs.lastSyncEtag.set("")
         eu.kanade.tachiyomi.data.anime.AnimeSync.forget()
         prefs.feedSynced.delete()
+        prefs.searchesSynced.delete()
         TachiyomiWebSyncSnapshot.forget(context)
     }
 

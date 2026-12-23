@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,10 +86,29 @@ object TwSocial {
         val image: String? = null,
         val reactions: Map<String, List<String>> = emptyMap(),
         val reply: Reply? = null,
+        /** a comment on a series, being reported: its thread */
+        val commentKey: String? = null,
     ) {
         /** what it says in a list or a notification */
         val preview: String get() = text.ifBlank { if (image != null) "📷 Picture" else "" }
     }
+
+    /** A comment on a series; [parent]: the comment it answers (one level deep) */
+    data class Comment(
+        val id: String,
+        val from: String,
+        val text: String,
+        val at: Long,
+        val parent: String? = null,
+        val spoiler: Boolean = false,
+        val edited: Boolean = false,
+        val deleted: Boolean = false,
+        val mentions: List<String> = emptyList(),
+        val reactions: Map<String, List<String>> = emptyMap(),
+    )
+
+    /** A comment in the Comments tab, with its series */
+    data class FeedComment(val key: String, val title: String, val kind: String, val cover: String?, val comment: Comment)
 
     /** One of the server's own emojis, used as :name: */
     data class CustomEmoji(val name: String, val image: String)
@@ -239,6 +259,16 @@ object TwSocial {
         o.optJSONObject("reply")?.let { Reply(it.optString("id"), it.optString("from"), it.optString("text")) },
     )
 
+    private fun comment(o: JSONObject) = Comment(
+        o.getString("id"), o.optString("from"), o.optString("text"), o.optLong("at"),
+        o.optString("parent").ifBlank { null },
+        o.optBoolean("spoiler"),
+        o.has("edited") && o.opt("edited") != false,
+        o.has("deleted") && o.opt("deleted") != false,
+        strings(o.optJSONArray("mentions")),
+        reactions(o.optJSONObject("reactions")),
+    )
+
     private fun notes(o: JSONObject?): Map<String, String>? = o?.keys()?.asSequence()?.associateWith { o.optString(it) }
 
     private fun reactions(o: JSONObject?): Map<String, List<String>> {
@@ -379,6 +409,20 @@ object TwSocial {
                 val r = reactions(ev.optJSONObject("reactions"))
                 val s = _state.value
                 s.threads[with]?.let { t -> _state.value = s.copy(threads = s.threads + (with to t.map { if (it.id == id) it.copy(reactions = r) else it })) }
+            }
+            "comment" -> {
+                putComment(ev.optString("key"), comment(ev.getJSONObject("comment")))
+                _commentChanges.value++
+            }
+            "comment-deleted" -> {
+                val id = ev.optString("id")
+                changeComments(ev.optString("key")) { list -> list.filter { it.id != id } }
+                _commentChanges.value++
+            }
+            "comment-reaction" -> {
+                val id = ev.optString("id")
+                val r = reactions(ev.optJSONObject("reactions"))
+                changeComments(ev.optString("key")) { list -> list.map { if (it.id == id) it.copy(reactions = r) else it } }
             }
             "emojis" -> _state.value = _state.value.copy(emojis = emojis(ev.optJSONArray("emojis")))
             "message-deleted" -> {
@@ -648,10 +692,73 @@ object TwSocial {
         load()
     }
 
+    // ---------- comments on a series: one thread per title, whatever the source, shared with the website ----------
+
+    private val _comments = MutableStateFlow<Map<String, List<Comment>>>(emptyMap())
+
+    /** the threads opened, kept current by the live connection */
+    val comments: StateFlow<Map<String, List<Comment>>> = _comments
+
+    private val _commentChanges = MutableStateFlow(0)
+
+    /** goes up with every comment written, edited or deleted anywhere */
+    val commentChanges: StateFlow<Int> = _commentChanges
+
+    private fun changeComments(key: String, change: (List<Comment>) -> List<Comment>) =
+        _comments.update { all -> all[key]?.let { all + (key to change(it)) } ?: all }
+
+    private fun putComment(key: String, c: Comment) =
+        changeComments(key) { list -> if (list.any { it.id == c.id }) list.map { if (it.id == c.id) c else it } else list + c }
+
+    private fun q(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    /** Loads a series' comments: its thread's key. */
+    suspend fun loadComments(kind: String, title: String): String = withContext(Dispatchers.IO) {
+        val o = call("GET", "/comments?kind=${q(kind)}&title=${q(title)}")
+        val list = o.optJSONArray("comments") ?: JSONArray()
+        val key = o.getString("key")
+        _comments.update { it + (key to List(list.length()) { i -> comment(list.getJSONObject(i)) }) }
+        key
+    }
+
+    suspend fun postComment(kind: String, title: String, series: JSONObject?, text: String, parent: String?, spoiler: Boolean) = withContext(Dispatchers.IO) {
+        val o = call(
+            "POST", "/comments",
+            JSONObject().put("kind", kind).put("title", title).put("series", series).put("text", text).put("parent", parent).put("spoiler", spoiler),
+        )
+        putComment(o.getString("key"), comment(o.getJSONObject("comment")))
+    }
+
+    suspend fun editComment(key: String, id: String, text: String, spoiler: Boolean) = withContext(Dispatchers.IO) {
+        putComment(key, comment(call("PATCH", "/comments/${q(id)}", JSONObject().put("key", key).put("text", text).put("spoiler", spoiler)).getJSONObject("comment")))
+    }
+
+    /** The server's event takes it off the screen, or leaves "deleted" in its place when it has answers. */
+    suspend fun deleteComment(key: String, id: String) = withContext(Dispatchers.IO) {
+        call("DELETE", "/comments/${q(id)}?key=${q(key)}")
+    }
+
+    suspend fun reactToComment(key: String, id: String, emoji: String) = withContext(Dispatchers.IO) {
+        val r = reactions(call("POST", "/comments/${q(id)}/react", JSONObject().put("key", key).put("emoji", emoji)).optJSONObject("reactions"))
+        changeComments(key) { list -> list.map { if (it.id == id) it.copy(reactions = r) else it } }
+    }
+
+    /** The newest comments on every series. */
+    suspend fun commentFeed(): List<FeedComment> = withContext(Dispatchers.IO) {
+        val a = call("GET", "/comments/feed").optJSONArray("comments") ?: JSONArray()
+        List(a.length()) { i ->
+            val o = a.getJSONObject(i)
+            FeedComment(
+                o.optString("key"), o.optString("title"), o.optString("kind", "manga"),
+                if (o.isNull("thumbnailUrl")) null else Series.coverUrl(o.optString("thumbnailUrl")), comment(o.getJSONObject("comment")),
+            )
+        }
+    }
+
     /** Tell the server's admins about an account, or one of its messages. */
-    suspend fun report(user: String, reason: String, message: String? = null) = withContext(Dispatchers.IO) {
+    suspend fun report(user: String, reason: String, message: Message? = null) = withContext(Dispatchers.IO) {
         val body = JSONObject().put("user", user).put("reason", reason)
-        if (message != null) body.put("message", message)
+        if (message?.commentKey != null) body.put("comment", message.id).put("commentKey", message.commentKey) else if (message != null) body.put("message", message.id)
         call("POST", "/report", body)
     }
 

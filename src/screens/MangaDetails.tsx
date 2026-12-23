@@ -33,6 +33,7 @@ import { errorMessage, toast } from '../lib/store';
 import { accountStore } from '../lib/account';
 import { seriesOf } from '../lib/social';
 import { CommentsPanel, useComments, useCommentsOpen } from '../components/Comments';
+import { TrackingDialog } from '../components/Tracking';
 import { ShareDialog } from '../components/ShareDialog';
 import { useSettings } from '../settings';
 import { getSource, sourceName } from '../sources';
@@ -79,7 +80,7 @@ export default function MangaDetails() {
   const [error, setError] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<null | 'sheet' | 'categories' | 'edit' | 'cover' | 'deleteLocal' | 'unmerge' | 'share'>(null);
+  const [dialog, setDialog] = useState<null | 'sheet' | 'categories' | 'edit' | 'cover' | 'deleteLocal' | 'unmerge' | 'share' | 'tracking'>(null);
   const comments = useComments('manga', manga?.title);
   const [commentsOpen, setCommentsOpen] = useCommentsOpen();
   const accounts = accountStore.use();
@@ -218,7 +219,7 @@ export default function MangaDetails() {
       <Header manga={manga} info={info} onCover={() => setDialog('cover')} />
 
       <div className="container" style={{ padding: '0 8px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-around', padding: '8px 0', maxWidth: 520 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-around', padding: '8px 0', maxWidth: 600 }}>
           <ActionButton
             icon={manga.favorite ? 'favorite' : 'favorite_border'}
             filled={!!manga.favorite}
@@ -229,6 +230,7 @@ export default function MangaDetails() {
           <ActionButton icon="public" label="WebView" disabled={!webUrl} onClick={() => window.open(webUrl, '_blank', 'noopener')} />
           <ActionButton icon="edit" label="Edit" onClick={() => setDialog('edit')} />
           <ActionButton icon="merge_type" label={isMerged ? `Merged (${manga.merged!.length + 1})` : 'Merge'} active={isMerged} onClick={() => nav(`/migrate/${encodeURIComponent(manga.id)}?merge=1`)} />
+          {accounts.me && manga.sourceId !== '0' && <ActionButton icon="sync" label="Tracking" onClick={() => setDialog('tracking')} />}
           {accounts.me && manga.sourceId !== '0' && <ActionButton icon="share" label="Share" onClick={() => setDialog('share')} />}
           {comments.available && manga.sourceId !== '0' && (
             <ActionButton icon="forum" label={comments.count ? `Comments (${comments.count})` : 'Comments'} onClick={() => setCommentsOpen(true)} />
@@ -354,6 +356,7 @@ export default function MangaDetails() {
       )}
       {dialog === 'edit' && <EditInfoDialog manga={manga} onClose={() => setDialog(null)} />}
       {dialog === 'share' && <ShareDialog items={[seriesOf(manga)]} onClose={() => setDialog(null)} />}
+      {dialog === 'tracking' && <TrackingDialog kind="manga" id={manga.id} title={manga.title} onClose={() => setDialog(null)} />}
       {commentsOpen && comments.available && manga.sourceId !== '0' && (
         <CommentsPanel kind="manga" title={manga.title} series={{ ...seriesOf(manga), title: manga.title, kind: 'manga' }} onClose={() => setCommentsOpen(false)} />
       )}

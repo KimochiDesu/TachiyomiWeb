@@ -12,10 +12,14 @@ import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.history.repository.HistoryRepository
+import java.util.Date
 
 class HistoryRepositoryImpl(
     private val database: Database,
 ) : HistoryRepository {
+
+    /** Tachiyomi Web: removed history keeps the time it was removed, as a negative one (see history.sq). */
+    private fun removedNow() = Date(-System.currentTimeMillis())
 
     override fun getHistory(query: String): Flow<List<HistoryWithRelations>> {
         return database.historyViewQueries
@@ -43,7 +47,7 @@ class HistoryRepositoryImpl(
 
     override suspend fun resetHistory(historyId: Long) {
         try {
-            database.historyQueries.resetHistoryById(historyId)
+            database.historyQueries.resetHistoryById(removedNow(), historyId)
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }
@@ -51,7 +55,7 @@ class HistoryRepositoryImpl(
 
     override suspend fun resetHistoryByMangaId(mangaId: Long) {
         try {
-            database.historyQueries.resetHistoryByMangaId(mangaId)
+            database.historyQueries.resetHistoryByMangaId(removedNow(), mangaId)
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }
@@ -59,7 +63,7 @@ class HistoryRepositoryImpl(
 
     override suspend fun deleteAllHistory(): Boolean {
         return try {
-            database.historyQueries.removeAllHistory()
+            database.historyQueries.removeAllHistory(removedNow().time)
             true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)

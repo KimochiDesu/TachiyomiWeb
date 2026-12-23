@@ -128,15 +128,15 @@ internal fun EmojiGlyph(emoji: String, size: Dp = 24.dp) {
 /** The reactions under a message: tap one to add yours or take it back, hold it to see who. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun ReactionsRow(m: TwSocial.Message, me: String, alignEnd: Boolean, onToggle: (String) -> Unit) {
-    if (m.reactions.isEmpty()) return
+internal fun ReactionsRow(reactions: Map<String, List<String>>, me: String, alignEnd: Boolean, onToggle: (String) -> Unit) {
+    if (reactions.isEmpty()) return
     val context = LocalContext.current
     FlowRow(
         Modifier.padding(top = 2.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp, if (alignEnd) Alignment.End else Alignment.Start),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        m.reactions.forEach { (emoji, who) ->
+        reactions.forEach { (emoji, who) ->
             val mine = me in who
             Row(
                 Modifier

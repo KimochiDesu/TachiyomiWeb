@@ -1,7 +1,8 @@
-import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Icon, IconButton, RadioRow, Sheet, Spinner, Switch, Tabs } from '../components/ui';
-import { db, displayTitle, type Chapter, type Manga, type ReadingMode } from '../db';
+import { db, displayTitle, pageId, type Chapter, type Manga, type ReadingMode } from '../db';
 import { withoutDuplicates } from '../lib/chapterVersions';
 import { getChapterPages } from '../lib/downloads';
 import { useImageSrc } from '../lib/images';
@@ -14,6 +15,8 @@ import { backTo } from '../lib/navHistory';
 import { SwitchSourceDialog } from '../components/SwitchSource';
 import { switchManga } from '../lib/switchSource';
 import { chapterNumberText } from '../lib/format';
+import { addPageMark, cropCopy, cropCss, findBorders } from '../lib/pageImage';
+import { PageSheet } from '../components/PageSheet';
 import './reader.css';
 
 type Mode = Exclude<ReadingMode, 'default'>;
@@ -87,6 +90,10 @@ export default function Reader() {
   const [page, setPage] = useState(0); // index into pages; pages.length = "next chapter" transition
   const [menu, setMenu] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [pageSheet, setPageSheet] = useState(false);
+  const [auto, setAuto] = useState(false); // auto-scroll
+  // opened at a bookmarked page (?page=): looking at it doesn't change how far you've read
+  const looking = useRef(-1);
   // 1 = the scale type's size; paged modes zoom in only, webtoon modes also out (narrower column)
   const [zoom, setZoomLevel] = useState(1);
   const [zoomHint, setZoomHint] = useState(false);
@@ -146,7 +153,9 @@ export default function Reader() {
       setPages(p);
       setSegments([{ chapter: ch, pages: p }]);
       setResetKey((k) => k + 1);
-      const start = startAtEnd ? p.length - 1 : ch.read ? 0 : Math.min(ch.lastPageRead, p.length - 1);
+      const asked = Number(new URLSearchParams(location.search).get('page'));
+      looking.current = asked >= 1 ? Math.min(asked, p.length) - 1 : -1;
+      const start = looking.current >= 0 ? looking.current : startAtEnd ? p.length - 1 : ch.read ? 0 : Math.min(ch.lastPageRead, p.length - 1);
       setStartAtEnd(false);
       setPage(start);
       openedAt.current = Date.now();
@@ -183,7 +192,7 @@ export default function Reader() {
 
   // ---- keep screen on ----
   useEffect(() => {
-    if (!st.keepScreenOn || !('wakeLock' in navigator)) return;
+    if ((!st.keepScreenOn && !auto) || !('wakeLock' in navigator)) return;
     let lock: WakeLockSentinel | undefined;
     const req = () => navigator.wakeLock.request('screen').then((l) => (lock = l)).catch(() => {});
     req();
@@ -193,7 +202,7 @@ export default function Reader() {
       document.removeEventListener('visibilitychange', vis);
       lock?.release().catch(() => {});
     };
-  }, [st.keepScreenOn]);
+  }, [st.keepScreenOn, auto]);
 
   const mode: Mode = manga?.readingMode && manga.readingMode !== 'default' ? manga.readingMode : st.readingMode;
   const paged = mode === 'ltr' || mode === 'rtl' || mode === 'vertical';
@@ -215,6 +224,8 @@ export default function Reader() {
   const saveTimer = useRef<number>();
   useEffect(() => {
     if (!chapter || !pages || st.incognito) return;
+    if (page === looking.current) return;
+    looking.current = -1;
     const p = Math.min(page, pages.length - 1);
     clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(async () => {
@@ -352,16 +363,72 @@ export default function Reader() {
     [chapter, nav, st.incognito],
   );
 
+  // ---- auto-scroll ----
+  // webtoon modes move steadily; paged ones turn the page every few seconds
+  const canGoOn = !!(paged ? nextCh : tailNext);
+  useEffect(() => {
+    if (!auto || !pages || menu || sheet || pageSheet) return;
+    if (paged) {
+      if (page >= pages.length && !canGoOn) return setAuto(false);
+      const t = window.setTimeout(() => step(1), (22 - 2 * st.autoScrollSpeed) * 1000);
+      return () => clearTimeout(t);
+    }
+    const el = document.scrollingElement!;
+    let last = performance.now();
+    let part = 0; // browsers scroll by whole pixels
+    let frame = requestAnimationFrame(function move(now) {
+      // after a hidden tab or a slow frame, no jump
+      part += (Math.min(now - last, 100) / 1000) * window.innerHeight * 0.02 * st.autoScrollSpeed;
+      last = now;
+      const px = Math.floor(part);
+      if (px) {
+        part -= px;
+        el.scrollTop += px;
+        if (!canGoOn && el.scrollTop + window.innerHeight >= el.scrollHeight - 2) return setAuto(false);
+      }
+      frame = requestAnimationFrame(move);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [auto, pages, menu, sheet, pageSheet, paged, page, step, canGoOn, st.autoScrollSpeed]);
+  const toggleAuto = useCallback(() => {
+    setMenu(false);
+    setAuto((a) => {
+      toast(a ? 'Auto-scroll stopped' : 'Auto-scroll on: tap the page to stop');
+      return !a;
+    });
+  }, []);
+
+  // ---- this page: bookmark, save, share ----
+  const pageNow = Math.min(page, Math.max(0, (pages?.length ?? 0) - 1));
+  const marked = useLiveQuery(async () => !!chapter && !!(await db.pageMarks.get(pageId(chapter.id, pageNow))), [chapter?.id, pageNow]);
+  const toggleMark = useCallback(
+    async (i: number) => {
+      if (!manga || !chapter || !pages?.[i]) return;
+      const id = pageId(chapter.id, i);
+      if (await db.pageMarks.get(id)) {
+        await db.pageMarks.delete(id);
+        toast('Page bookmark removed');
+      } else {
+        await addPageMark(manga, chapter, i, pages[i]);
+        toast(`Page ${i + 1} bookmarked: see More → Page bookmarks`);
+      }
+    },
+    [manga, chapter, pages],
+  );
+
   // ---- keyboard ----
   const webtoonRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (sheet || (e.target as HTMLElement)?.tagName === 'INPUT' || document.querySelector('.scrim')) return;
+      if (sheet || pageSheet || (e.target as HTMLElement)?.tagName === 'INPUT' || document.querySelector('.scrim')) return;
       const k = e.key;
+      if (k === 'Escape' && auto) return setAuto(false);
       if (k === 'Escape') return menu ? setMenu(false) : backTo(nav, manga ? mangaPath(manga.id) : '/library');
       // browser shortcuts (Ctrl+P prints, Ctrl+N opens a window) stay the browser's
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === 'm' || k === 'Enter') return setMenu((v) => !v);
+      if (k === 's') return toggleAuto();
+      if (k === 'b') return void toggleMark(pageNow).catch((x) => toast(errorMessage(x)));
       if (k === 'n') return goChapter(nextCh);
       if (k === 'p') return goChapter(prevCh, true);
       if (k === '+' || k === '=') return setZoom((z) => z * 1.25);
@@ -387,11 +454,12 @@ export default function Reader() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paged, mode, step, menu, sheet, manga, nav, nextCh, prevCh, goChapter, pages, setZoom]);
+  }, [paged, mode, step, menu, sheet, pageSheet, auto, toggleAuto, toggleMark, pageNow, manga, nav, nextCh, prevCh, goChapter, pages, setZoom]);
 
   // ---- taps ----
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
   const onTap = (e: React.MouseEvent) => {
+    if (auto) return toggleAuto();
     if (paged && zoom > 1) return;
     if (menu) return setMenu(false);
     const x = e.clientX / window.innerWidth;
@@ -499,7 +567,7 @@ export default function Reader() {
           ) : (
             <div className={`spread${mode === 'rtl' ? ' rtl' : ''}`} key={`${chapterId}:${page}`}>
               {(spreads[spreadOf(page)] ?? [page]).map((i) => (
-                <ReaderImage key={i} src={pages[i]} index={i} double={(spreads[spreadOf(page)] ?? []).length > 1} />
+                <ReaderImage key={i} src={pages[i]} index={i} crop={st.cropBorders} double={(spreads[spreadOf(page)] ?? []).length > 1} />
               ))}
             </div>
           )}
@@ -516,6 +584,7 @@ export default function Reader() {
         <Webtoon
           ref={webtoonRef}
           segments={segments.length ? segments : chapter ? [{ chapter, pages }] : []}
+          crop={st.cropBorders}
           gap={mode === 'continuous' || st.webtoonGap}
           padding={st.webtoonPadding}
           zoom={zoom}
@@ -591,10 +660,22 @@ export default function Reader() {
                 onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}
               />
               <IconButton icon={st.doublePages ? 'auto_stories' : 'menu_book'} label="Double pages" active={st.doublePages} onClick={() => setSettings({ doublePages: !st.doublePages })} />
+              <IconButton icon={auto ? 'pause_circle' : 'slow_motion_video'} label={auto ? 'Stop auto-scroll' : 'Auto-scroll'} active={auto} onClick={toggleAuto} />
+              <IconButton icon={marked ? 'photo_library' : 'image'} label="This page: bookmark, save, share" active={marked} filled={marked} onClick={() => setPageSheet(true)} />
               <IconButton icon="settings" label="Reader settings" onClick={() => setSheet(true)} />
             </div>
           </div>
         </>
+      )}
+      {pageSheet && manga && chapter && pages && (
+        <PageSheet
+          title={title}
+          chapter={chapter}
+          pages={pages}
+          choices={paged ? (spreads[spreadOf(pageNow)] ?? [pageNow]) : [pageNow]}
+          onMark={toggleMark}
+          onClose={() => setPageSheet(false)}
+        />
       )}
       {sheet && <ReaderSheet st={st} mangaMode={manga?.readingMode ?? 'default'} onMode={setMode} onClose={() => setSheet(false)} />}
     </div>
@@ -613,11 +694,34 @@ function Preload({ src }: { src: string }) {
   return s ? <img src={s} alt="" /> : null;
 }
 
-function ReaderImage({ src, index, double, onLoad }: { src: string; index: number; double?: boolean; onLoad?: () => void }) {
+function ReaderImage({ src, index, double, crop }: { src: string; index: number; double?: boolean; crop?: boolean }) {
   const resolved = useImageSrc(src);
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
+  const img = useRef<HTMLImageElement>(null);
+  const [cut, setCut] = useState<{ css?: string; src?: string } | null>(null);
   const url = resolved && attempt ? `${resolved}${resolved.includes('?') ? '&' : '?'}r=${attempt}` : resolved;
+  const ready = state === 'ok';
+  useLayoutEffect(() => {
+    if (!ready || !crop || !img.current) return;
+    const edges = findBorders(img.current);
+    if (!edges) return;
+    const css = cropCss(edges);
+    let alive = true;
+    let made: string | null = null;
+    if (css) setCut({ css });
+    else
+      cropCopy(img.current, edges).then((u) => {
+        made = u;
+        if (u && alive) setCut({ src: u });
+        else if (u) URL.revokeObjectURL(u);
+      });
+    return () => {
+      alive = false;
+      setCut(null);
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [ready, crop, url]);
   return (
     <div className={`page${double ? ' half' : ''}${state === 'ok' ? ' loaded' : ''}`}>
       {state !== 'ok' && (
@@ -646,12 +750,13 @@ function ReaderImage({ src, index, double, onLoad }: { src: string; index: numbe
       )}
       {url && (
         <img
-          src={url}
+          ref={img}
+          src={cut?.src ?? url}
           alt={`Page ${index + 1}`}
           draggable={false}
-          onLoad={() => (setState('ok'), onLoad?.())}
+          onLoad={() => setState('ok')}
           onError={() => setState('error')}
-          style={state === 'ok' ? undefined : { position: 'absolute', opacity: 0 }}
+          style={ready ? (cut?.css ? ({ objectViewBox: cut.css } as React.CSSProperties) : undefined) : { position: 'absolute', opacity: 0 }}
         />
       )}
     </div>
@@ -702,6 +807,7 @@ const Webtoon = forwardRef<
   HTMLDivElement,
   {
     segments: Segment[];
+    crop: boolean;
     gap: boolean;
     padding: number;
     zoom: number;
@@ -715,7 +821,7 @@ const Webtoon = forwardRef<
     onNext: () => void;
     onPrev?: () => void;
   }
->(function Webtoon({ segments, gap, padding, zoom, filter, startPage, resetKey, onPage, onTap, next, autoNext, onNext, onPrev }, ref) {
+>(function Webtoon({ segments, crop, gap, padding, zoom, filter, startPage, resetKey, onPage, onTap, next, autoNext, onNext, onPrev }, ref) {
   const container = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const first = segments[0];
@@ -792,7 +898,7 @@ const Webtoon = forwardRef<
             )}
             {seg.pages.map((p, i) => (
               <div key={p} id={`wt-page-${seg.chapter.id}-${i}`} data-chapter={seg.chapter.id} data-page={i}>
-                <ReaderImage src={p} index={i} />
+                <ReaderImage src={p} index={i} crop={crop} />
               </div>
             ))}
           </div>
@@ -902,6 +1008,11 @@ function ReaderSheet({ st, mangaMode, onMode, onClose }: { st: Settings; mangaMo
                 {l}
               </button>
             ))}
+          </div>
+          {row('Crop borders', st.cropBorders, 'cropBorders')}
+          <div className="section">
+            <div className="field-label">Auto-scroll speed: {st.autoScrollSpeed}</div>
+            <input type="range" min={1} max={10} aria-label="Auto-scroll speed" value={st.autoScrollSpeed} onChange={(e) => set({ autoScrollSpeed: Number(e.target.value) })} />
           </div>
           {row('Show page number', st.showPageNumber, 'showPageNumber')}
           {row('Keep screen on', st.keepScreenOn, 'keepScreenOn')}

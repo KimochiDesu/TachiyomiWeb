@@ -17,7 +17,6 @@ import exh.source.getMainSource
 import tachiyomi.data.Database
 import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.domain.category.interactor.GetCategories
-import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.model.CustomMangaInfo
@@ -29,7 +28,6 @@ import uy.kohesive.injekt.api.get
 class MangaBackupCreator(
     private val database: Database = Injekt.get(),
     private val getCategories: GetCategories = Injekt.get(),
-    private val getHistory: GetHistory = Injekt.get(),
     // SY -->
     private val sourceManager: SourceManager = Injekt.get(),
     private val getCustomMangaInfo: GetCustomMangaInfo = Injekt.get(),
@@ -119,13 +117,15 @@ class MangaBackupCreator(
         }
 
         if (options.history) {
-            val historyByMangaId = getHistory.await(manga.id)
+            // Tachiyomi Web: straight from the database, which also knows what was removed and when
+            val historyByMangaId = database.historyQueries.getHistoryByMangaId(manga.id).awaitAsList()
             if (historyByMangaId.isNotEmpty()) {
                 val chapterUrls = chapterRows.associate { (id, chapter) -> id to chapter.url }
                 val history = historyByMangaId.map { history ->
-                    val url = chapterUrls[history.chapterId]
-                        ?: database.chaptersQueries.getChapterById(history.chapterId).awaitAsOne().url
-                    BackupHistory(url, history.readAt?.time ?: 0L, history.readDuration)
+                    val url = chapterUrls[history.chapter_id]
+                        ?: database.chaptersQueries.getChapterById(history.chapter_id).awaitAsOne().url
+                    val at = history.last_read?.time ?: 0L
+                    BackupHistory(url, at.coerceAtLeast(0), history.time_read, removedAt = (-at).coerceAtLeast(0))
                 }
                 if (history.isNotEmpty()) {
                     mangaObject.history = history

@@ -32,6 +32,11 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **A website** in the style of Tachiyomi: library, updates, history, a paged and webtoon reader (with zoom and keyboard
   shortcuts, and it skips other scanlators' versions of the chapter you just read), downloads, categories, saved
   searches, a feed, and **See recommendations** (from AniList, MangaUpdates and MyAnimeList, as in the app). It installs as an app from the browser too.
+- **Reader tools** on the website: crop the empty borders of pages, auto-scroll (or auto page turn) at your own speed,
+  and tap **This page** to bookmark it, save or share the picture, or send it straight to a Social chat. Bookmarked
+  pages are kept together under More → Page bookmarks, on all your devices.
+- **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
+  you watch update your list (see **Tracking** below).
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
   likely have its next chapter or episode, guessed from how often it has come out.
 - **Find on another source**: when a chapter or episode won't load, look for the same series on your other sources,
@@ -45,19 +50,22 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Real Tachiyomi extensions**, run by the server from the extension repos you add, shared by everyone on it.
 - **Anime** (since 1.2.0): Aniyomi anime extensions, with an anime library (categories, filters, sorting, Continue
   watching), new episodes in Updates, history and a player (MP4 and HLS, servers and qualities, subtitles with your
-  own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode, and on the website picture-in-picture
+  own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode, on the website your
+  own subtitle files (SRT, ASS, VTT), and picture-in-picture
   (with the subtitles in Chrome and Edge)
   and casting to a TV with Chromecast or AirPlay). Updates,
   History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, or move a show to
   another source. On the website they run on the server; in the Android app they run on the phone, with downloads,
-  background checks for new episodes and AniList/MyAnimeList tracking. The anime library syncs between both.
+  background checks for new episodes and AniList/MyAnimeList tracking. The app's player has touch controls: swipe up or
+  down on the left for brightness and on the right for volume, double-tap a side to skip 10 seconds, hold for double
+  speed. The anime library syncs between both.
 - **Social**: share series and anime with other people on your server, see who's online, chat, and watch an episode
   together in a watch party (play, pause and seek reach everyone in it, on the website and in the app).
   Every series and anime page has **Comments** shared by everyone on your server: one thread per series, whichever
   source you read it from, with replies, reactions, @mentions, spoiler tags, editing, and reports. Replies and
   mentions notify you, and the notification opens the series with its comments. People delete their own comments;
-  admins can delete any (on the website for now: the Android app doesn't show comments yet). Social's **Comments**
-  tab lists the newest comments on every series, or only on the ones in your library.
+  admins can delete any. On the website and in the Android app. Social's **Comments**
+  tab lists the newest comments on every series (on the website also only on the ones in your library).
   Recommendations, messages and watch party invites come as notifications (web push on the website, Android
   notifications in the app, Windows notifications in the Windows app while it runs), and any conversation can be muted, on either side, without losing its messages.
   Read receipts, typing, Like / Added it on recommendations, profiles with downloadable pictures, a personal
@@ -72,8 +80,10 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Accounts**: everyone on the server has their own library; admins add people, or send an **invite link** that
   lets someone make their own account (the page also gives the server address and links to the Android and Windows apps).
 - **An admin page** (More → Admin): accounts and who's online, the extension runner, sources that failed today, storage,
-  backups, invite links, and **extension updates** that the server installs by itself.
-- **Your data stays with you**: everything lives in one folder on your server, backed up every night.
+  backups, invite links, and **extension updates** that the server installs by itself. Once a day the server also opens a
+  chapter or episode from each source people use, and tells the admins when a source **stops working**.
+- **Your data stays with you**: everything lives in one folder on your server, backed up every night, to a second
+  disk too if you give it one.
 - Backups are compatible with Mihon and Tachiyomi (`.tachibk`), so you can bring your library along.
 - **New chapters, found for you**: the server checks everyone's library on its own and can send notifications.
 
@@ -161,6 +171,7 @@ Then open `http://<server>:8080` on any device.
 | `SYNC_DATA` | `./data/sync` | Everyone's synced library |
 | `BACKUPS` | `1` | Nightly backups of accounts, profile pictures, libraries and extensions; `0` turns them off |
 | `BACKUP_DIR` | `./data/backups` | Where they go: one gzipped folder per day |
+| `BACKUP_COPY_DIR` | none | A second place each backup is copied to: best on another disk, so one failing disk doesn't take both |
 | `BACKUP_KEEP` | `7` | How many days of backups to keep |
 | `BACKUP_HOUR` | `4` | The hour (server time) they're made |
 | `COVER_CACHE` | `./data/cover-cache` | The server's copy of covers, shrunk to card size (400 px wide), so each is fetched from its site once |
@@ -171,6 +182,7 @@ Then open `http://<server>:8080` on any device.
 | `UPDATE_CHECK` | `1` | Checks GitHub once a day for a new release of Tachiyomi Web and tells admins; `0` turns it off |
 | `SYNC_DEBUG` | `0` | `1` logs every sync of the Android app (whole or only the changes, and its size) |
 | `EXT_AUTO_UPDATE` | `1` | The server updates extensions by itself when their repo has a newer build (how often is set on the admin page); `0` turns it off |
+| `SOURCE_CHECKS` | `1` | Once a day the server opens a chapter or episode from each source people have series from, and tells the admins when one stops working; `0` turns it off |
 | `APP_DOWNLOAD_URL` | the latest GitHub release | Where invite links send people for the Android app |
 | `DESKTOP_DOWNLOAD_URL` | the latest GitHub release | Where invite links send people for the Windows app (the viewer) |
 | `FLARESOLVERR_URL` | none | A [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) endpoint (e.g. `http://127.0.0.1:8191/v1`) for sites behind Cloudflare's browser check |
@@ -198,6 +210,25 @@ and More → Admin lists what was updated and anything that couldn't be.
 ones work, how fast, and, for any that fail, the error and what it usually means (a site turning the server away, a site
 that changed, a site that's down). Results are kept for 15 minutes, so coming back to the page doesn't check everything
 again; a source whose extension was updated is checked again by itself, and **Check again** redoes them all.
+
+**When a source breaks**: a site can change so that its first page still loads while every chapter comes back empty. So
+once a day the server opens a chapter (or an episode's servers) from each source someone has in their library, and after
+two failed checks an hour apart the admins get a notification, and another when it works again. More → Admin → Source
+checks shows the results, checks now, or turns it off.
+
+## Tracking (AniList and MyAnimeList)
+
+AniList and MyAnimeList only let registered programs sign people in, and a site you host yourself has its own address,
+so an admin registers it once (free, a couple of minutes):
+
+1. On the website, open More → Settings → Tracking and press the settings button next to AniList or MyAnimeList. It links
+   to that site's developer page and shows the **redirect address** to enter there: `https://your-address/more/settings/tracking`.
+2. Create a client there with that redirect address (for MyAnimeList, choose the app type **other**), and paste its
+   **client ID** back. No client secret is needed.
+
+After that everyone on the server signs in with their own AniList or MyAnimeList account on the same page, then opens a
+series and presses **Tracking** to link it. Reading on the website or in the app moves the progress up (never down by
+itself) and marks a series completed at its last chapter. The Android app also has its own tracking, with more services.
 
 Limits compared to the Android app:
 
@@ -251,7 +282,8 @@ seconds, and its own changes are sent a few seconds after the last one. In the b
 need a permanent notification for that) and catches up as soon as it's opened.
 
 To restore a nightly backup, stop the server, unzip (gunzip) the files of one day's folder in `data/backups/` back into
-`data/`, and start it again.
+`data/`, and start it again. With `BACKUP_COPY_DIR` set, the same folders are in the second place too (in Docker, mount
+that disk into the container first).
 
 ## Deploying with Docker
 

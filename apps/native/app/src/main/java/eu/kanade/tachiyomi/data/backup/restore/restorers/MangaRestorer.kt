@@ -370,6 +370,11 @@ class MangaRestorer(
             }
         }
 
+        // Tachiyomi Web: taken out of all its categories on another device
+        if (isSync && categories.isEmpty() && backupCategories.isNotEmpty()) {
+            database.mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)
+        }
+
         if (mangaCategoriesToUpdate.isNotEmpty()) {
             database.transaction {
                 database.mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)
@@ -382,6 +387,8 @@ class MangaRestorer(
 
     private suspend fun restoreHistory(manga: Manga, backupHistory: List<BackupHistory>) {
         val toUpdate = backupHistory.mapNotNull { history ->
+            // Tachiyomi Web: removed history has nothing to restore
+            if (history.lastRead <= 0) return@mapNotNull null
             val dbHistory = database.historyQueries
                 .getHistoryByChapterUrl(manga.id, history.url)
                 .awaitAsOneOrNull()

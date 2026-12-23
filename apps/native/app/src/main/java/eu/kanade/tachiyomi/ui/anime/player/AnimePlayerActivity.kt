@@ -39,6 +39,10 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.BrightnessMedium
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
@@ -139,6 +143,9 @@ class AnimePlayerActivity : BaseActivity() {
     private val countdown = mutableStateOf<Int?>(null)
     private var countdownJob: Job? = null
     private val speed = mutableStateOf(AnimePicks.speed)
+    /** what a swipe, a double tap or a hold on the video is doing ([PlayerGestures]) */
+    private val hint = mutableStateOf<PlayerGestures.Hint?>(null)
+    private var hintJob: Job? = null
     /** "X didn't play: trying Y", while the player moves on to another server by itself */
     private val note = mutableStateOf<String?>(null)
 
@@ -385,7 +392,9 @@ class AnimePlayerActivity : BaseActivity() {
         setContentView(
             FrameLayout(this).apply {
                 setBackgroundColor(Color.BLACK)
-                addView(playerView, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                val gestures = PlayerGestures(context, gestureCallbacks)
+                gestures.addView(playerView, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(gestures, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             },
         )
@@ -398,6 +407,41 @@ class AnimePlayerActivity : BaseActivity() {
                 delay(1000)
                 position.value = player.currentPosition
                 if (player.isPlaying && System.currentTimeMillis() - lastSaved > 10_000) save()
+            }
+        }
+    }
+
+    private val gestureCallbacks = object : PlayerGestures.Callbacks {
+        override val controlsVisible get() = playerView.isControllerFullyVisible
+
+        override var brightness: Float
+            get() = window.attributes.screenBrightness
+            set(v) {
+                window.attributes = window.attributes.apply { screenBrightness = v }
+            }
+
+        override fun skip(seconds: Int) = if (seconds < 0) player.seekBack() else player.seekForward()
+
+        override fun hold(): Float? {
+            // in a watch party everyone stays at the same place
+            if (!player.isPlaying || partyId != null) return null
+            val fast = if (speed.value >= 2f) 3f else 2f
+            player.setPlaybackSpeed(fast)
+            return fast
+        }
+
+        override fun release() = player.setPlaybackSpeed(speed.value)
+
+        override fun hideControls() = playerView.hideController()
+
+        override fun hint(h: PlayerGestures.Hint?) {
+            hintJob?.cancel()
+            hint.value = h
+            // the speed stays up while held
+            if (h == null || h.kind == PlayerGestures.Kind.Speed) return
+            hintJob = lifecycleScope.launch {
+                delay(800)
+                hint.value = null
             }
         }
     }
@@ -899,6 +943,7 @@ class AnimePlayerActivity : BaseActivity() {
                     }
                 }
             }
+            hint.value?.let { GestureHint(it) }
             SkipButton(Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 16.dp, bottom = 96.dp))
             if (busy && msg == null) {
                 Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -990,6 +1035,42 @@ class AnimePlayerActivity : BaseActivity() {
                     },
                 )
             }
+        }
+    }
+
+    /** What the gesture is doing: the level at the top, a skip on the side that was tapped. */
+    @Composable
+    private fun androidx.compose.foundation.layout.BoxScope.GestureHint(h: PlayerGestures.Hint) {
+        val white = androidx.compose.ui.graphics.Color.White
+        val (icon, what) = when (h.kind) {
+            PlayerGestures.Kind.Brightness -> Icons.Filled.BrightnessMedium to "Brightness"
+            PlayerGestures.Kind.Volume -> (if (h.level == 0f) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp) to "Volume"
+            PlayerGestures.Kind.Back -> Icons.Filled.FastRewind to "Back"
+            PlayerGestures.Kind.Forward -> Icons.Filled.FastForward to "Forward"
+            PlayerGestures.Kind.Speed -> Icons.Filled.FastForward to "Speed"
+        }
+        val where = when (h.kind) {
+            PlayerGestures.Kind.Back -> Alignment.CenterStart
+            PlayerGestures.Kind.Forward -> Alignment.CenterEnd
+            else -> Alignment.TopCenter
+        }
+        Row(
+            Modifier.align(where).safeDrawingPadding().padding(horizontal = 48.dp, vertical = 24.dp)
+                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(icon, contentDescription = what, tint = white)
+            h.level?.let { level ->
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { level },
+                    modifier = Modifier.width(120.dp),
+                    color = white,
+                    trackColor = white.copy(alpha = 0.3f),
+                )
+            }
+            Text(h.text, color = white, style = MaterialTheme.typography.labelLarge)
         }
     }
 

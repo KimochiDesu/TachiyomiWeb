@@ -12,6 +12,7 @@ import { DEFAULT_SETTINGS, getSettings, replaceSettings, setSettings, useSetting
 import { resetSyncState, startSync, syncNow, syncStore } from '../lib/sync';
 import { accountStore } from '../lib/account';
 import AccountSettings from './AccountSettings';
+import { TrackingSettings } from '../components/Tracking';
 import { runnerStore } from '../sources/runner';
 import { COLOR_SCHEMES } from '../theme';
 import { LanguagesDialog } from './Browse';
@@ -24,7 +25,7 @@ const SECTIONS = [
   { id: 'reader', icon: 'chrome_reader_mode', title: 'Reader', sub: 'Reading mode, display, navigation' },
   { id: 'downloads', icon: 'download', title: 'Downloads', sub: 'Automatic download, download ahead' },
   { id: 'browse', icon: 'explore', title: 'Browse', sub: 'Sources, extensions, global search' },
-  { id: 'tracking', icon: 'sync', title: 'Tracking', sub: 'One-way progress sync, enhanced sync' },
+  { id: 'tracking', icon: 'sync', title: 'Tracking', sub: 'AniList, MyAnimeList' },
   { id: 'data', icon: 'storage', title: 'Data and storage', sub: 'Manual & automatic backups, storage space' },
   { id: 'advanced', icon: 'code', title: 'Advanced', sub: 'Reset settings, clear data' },
   { id: 'about', icon: 'info', title: 'About', sub: 'Tachiyomi Web 1.0.0' },
@@ -59,7 +60,7 @@ export default function Settings() {
         {sec?.id === 'reader' && <ReaderSettings />}
         {sec?.id === 'downloads' && <DownloadSettings />}
         {sec?.id === 'browse' && <BrowseSettings />}
-        {sec?.id === 'tracking' && <Tracking />}
+        {sec?.id === 'tracking' && <TrackingSettings />}
         {sec?.id === 'data' && <DataSettings />}
         {sec?.id === 'advanced' && <Advanced />}
       </div>
@@ -436,6 +437,7 @@ function ReaderSettings() {
           ['original', 'Original size'],
         ]}
       />
+      {sw('Crop borders', 'cropBorders', 'Cuts plain white or black edges off the pages')}
       {sw('Double pages on wide screens', 'doublePages', 'Shows two pages side by side in landscape')}
       <Header>Webtoon</Header>
       <ListPref
@@ -459,7 +461,7 @@ function ReaderSettings() {
         title="Keyboard shortcuts"
         sub={
           <>
-            <kbd>←</kbd> <kbd>→</kbd> <kbd>Space</kbd> turn pages · <kbd>N</kbd>/<kbd>P</kbd> next/previous chapter · <kbd>M</kbd> menu · <kbd>Esc</kbd> exit · double
+            <kbd>←</kbd> <kbd>→</kbd> <kbd>Space</kbd> turn pages · <kbd>N</kbd>/<kbd>P</kbd> next/previous chapter · <kbd>M</kbd> menu · <kbd>S</kbd> auto-scroll · <kbd>B</kbd> bookmark the page · <kbd>Esc</kbd> exit · double
             click to zoom
           </>
         }
@@ -512,18 +514,6 @@ function BrowseSettings() {
         }}
       />
       {langs && <LanguagesDialog onClose={() => setLangs(false)} />}
-    </>
-  );
-}
-
-function Tracking() {
-  return (
-    <>
-      <Pref
-        icon="info"
-        title="Trackers aren't available on the web"
-        sub="AniList, MyAnimeList, Kitsu and the other trackers need an app registered for their login redirect, which a self-hosted website doesn't have. Your reading progress is kept here and in backups; use the Android app to sync trackers."
-      />
     </>
   );
 }

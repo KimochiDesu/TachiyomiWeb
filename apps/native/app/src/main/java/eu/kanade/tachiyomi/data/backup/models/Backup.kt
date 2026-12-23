@@ -20,4 +20,6 @@ data class Backup(
     // Tachiyomi Web: a sync that carries only the entries that changed, and the ones that left the library
     @ProtoNumber(702) var twPartial: Boolean = false,
     @ProtoNumber(703) var twRemoved: List<BackupMangaKey> = emptyList(),
+    // Tachiyomi Web: the saved searches are the whole list: the ones missing were deleted (sync only)
+    @ProtoNumber(704) var hasSearches: Boolean = false,
 )

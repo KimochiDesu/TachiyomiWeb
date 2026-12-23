@@ -57,6 +57,7 @@ object TachiyomiWebSignIn {
         // the anime library joins the new account's (merging what's here into it)
         eu.kanade.tachiyomi.data.anime.AnimeSync.forget()
         prefs.feedSynced.delete()
+        prefs.searchesSynced.delete()
         prefs.lastSyncTimestamp.set(0L)
         prefs.pendingSyncTimestamp.set(0L)
         prefs.setSyncTriggerOptions(

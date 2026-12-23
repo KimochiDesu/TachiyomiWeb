@@ -1,5 +1,6 @@
 // The anime library: entries, their episodes, watch progress and history (synced like the manga ones).
 import { animeId, db, episodeId, MangaStatus, type Anime, type Episode } from '../db';
+import { moveTrackLinks } from './tracking';
 import { animeSource, type SAnime, type SEpisode } from '../sources/anime';
 
 export async function upsertAnime(sourceId: string, s: SAnime): Promise<Anime> {
@@ -229,6 +230,7 @@ export async function migrateAnime(old: Anime, sourceId: string, s: SAnime) {
     });
     await db.anime.update(old.id, { favorite: 0, categories: [] });
   });
+  await moveTrackLinks('anime', old.id, target.id);
   return target;
 }
 

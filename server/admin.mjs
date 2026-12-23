@@ -6,6 +6,8 @@
 //   GET    /__admin/extension-updates          see server/extupdates.mjs
 //   POST   /__admin/extension-updates          { enabled?, hours? }
 //   POST   /__admin/extension-updates/run
+//   POST   /__admin/source-checks              { enabled }: see server/sourcecheck.mjs
+//   POST   /__admin/source-checks/run
 //   GET    /__admin/invites                    see server/invites.mjs
 //   POST   /__admin/invites                    { uses?, days?, note? }
 //   DELETE /__admin/invites/<id>
@@ -18,6 +20,7 @@ import { extensionUpdatesStatus, runExtensionUpdates, setExtensionUpdates } from
 import { createInvite, listInvites, openInviteCount, revokeInvite } from './invites.mjs';
 import { recentFailures, runnerInfo, serverExtensions, sourceNames } from './runner.mjs';
 import { presence } from './social.mjs';
+import { runSourceChecks, setSourceChecks, sourceChecksStatus } from './sourcecheck.mjs';
 import { updateStatus } from './updater.mjs';
 import { listUsers, USERS_FILE, UserError } from './users.mjs';
 import { VERSION } from './version.mjs';
@@ -114,6 +117,7 @@ async function overview() {
     extensions,
     extensionUpdates: extensionUpdatesStatus(),
     failing: await failingSources(),
+    sourceChecks: sourceChecksStatus(),
     storage: await storage(),
     backups: listBackups(),
     invites: openInviteCount(),
@@ -137,6 +141,11 @@ export async function handleAdmin(req, res, path) {
     if (path === '/__admin/extension-updates/run' && req.method === 'POST') {
       void runExtensionUpdates();
       return send(res, 202, extensionUpdatesStatus());
+    }
+    if (path === '/__admin/source-checks' && req.method === 'POST') return send(res, 200, setSourceChecks(await readJson(req)));
+    if (path === '/__admin/source-checks/run' && req.method === 'POST') {
+      void runSourceChecks();
+      return send(res, 202, sourceChecksStatus());
     }
     if (path === '/__admin/invites') {
       if (req.method === 'GET') return send(res, 200, { invites: listInvites() });

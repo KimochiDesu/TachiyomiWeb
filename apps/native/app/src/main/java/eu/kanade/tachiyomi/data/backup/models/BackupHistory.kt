@@ -10,6 +10,8 @@ data class BackupHistory(
     @ProtoNumber(1) var url: String,
     @ProtoNumber(2) var lastRead: Long,
     @ProtoNumber(3) var readDuration: Long = 0,
+    // Tachiyomi Web: when it was removed (then lastRead is 0)
+    @ProtoNumber(4) var removedAt: Long = 0,
 ) {
     fun getHistoryImpl(): History {
         return History.create().copy(

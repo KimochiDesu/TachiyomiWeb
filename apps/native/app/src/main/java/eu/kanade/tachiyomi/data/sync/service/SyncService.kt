@@ -5,6 +5,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
@@ -59,10 +60,19 @@ abstract class SyncService(
         )
 
         // SY -->
-        val mergedSavedSearchesList = mergeSavedSearchesLists(
-            localSyncData.backup?.backupSavedSearches,
-            remoteSyncData.backup?.backupSavedSearches,
-        )
+        // Tachiyomi Web: an app that doesn't sync them leaves the server's as they are
+        val syncsSearches = localSyncData.backup?.hasSearches == true
+        val mergedSavedSearchesList = if (syncsSearches) {
+            TachiyomiWebSearches.merge(
+                localSyncData.backup?.backupSavedSearches.orEmpty(),
+                remoteSyncData.backup?.backupSavedSearches.orEmpty(),
+            )
+        } else {
+            mergeSavedSearchesLists(
+                localSyncData.backup?.backupSavedSearches,
+                remoteSyncData.backup?.backupSavedSearches,
+            )
+        }
         // SY <--
 
         // Create the merged Backup object
@@ -82,6 +92,7 @@ abstract class SyncService(
                 remoteSyncData.backup?.hasFeeds == true,
             ),
             hasFeeds = true,
+            hasSearches = syncsSearches,
         )
 
         // Create the merged SData object
@@ -161,6 +172,8 @@ abstract class SyncService(
                 local == null && remote != null -> {
                     if (lastSyncTime == 0L || remote.lastModifiedAt > lastSyncTime) {
                         updateCategories(remote, remoteCategoriesMapByOrder)
+                        remote.twCustomAt = 0
+                        remote.history = remote.history.filter { it.lastRead > 0 }
                         remote
                     } else {
                         logcat(LogPriority.DEBUG, logTag) { "Dropping deleted remote manga: ${remote.title}." }
@@ -168,6 +181,12 @@ abstract class SyncService(
                     }
                 }
                 local != null && remote != null -> {
+                    // Tachiyomi Web: history has no version: each chapter's is merged on its own
+                    val history = mergeHistory(local.history, remote.history)
+                    local.history = history
+                    remote.history = history
+                    val customAt = remote.twCustomAt
+                    remote.twCustomAt = 0
                     // Compare versions to decide which manga to keep
                     if (local.version >= remote.version) {
                         logcat(LogPriority.DEBUG, logTag) {
@@ -182,6 +201,10 @@ abstract class SyncService(
                         }
                         remote.chapters = mergeChapters(local.chapters, remote.chapters, lastSyncTime, syncOptions.chapters)
                         updateCategories(remote, remoteCategoriesMapByOrder)
+                        // cleared on the website since the last sync (a restore only ever sets custom info)
+                        if (lastSyncTime > 0 && customAt / 1000 >= lastSyncTime && !remote.hasCustomInfo) {
+                            customInfoCleared += remote.source to remote.url
+                        }
                         remote
                     }
                 }
@@ -200,7 +223,35 @@ abstract class SyncService(
         return mergedList
     }
 
-/**
+    /** Tachiyomi Web: entries whose custom info was cleared on the website, for the app to clear too. */
+    val customInfoCleared = mutableSetOf<Pair<Long, String>>()
+
+    private val BackupManga.hasCustomInfo
+        get() = customTitle != null || customArtist != null || customAuthor != null || customThumbnailUrl != null ||
+            customDescription != null || !customGenre.isNullOrEmpty() || customStatus != 0
+
+    /**
+     * Tachiyomi Web: each chapter's history from both sides: the last time it was read, unless it was removed
+     * after that. (The whole list used to come from one side, and removing it was not told to the other.)
+     */
+    private fun mergeHistory(local: List<BackupHistory>, remote: List<BackupHistory>): List<BackupHistory> {
+        val there = remote.associateBy { it.url }
+        val here = local.map { it.url }.toSet()
+        return local.map { l ->
+            val r = there[l.url] ?: return@map l
+            val read = maxOf(l.lastRead, r.lastRead)
+            val removed = maxOf(l.removedAt, r.removedAt)
+            val gone = removed > 0 && removed >= read
+            BackupHistory(
+                url = l.url,
+                lastRead = if (gone) 0 else read,
+                readDuration = maxOf(l.readDuration, r.readDuration),
+                removedAt = if (gone) removed else 0,
+            )
+        } + remote.filter { it.url !in here && it.lastRead > 0 }
+    }
+
+    /**
      * Merges two lists of BackupChapter objects, selecting the most recent chapter based on the lastModifiedAt value.
      * If lastModifiedAt is null for a chapter, it treats that chapter as the oldest possible for comparison purposes.
      * This function is designed to reconcile local and remote chapter lists, ensuring the most up-to-date chapter is retained.

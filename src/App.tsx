@@ -44,6 +44,7 @@ const SourceHealth = lazy(() => import('./screens/SourceHealth'));
 const MigrateSource = lazy(() => import('./screens/MigrateSource'));
 const Settings = lazy(() => import('./screens/Settings'));
 const Social = lazy(() => import('./screens/Social'));
+const PageMarks = lazy(() => import('./screens/PageMarks'));
 const Stats = lazy(() => import('./screens/Stats'));
 const Wrapped = lazy(() => import('./screens/Wrapped'));
 const Admin = lazy(() => import('./screens/Admin'));
@@ -158,6 +159,7 @@ export default function App() {
           <Route path="/more" element={<More />} />
           <Route path="/more/downloads" element={<Downloads />} />
           <Route path="/more/categories" element={<Categories />} />
+          <Route path="/more/pages" element={<PageMarks />} />
           <Route path="/more/stats" element={<Stats />} />
           <Route path="/more/wrapped" element={<Wrapped />} />
           <Route path="/more/admin" element={<Admin />} />

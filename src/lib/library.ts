@@ -7,6 +7,7 @@ import {
   type Chapter,
   type ChapterSettings,
   type Manga,
+  pageId,
 } from '../db';
 import { getSettings, setSettings } from '../settings';
 import { getSource, localSource, sourceName } from '../sources';
@@ -16,6 +17,7 @@ import { chapterNum, recognizeChapterNumber } from './chapterNumber';
 import { chapterVersions, withoutDuplicates } from './chapterVersions';
 import { enqueueDownloads } from './downloads';
 import { createStore, errorMessage, toast } from './store';
+import { moveTrackLinks } from './tracking';
 import { markLocalOnly } from './sync';
 
 /**
@@ -184,11 +186,15 @@ export async function syncChapters(manga: Manga, list: SChapter[]): Promise<Chap
       toPut.push(ch);
   });
   const removed = existing.filter((c) => !seen.has(c.url)).map((c) => c.id);
-  await db.transaction('rw', db.chapters, db.history, async () => {
+  await db.transaction('rw', db.chapters, db.history, db.pageMarks, async () => {
     if (toPut.length) await db.chapters.bulkPut(toPut);
     if (removed.length) await db.chapters.bulkDelete(removed);
-    // reading history follows a chapter to its new link
+    // reading history and page bookmarks follow a chapter to its new link
     for (const [from, to] of moved) {
+      for (const p of await db.pageMarks.where('chapterId').equals(from).toArray()) {
+        await db.pageMarks.delete(p.id);
+        await db.pageMarks.put({ ...p, id: pageId(to, p.page), chapterId: to });
+      }
       const h = await db.history.get(from);
       if (!h) continue;
       await db.history.delete(from);
@@ -332,6 +338,8 @@ export async function clearNonLibrary(): Promise<number> {
   // keep entries merged into library manga
   const favs = await db.manga.where('favorite').equals(1).toArray();
   const keep = new Set(favs.flatMap((m) => m.merged ?? []));
+  // and those with bookmarked pages
+  for (const p of await db.pageMarks.toArray()) keep.add(p.mangaId).add(p.chapterId.split('||')[0]);
   const del = victims.filter((id) => !keep.has(id));
   await db.transaction('rw', [db.manga, db.chapters, db.history, db.covers], async () => {
     markLocalOnly(); // a clean-up of this device's cache, not something other devices should copy
@@ -546,4 +554,5 @@ export async function migrateManga(from: Manga, to: Manga, opts: MigrateOptions)
     await deleteDownloads(fromChapters.map((c) => c.id));
   }
   if (opts.removeOld) await db.manga.update(from.id, { favorite: 0, categories: [] });
+  await moveTrackLinks('manga', from.id, target.id);
 }

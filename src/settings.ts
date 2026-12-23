@@ -73,6 +73,10 @@ export interface Settings {
   grayscale: boolean;
   invertColors: boolean;
   preloadPages: number;
+  /** cuts plain white or black edges off the pages */
+  cropBorders: boolean;
+  /** 1 (slow) - 10 (fast) */
+  autoScrollSpeed: number;
   // Downloads
   removeAfterRead: boolean;
   downloadNewChapters: boolean;
@@ -137,6 +141,8 @@ export const DEFAULT_SETTINGS: Settings = {
   webtoonGap: false,
   skipRead: false,
   skipDuplicates: true,
+  cropBorders: false,
+  autoScrollSpeed: 4,
   skipFiltered: true,
   autoNextChapter: true,
   brightness: 100,

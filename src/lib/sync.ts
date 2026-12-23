@@ -10,8 +10,8 @@ import { db, type Category, type FeedItem, type SavedSearch } from '../db';
 import { getSettings, setSettings } from '../settings';
 import { createStore, errorMessage } from './store';
 
-type TableName = 'manga' | 'chapters' | 'history' | 'categories' | 'savedSearches' | 'feed' | 'anime' | 'episodes' | 'animeHistory' | 'animeCategories';
-const TABLES: TableName[] = ['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed', 'anime', 'episodes', 'animeHistory', 'animeCategories'];
+type TableName = 'manga' | 'chapters' | 'history' | 'categories' | 'savedSearches' | 'feed' | 'anime' | 'episodes' | 'animeHistory' | 'animeCategories' | 'pageMarks';
+const TABLES: TableName[] = ['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed', 'anime', 'episodes', 'animeHistory', 'animeCategories', 'pageMarks'];
 const PK: Record<TableName, string> = {
   manga: 'id',
   chapters: 'id',
@@ -22,6 +22,7 @@ const PK: Record<TableName, string> = {
   anime: 'id',
   episodes: 'id',
   animeHistory: 'episodeId',
+  pageMarks: 'id',
   animeCategories: 'id',
 };
 const AUTO_ID = new Set<TableName>(['categories', 'savedSearches', 'feed']);
@@ -107,7 +108,7 @@ syncStore.set((s) => ({ ...s, pending: outbox.size }));
 
 function isLocalSourceId(t: TableName, id: Id, obj?: any) {
   if (t === 'manga' || t === 'chapters') return String(id).startsWith('0::');
-  if (t === 'history') return String(obj?.mangaId ?? id).startsWith('0::');
+  if (t === 'history' || t === 'pageMarks') return String(obj?.mangaId ?? id).startsWith('0::');
   return false;
 }
 
@@ -288,6 +289,13 @@ async function buildChanges(entries: Pending[]): Promise<Change[]> {
       ensure('manga', parents.get(rec.mangaId));
       ensure('chapters', await db.chapters.get(rec.chapterId));
     }
+    if (e.t === 'pageMarks') {
+      // the page opens on other devices too, also from a series that isn't in the library
+      ensure('manga', await db.manga.get(rec.mangaId));
+      const ch = await db.chapters.get(rec.chapterId);
+      if (ch && ch.mangaId !== rec.mangaId) ensure('manga', await db.manga.get(ch.mangaId));
+      ensure('chapters', ch);
+    }
     if (e.t === 'anime') {
       const keep = rec.favorite === 1 || animeWithHistory.has(rec.id) || (e.fields !== 'all' && e.fields.includes('favorite'));
       if (!keep) continue;
@@ -425,6 +433,12 @@ async function join() {
   for (const c of await db.animeCategories.toArray()) ensure('animeCategories', c);
   for (const s of await db.savedSearches.toArray()) ensure('savedSearches', s);
   for (const f of await db.feed.toArray()) ensure('feed', f);
+  for (const m of await db.pageMarks.toArray()) {
+    if (isLocalSourceId('pageMarks', m.id, m)) continue;
+    ensure('manga', await db.manga.get(m.mangaId));
+    ensure('chapters', await db.chapters.get(m.chapterId));
+    ensure('pageMarks', m);
+  }
   for (let i = 0; i < changes.length; i += BATCH) {
     await post({ server: serverId, since: 0, changes: changes.slice(i, i + BATCH), tables: [] });
   }

@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { NAME_RE, readUsers } from './users.mjs';
 
 const ROOT = resolve(process.env.SYNC_DATA ?? 'data/sync');
-const TABLES = new Set(['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed', 'anime', 'episodes', 'animeHistory', 'animeCategories']);
+const TABLES = new Set(['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed', 'anime', 'episodes', 'animeHistory', 'animeCategories', 'pageMarks']);
 const MAX_BODY = 32 * 1024 * 1024;
 const MAX_CHANGES = 5000;
 const DEFAULT_LIMIT = 2000;
@@ -184,7 +184,22 @@ export function commitChanges(store, changes, origin = 'app') {
   }
   store.save([...touched.filter((r) => !changed.includes(r)), ...changed]);
   announce(store, changed, origin);
+  tellCommitted(store, changed);
   return changed;
+}
+
+/** Told about every change to any account's library, once it's saved: (store, changed records). */
+const committed = new Set();
+export const onCommitted = (fn) => committed.add(fn);
+function tellCommitted(store, changed) {
+  if (!changed.length) return;
+  for (const fn of committed) {
+    try {
+      fn(store, changed);
+    } catch (e) {
+      console.warn('after a sync:', e.message);
+    }
+  }
 }
 
 // ---------- live updates ----------
@@ -290,6 +305,7 @@ export async function handleSync(req, res) {
     }
     store.save([...touched.filter((r) => !changed.includes(r)), ...changed]);
     announce(store, changed, req.headers['x-sync-client']);
+    tellCommitted(store, changed);
 
     const since = Number(body.since) || 0;
     const limit = Math.min(Math.max(Number(body.limit) || DEFAULT_LIMIT, 1), 20000);

@@ -35,6 +35,7 @@ import { accountStore } from "../lib/account";
 import { animeSeriesOf } from "../lib/social";
 import { CommentsPanel, useComments, useCommentsOpen } from "../components/Comments";
 import { ShareDialog } from "../components/ShareDialog";
+import { TrackingDialog } from "../components/Tracking";
 import { errorMessage, toast } from "../lib/store";
 import { useSettings } from "../settings";
 import { animeSource, animeSourceName, type SAnime } from "../sources/anime";
@@ -59,6 +60,7 @@ export default function AnimeDetails() {
   const [expanded, setExpanded] = useState(false);
   const [picking, setPicking] = useState<"add" | "set" | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [tracking, setTracking] = useState(false);
   const comments = useComments("anime", anime?.title);
   const [commentsOpen, setCommentsOpen] = useCommentsOpen();
   const accounts = accountStore.use();
@@ -193,6 +195,7 @@ export default function AnimeDetails() {
           onClose={() => setSharing(false)}
         />
       )}
+      {tracking && <TrackingDialog kind="anime" id={anime.id} title={anime.title} onClose={() => setTracking(false)} />}
       {commentsOpen && comments.available && (
         <CommentsPanel
           kind="anime"
@@ -285,6 +288,26 @@ export default function AnimeDetails() {
           >
             <Icon name="swap_horiz" />
             Migrate
+          </button>
+        )}
+        {accounts.me && (
+          <button
+            className="action-btn"
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 4,
+              padding: "8px 4px",
+              borderRadius: 12,
+              fontSize: 12,
+              color: "var(--on-surface-variant)",
+            }}
+            onClick={() => setTracking(true)}
+          >
+            <Icon name="sync" />
+            Tracking
           </button>
         )}
         {accounts.me && (

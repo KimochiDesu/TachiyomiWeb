@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.sync.service.SyncData
 import eu.kanade.tachiyomi.data.sync.service.SyncYomiSyncService
+import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebSearches
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebSyncCheck
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -27,6 +28,8 @@ import tachiyomi.data.Chapters
 import tachiyomi.data.Database
 import tachiyomi.data.manga.MangaMapper.mapManga
 import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
+import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -54,6 +57,7 @@ class SyncManager(
     private val backupCreator: BackupCreator = BackupCreator(context, false)
     private val notifier: SyncNotifier = SyncNotifier(context)
     private val mangaRestorer: MangaRestorer = MangaRestorer()
+    private val setCustomMangaInfo: SetCustomMangaInfo = Injekt.get()
 
     enum class SyncService(val value: Int) {
         NONE(0),
@@ -74,6 +78,7 @@ class SyncManager(
         val SYNC_STATE_KEYS = setOf(
             "sync_etag",
             "tw_feed_synced",
+            "tw_searches_synced",
             "tw_sync_account",
             "sync_client_host",
             "sync_service",
@@ -146,6 +151,7 @@ class SyncManager(
             // SY <--
             backupFeeds = TachiyomiWebFeed.local(),
             hasFeeds = true,
+            hasSearches = syncOptions.savedSearches,
         )
         logcat(LogPriority.DEBUG) { "End create backup" }
 
@@ -189,6 +195,9 @@ class SyncManager(
             return
         }
 
+        // Tachiyomi Web: the saved searches both sides now have (before the feed, which shows some of them)
+        if (syncOptions.savedSearches) TachiyomiWebSearches.apply(remoteBackup.backupSavedSearches)
+
         // Tachiyomi Web: the feed both sides now have; this app's is made to match it below
         TachiyomiWebFeed.remember(remoteBackup.backupFeeds)
         if (remoteBackup.backupFeeds.map { it.key } != syncData.backup?.backupFeeds.orEmpty().map { it.key }) {
@@ -212,6 +221,8 @@ class SyncManager(
         // Tachiyomi Web: SY skipped restoring on the first sync of a device that already had a library.
         // The server's library (from the website) then never reached it, and the next sync, sending only
         // this device's library, would remove the rest from the server. Apply the merged library here too.
+
+        applyRemovals(remoteBackup, syncService?.customInfoCleared.orEmpty())
 
         val (filteredFavorites, nonFavorites) = filterFavoritesAndNonFavorites(remoteBackup)
         updateNonFavorites(nonFavorites)
@@ -342,9 +353,32 @@ class SyncManager(
         val changed = database.mangasQueries.countChangedSince(seconds).awaitAsOne() +
             database.chaptersQueries.countChangedSince(seconds, last).awaitAsOne() +
             database.categoriesQueries.countChangedSince(seconds).awaitAsOne() +
-            database.historyQueries.countReadSince(Date(last)).awaitAsOne()
+            database.historyQueries.countReadSince(Date(last), Date(-last)).awaitAsOne()
         if (changed > 0) return false
+        if (syncPreferences.getSyncSettings().savedSearches && TachiyomiWebSearches.changed()) return false
         return TachiyomiWebSyncCheck.serverUnchanged(syncPreferences.clientHost.get(), syncPreferences.clientAPIKey.get(), etag)
+    }
+
+    /** Tachiyomi Web: takes out here what was removed on another device: history, and custom info. */
+    private suspend fun applyRemovals(merged: Backup, customInfoCleared: Set<Pair<Long, String>>) {
+        val withRemovals = merged.backupManga.filter { m -> m.history.any { it.removedAt > 0 } }
+        if (withRemovals.isEmpty() && customInfoCleared.isEmpty()) return
+        val ids = getAllMangaFromDB().associate { (it.source to it.url) to it.id }
+        database.transaction {
+            for (m in withRemovals) {
+                val id = ids[m.source to m.url] ?: continue
+                for (h in m.history) {
+                    if (h.removedAt <= 0) continue
+                    database.historyQueries.removeSyncedHistory(
+                        removed = Date(-h.removedAt),
+                        removedAt = Date(h.removedAt),
+                        mangaId = id,
+                        chapterUrl = h.url,
+                    )
+                }
+            }
+        }
+        for (key in customInfoCleared) ids[key]?.let { setCustomMangaInfo.set(CustomMangaInfo(id = it, title = null)) }
     }
 
     private suspend fun getAllMangaThatNeedsSync(): List<Manga> {

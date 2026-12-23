@@ -60,6 +60,8 @@ class BackupManga(
     // skipping 803 due to using duplicate value in previous builds
     @ProtoNumber(804) var customDescription: String? = null,
     @ProtoNumber(805) var customGenre: List<String>? = null,
+    // Tachiyomi Web: when the custom info last changed on the server (downloads only)
+    @ProtoNumber(850) var twCustomAt: Long = 0,
 
 ) {
     fun getMangaImpl(): Manga {

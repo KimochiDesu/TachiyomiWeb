@@ -159,6 +159,18 @@ export interface AnimeHistory {
   lastWatched: number;
 }
 
+/** A page bookmarked in the reader. */
+export interface PageMark {
+  id: string; // `${chapterId}##${page}`
+  mangaId: string; // the library entry it was read under
+  chapterId: string;
+  page: number; // from 0
+  chapterName: string;
+  added: number;
+  /** a small copy of the page (data: address) */
+  thumb?: string;
+}
+
 export type DownloadStatus = 'queued' | 'downloading' | 'done' | 'error' | 'paused';
 
 export interface Download {
@@ -234,6 +246,7 @@ class TachiyomiDB extends Dexie {
   animeHistory!: Table<AnimeHistory, string>;
   /** the anime library's own categories (as Aniyomi keeps them apart from manga ones); ids are big random numbers */
   animeCategories!: Table<Category, number>;
+  pageMarks!: Table<PageMark, string>;
 
   constructor() {
     super('tachiyomi-web');
@@ -256,6 +269,7 @@ class TachiyomiDB extends Dexie {
       animeHistory: 'episodeId, animeId, lastWatched',
     });
     this.version(4).stores({ animeCategories: 'id, order' });
+    this.version(5).stores({ pageMarks: 'id, mangaId, chapterId, added' });
   }
 }
 

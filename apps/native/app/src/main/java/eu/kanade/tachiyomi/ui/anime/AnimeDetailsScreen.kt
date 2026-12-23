@@ -290,6 +290,9 @@ class AnimeDetailsScreen(private val animeId: String) : Screen() {
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (fav) "In library" else "Add to library")
                             }
+                            CommentsButton("anime", anime.title) {
+                                navigator.push(CommentsScreen("anime", anime.title, eu.kanade.tachiyomi.data.anime.TwSocial.seriesOf(anime).toJson().toString()))
+                            }
                         }
                     }
                     item(key = "about") {

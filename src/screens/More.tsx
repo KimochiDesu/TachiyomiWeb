@@ -79,6 +79,7 @@ export default function More() {
       <div className="divider" />
       {item('download', 'Download queue', '/more/downloads', queued ? `${queued} remaining` : undefined)}
       {item('label', 'Categories', '/more/categories')}
+      {item('photo_library', 'Page bookmarks', '/more/pages')}
       {item('query_stats', 'Statistics', '/more/stats')}
       {item('settings_backup_restore', 'Data and storage', '/more/settings/data')}
       {me && admin && item('admin_panel_settings', 'Admin', '/more/admin', 'Server, accounts, invite links, extension updates')}

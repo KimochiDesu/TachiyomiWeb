@@ -164,7 +164,7 @@ object TachiyomiWebLiveSync {
         return database.mangasQueries.countChangedSince(seconds).awaitAsOne() +
             database.chaptersQueries.countChangedSince(seconds, millis).awaitAsOne() +
             database.categoriesQueries.countChangedSince(seconds).awaitAsOne() +
-            database.historyQueries.countReadSince(Date(millis)).awaitAsOne() > 0
+            database.historyQueries.countReadSince(Date(millis), Date(-millis)).awaitAsOne() > 0
     }
 
     private val CURSOR = Regex("\"cursor\":(\\d+)")

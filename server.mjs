@@ -18,6 +18,8 @@ import { handleVersion, startVersionCheck } from './server/version.mjs';
 import { handleSocial, touchSocial } from './server/social.mjs';
 import { handleAdmin } from './server/admin.mjs';
 import { startExtensionUpdates } from './server/extupdates.mjs';
+import { startSourceChecks } from './server/sourcecheck.mjs';
+import { handleTracking, startTracking } from './server/tracking.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const CAST_PATH = /^\/ext\/anime\/-?\d+\/(stream|subtitle)$/;
@@ -96,6 +98,7 @@ http
     if (path === '/recs') return void handleRecs(req, res);
     if (path === '/skiptimes') return void handleSkipTimes(req, res);
     if (path === '/__social' || path.startsWith('/__social/')) return void handleSocial(req, res, path);
+    if (path === '/__track' || path.startsWith('/__track/')) return void handleTracking(req, res, path);
     if (path.startsWith('/__admin/')) return void handleAdmin(req, res, path);
     if (path.startsWith('/__version') && (await handleVersion(req, res, path))) return;
     if (path.startsWith('/__account/') && (await handleUpdates(req, res, path))) return;
@@ -115,6 +118,8 @@ http
     startUpdater();
     startVersionCheck();
     startExtensionUpdates();
+    startSourceChecks();
+    startTracking();
     if (!accountsEnabled())
       console.log('Warning: no accounts yet, so anyone who can reach this port can use the site. Add one: node server/users.mjs add <name>');
   });

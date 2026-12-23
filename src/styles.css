@@ -2720,3 +2720,57 @@ kbd {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* a file field inside a button-like label: there for the keyboard and screen readers, not to see */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+.chip:focus-within {
+  outline: 2px solid var(--primary);
+}
+
+/* ---------- Page bookmarks ---------- */
+.page-marks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+.page-mark {
+  position: relative;
+  min-width: 0;
+}
+.page-mark-open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.page-mark-open img,
+.page-mark-open > .material-symbols-rounded {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 8px;
+  background: var(--surface-container-high);
+}
+.page-mark-open > .material-symbols-rounded {
+  display: grid;
+  place-items: center;
+}
+.page-mark-open .ellipsis {
+  max-width: 100%;
+}
+.page-mark > .icon-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: var(--surface-container-highest);
+}

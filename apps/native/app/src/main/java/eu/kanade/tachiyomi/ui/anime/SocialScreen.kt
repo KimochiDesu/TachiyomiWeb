@@ -188,9 +188,10 @@ class SocialScreen(private val inTab: Boolean = false) : Screen() {
             if (TwSocial.enabled && loaded && s.available) {
                 val unseen = s.shares.count { !it.seen } + s.invites.count { TwSocialNotifier.hiddenUntil(it.id) == 0L }
                 val unread = s.conversations.sumOf { it.unread }
-                PrimaryTabRow(selectedTabIndex = tab) {
+                PrimaryTabRow(selectedTabIndex = listOf(0, 1, 3, 2)[tab]) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(if (unseen > 0) "For you ($unseen)" else "For you") })
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(if (unread > 0) "Chat ($unread)" else "Chat") })
+                    Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Comments", maxLines = 1) })
                     Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Sent") })
                 }
             }
@@ -202,6 +203,7 @@ class SocialScreen(private val inTab: Boolean = false) : Screen() {
                 !s.available -> Empty("Social isn't available", "Sharing and chat need accounts on your Tachiyomi Web server.", null, null)
                 tab == 1 -> SocialChatList(s) { navigator.push(SocialChatScreen(it)) }
                 tab == 2 -> SentList(s)
+                tab == 3 -> CommentFeed { navigator.push(CommentsScreen(it.kind, it.title)) }
                 s.shares.isEmpty() && invites.isEmpty() -> Empty("Nothing yet", "When someone on your server shares a series or an anime with you, it shows up here.", null, null)
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
                     if (invites.isNotEmpty()) item { Header("Watch parties") }
@@ -643,12 +645,12 @@ internal fun SocialOverlays() {
         val who = TwSocial.name(user)
         AlertDialog(
             onDismissRequest = { if (!busy) SocialUi.report = null },
-            title = { Text(if (message != null) "Report a message from $who" else "Report $who") },
+            title = { Text(if (message != null) "Report a ${if (message.commentKey != null) "comment" else "message"} from $who" else "Report $who") },
             text = {
                 Column {
                     if (message != null) Text("“${message.text.take(300)}”", fontStyle = FontStyle.Italic, modifier = Modifier.padding(bottom = 8.dp))
                     Text(
-                        "The admins of this server see who you reported${if (message != null) ", the message" else ""} and why. $who isn't told.",
+                        "The admins of this server see who you reported${if (message != null) ", what they wrote" else ""} and why. $who isn't told.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -664,7 +666,7 @@ internal fun SocialOverlays() {
                 TextButton(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
-                        runCatching { TwSocial.report(user, reason.trim(), message?.id) }
+                        runCatching { TwSocial.report(user, reason.trim(), message) }
                             .onSuccess {
                                 context.toast("Reported: this server's admins will look at it")
                                 SocialUi.report = null
@@ -678,6 +680,59 @@ internal fun SocialOverlays() {
             },
         )
     }
+}
+
+/** A message's or comment's text with the server's emojis and the names it mentions, and what draws those emojis. */
+@Composable
+internal fun richText(
+    text: String,
+    people: List<TwSocial.Person>?,
+    me: String,
+    emojis: List<TwSocial.CustomEmoji>,
+    emojiSize: androidx.compose.ui.unit.Dp = 22.dp,
+): Pair<androidx.compose.ui.text.AnnotatedString, Map<String, androidx.compose.foundation.text.InlineTextContent>> {
+    val primary = MaterialTheme.colorScheme.primary
+    val meBg = MaterialTheme.colorScheme.tertiaryContainer
+    val meFg = MaterialTheme.colorScheme.onTertiaryContainer
+    // the server's :emojis: as pictures and, in Everyone, the @names of people on the server (yours stand out more)
+    val inline = remember(text, emojis, emojiSize) {
+        emojis.filter { ":${it.name}:" in text }.associate { e ->
+            ":${e.name}:" to androidx.compose.foundation.text.InlineTextContent(
+                androidx.compose.ui.text.Placeholder(
+                    emojiSize.value.sp, emojiSize.value.sp, androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter,
+                ),
+            ) { SocialImage(e.image, Modifier.fillMaxSize()) }
+        }
+    }
+    val body = remember(text, people, me, inline) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            var last = 0
+            for (hit in RICH.findAll(text)) {
+                val custom = hit.groups[3]
+                if (custom != null) {
+                    val key = ":${custom.value}:"
+                    if (key !in inline) continue
+                    append(text.substring(last, hit.range.first))
+                    appendInlineContent(key, key)
+                    last = hit.range.last + 1
+                    continue
+                }
+                val g = hit.groups[2] ?: continue
+                val p = people?.find { it.user == g.value.lowercase() } ?: continue
+                val start = g.range.first - 1
+                append(text.substring(last, start))
+                val style = if (p.id == me) {
+                    androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold, color = meFg, background = meBg)
+                } else {
+                    androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold, color = primary)
+                }
+                withStyle(style) { append("@" + g.value) }
+                last = g.range.last + 1
+            }
+            append(text.substring(last))
+        }
+    }
+    return body to inline
 }
 
 private const val NOTE_MAX = 2000
@@ -1157,49 +1212,9 @@ class SocialChatScreen(private val with: String) : Screen() {
         onOpenImage: (String) -> Unit,
     ) {
         val mentionsMe = me.isNotEmpty() && me in m.mentions
-        val primary = MaterialTheme.colorScheme.primary
-        val meBg = MaterialTheme.colorScheme.tertiaryContainer
-        val meFg = MaterialTheme.colorScheme.onTertiaryContainer
         val jumbo = remember(m.text, emojis) { m.text.isNotBlank() && eu.kanade.tachiyomi.data.anime.TwEmoji.onlyEmoji(m.text, emojis) }
         val emojiSize = if (jumbo) 48.dp else 22.dp
-        // the server's :emojis: as pictures and, in Everyone, the @names of people on the server (yours stand out more)
-        val inline = remember(m.text, emojis, jumbo) {
-            emojis.filter { ":${it.name}:" in m.text }.associate { e ->
-                ":${e.name}:" to androidx.compose.foundation.text.InlineTextContent(
-                    androidx.compose.ui.text.Placeholder(
-                        emojiSize.value.sp, emojiSize.value.sp, androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter,
-                    ),
-                ) { SocialImage(e.image, Modifier.fillMaxSize()) }
-            }
-        }
-        val body = remember(m.text, people, me, inline) {
-            androidx.compose.ui.text.buildAnnotatedString {
-                var last = 0
-                for (hit in RICH.findAll(m.text)) {
-                    val custom = hit.groups[3]
-                    if (custom != null) {
-                        val key = ":${custom.value}:"
-                        if (key !in inline) continue
-                        append(m.text.substring(last, hit.range.first))
-                        appendInlineContent(key, key)
-                        last = hit.range.last + 1
-                        continue
-                    }
-                    val g = hit.groups[2] ?: continue
-                    val p = people?.find { it.user == g.value.lowercase() } ?: continue
-                    val start = g.range.first - 1
-                    append(m.text.substring(last, start))
-                    val style = if (p.id == me) {
-                        androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold, color = meFg, background = meBg)
-                    } else {
-                        androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold, color = primary)
-                    }
-                    withStyle(style) { append("@" + g.value) }
-                    last = g.range.last + 1
-                }
-                append(m.text.substring(last))
-            }
-        }
+        val (body, inline) = richText(m.text, people, me, emojis, emojiSize)
         // the day is on the line above
         val time = remember(m.at) { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(m.at)) }
         var menu by remember { mutableStateOf(false) }
@@ -1321,7 +1336,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                 }
             }
           }
-          ReactionsRow(m, me, mine, onReact)
+          ReactionsRow(m.reactions, me, mine, onReact)
         }
     }
 }

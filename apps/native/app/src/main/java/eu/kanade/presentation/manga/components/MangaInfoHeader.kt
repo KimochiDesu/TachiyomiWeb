@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.AttachMoney
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Done
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Pause
@@ -170,6 +171,9 @@ fun MangaInfoBox(
     }
 }
 
+/** Tachiyomi Web: the comments people on your server wrote about this series: the button's text and what it opens. */
+val LocalSeriesComments = androidx.compose.runtime.compositionLocalOf<Pair<String, () -> Unit>?> { null }
+
 @Composable
 fun MangaActionRow(
     favorite: Boolean,
@@ -254,6 +258,14 @@ fun MangaActionRow(
             )
         }
         // SY <--
+        LocalSeriesComments.current?.let { (title, open) ->
+            MangaActionButton(
+                title = title,
+                icon = Icons.Outlined.Forum,
+                color = defaultActionButtonColor,
+                onClick = open,
+            )
+        }
     }
 }
 
@@ -751,6 +763,8 @@ private fun RowScope.MangaActionButton(
         onClick = onClick,
         modifier = Modifier.weight(1f),
         onLongClick = onLongClick,
+        // Tachiyomi Web: up to seven buttons in a row, so their words get all of the width
+        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 8.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(

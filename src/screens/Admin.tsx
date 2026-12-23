@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Dialog, Icon, IconButton, Spinner, Switch, TopBar } from '../components/ui';
 import { accountStore } from '../lib/account';
-import { adminApi, inviteLink, type Invite, type Overview } from '../lib/admin';
+import { adminApi, inviteLink, type Invite, type Overview, type SourceChecks } from '../lib/admin';
 import { formatBytes, formatDate, formatTime } from '../lib/format';
 import { errorMessage, toast } from '../lib/store';
 import { Avatar } from './AccountSettings';
@@ -109,7 +109,7 @@ export default function Admin() {
   }, [admin, load]);
   // while extensions are being checked, look again until it's done
   useEffect(() => {
-    if (!data?.extensionUpdates.running) return;
+    if (!data?.extensionUpdates.running && !data?.sourceChecks?.running) return;
     const t = setTimeout(load, 4000);
     return () => clearTimeout(t);
   }, [data, load]);
@@ -117,6 +117,8 @@ export default function Admin() {
   if (loaded && !admin) return <p className="section muted">Only admins see this page.</p>;
 
   const ext = data?.extensionUpdates;
+  const checks: SourceChecks = data?.sourceChecks ?? { enabled: false, off: true, running: false, lastRun: 0, sources: [] };
+  const setChecks = (c: SourceChecks) => setData((d) => d && { ...d, sourceChecks: c });
   const setExt = (patch: { enabled?: boolean; hours?: number }) =>
     adminApi.setExtensionUpdates(patch).then(
       (s) => setData((d) => d && { ...d, extensionUpdates: s }),
@@ -326,6 +328,39 @@ export default function Admin() {
             )}
           </Card>
 
+          <Card
+            title="Source checks"
+            action={
+              <button
+                className="btn small tonal"
+                disabled={checks.running || checks.off}
+                onClick={() => adminApi.runSourceChecks().then(setChecks, (e) => toast(errorMessage(e)))}
+              >
+                {checks.running ? <Spinner small /> : <Icon name="network_check" />} Check now
+              </button>
+            }
+          >
+            {checks.off ? (
+              <Row icon="block" title="Turned off on this server" sub="SOURCE_CHECKS=0 is set." />
+            ) : (
+              <Row
+                icon="notification_important"
+                title="Tell admins when a source breaks"
+                sub="Once a day the server opens a chapter or episode from each source people here use. When one fails twice, admins get a notification."
+                trailing={<Switch label="Tell admins when a source breaks" checked={checks.enabled} onChange={(v) => adminApi.setSourceChecks(v).then(setChecks, (e) => toast(errorMessage(e)))} />}
+              />
+            )}
+            {!checks.off && <Row icon="history" title={checks.running ? 'Checking now…' : `Last checked: ${when(checks.lastRun)}`} />}
+            {checks.sources.map((s) => (
+              <Row
+                key={`${s.kind}-${s.sourceId}`}
+                icon={s.ok ? 'check_circle' : 'error'}
+                title={s.name}
+                sub={`${s.count} ${s.kind === 'anime' ? 'show' : 'series'}${s.count === 1 || s.kind === 'manga' ? '' : 's'} here · ${s.ok ? `works, ${ago(s.at)}` : `${s.since ? `failing since ${when(s.since)}` : ago(s.at)} · ${s.error}`}`}
+              />
+            ))}
+          </Card>
+
           <Card title="Storage">
             {data.storage.map((s) => (
               <Row key={s.label} icon="folder" title={s.label} sub={`${formatBytes(s.size)} · ${s.files.toLocaleString()} file${s.files === 1 ? '' : 's'}`} />
@@ -358,6 +393,19 @@ export default function Admin() {
               <Row icon="block" title="Nightly backups are off" sub="BACKUPS=0 is set." />
             ) : (
               <Row icon="schedule" title={`Next backup ${when(data.backups.nextAt)}`} sub={`The newest ${data.backups.keep} are kept`} />
+            )}
+            {data.backups.copy ? (
+              <Row
+                icon={data.backups.copy.error ? 'error' : 'content_copy'}
+                title={`Second place: ${data.backups.copy.dir}`}
+                sub={
+                  data.backups.copy.error
+                    ? `The last copy failed: ${data.backups.copy.error}`
+                    : `${data.backups.copy.count} backup${data.backups.copy.count === 1 ? '' : 's'}${data.backups.copy.newest ? `, newest ${when(data.backups.copy.newest)}` : ''}${data.backups.copy.sameDisk ? ' · on the same disk as the first, so it doesn’t help if that disk fails' : ''}`
+                }
+              />
+            ) : (
+              <Row icon="content_copy" title="No second place" sub="Set BACKUP_COPY_DIR to a folder on another disk to keep a copy there too." />
             )}
             {data.backups.backups.map((b) => (
               <Row key={b.name} icon="inventory_2" title={b.name} sub={formatBytes(b.size)} />

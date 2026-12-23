@@ -14,7 +14,8 @@ object HistoryMapper {
     ): History = History(
         id = id,
         chapterId = chapterId,
-        readAt = readAt,
+        // Tachiyomi Web: below 0 is when it was removed, which only the sync looks at
+        readAt = readAt?.takeIf { it.time > 0 },
         readDuration = readDuration,
     )
 

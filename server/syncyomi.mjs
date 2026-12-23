@@ -23,6 +23,9 @@
 //     library, the whole backup.
 //   PUT a backup marked partial (702): the entries in it are the ones that changed; the ones listed in
 //     703 left the library; the rest stay as they are.
+// Removed history: an entry (104) with last read 0 and the time it was removed (4) was deleted; the newer of
+// reading and removing wins. Saved searches: a backup that says so (704) carries the whole list, so the ones
+// missing from it were deleted. 850 in an entry is when its custom info last changed here.
 //   GET  /api/sync/extensions -> { extensions: [{ pkg, name, versionName, versionCode, lang, nsfw, repoUrl }] }
 // Requests carry the device's token in X-API-Token. Without accounts, everything belongs to "local".
 //
@@ -291,6 +294,16 @@ function seqOf(store, etag) {
   return seq <= store.seq ? seq : null;
 }
 
+/** The entry a chapter belongs to, from its id (a deleted chapter or history has nothing else), or null. */
+function mangaOfChapter(store, id) {
+  // chapter ids are `${mangaId}||${url}`, and a url may itself contain "||"
+  for (let i = id.indexOf('||'); i > 0; i = id.indexOf('||', i + 1)) {
+    const mangaId = id.slice(0, i);
+    if (store.records.has(`manga\u0000string\u0000${mangaId}`)) return mangaId;
+  }
+  return null;
+}
+
 /**
  * The entries changed since `since` (their record, a chapter or their history) and the ones removed since,
  * as [source, url]; null when a removal can't be told apart (then the whole backup is sent).
@@ -298,14 +311,6 @@ function seqOf(store, etag) {
 function changedSince(store, since) {
   const changed = new Set();
   const removed = [];
-  const mangaOfChapter = (id) => {
-    // chapter ids are `${mangaId}||${url}`, and a url may itself contain "||"
-    for (let i = id.indexOf('||'); i > 0; i = id.indexOf('||', i + 1)) {
-      const mangaId = id.slice(0, i);
-      if (store.records.has(`manga\u0000string\u0000${mangaId}`)) return mangaId;
-    }
-    return null;
-  };
   for (const r of store.records.values()) {
     if (r.s <= since) continue;
     if (r.t === 'manga') {
@@ -316,7 +321,7 @@ function changedSince(store, since) {
         removed.push([String(r.id).slice(0, at), String(r.id).slice(at + 2)]);
       }
     } else if (r.t === 'chapters' || r.t === 'history') {
-      const mangaId = r.d?.mangaId ?? mangaOfChapter(String(r.id));
+      const mangaId = r.d?.mangaId ?? mangaOfChapter(store, String(r.id));
       if (mangaId === null) return null;
       changed.add(mangaId);
     }
@@ -328,6 +333,14 @@ function changedSince(store, since) {
 /** The app's backup of the library; with `delta` ({ changed, removed }) only those entries, marked partial. */
 function buildBackup(store, state, delta = null, lists = new Map()) {
   const { manga, chapters, history, categories, savedSearches, feed } = live(store);
+  const removedHistory = new Map(); // mangaId -> [url, when]
+  for (const r of store.records.values()) {
+    if (r.t !== 'history' || r.d || !(r.dt > 0)) continue;
+    const mangaId = mangaOfChapter(store, String(r.id));
+    if (mangaId === null || (delta && !delta.changed.has(mangaId))) continue;
+    const list = removedHistory.get(mangaId) ?? removedHistory.set(mangaId, []).get(mangaId);
+    list.push([String(r.id).slice(mangaId.length + 2), r.dt]);
+  }
   const versionOf = (k, r, first) => {
     const e = state.ver[k];
     if (!e) return first;
@@ -401,6 +414,7 @@ function buildBackup(store, state, delta = null, lists = new Map()) {
       // lastRead is required by the app: an entry without it would make the whole download unreadable
       if (url !== undefined && h.d.lastRead > 0) w.msg(104, new Writer().str(1, url).int(2, h.d.lastRead, true).int(3, h.d.timeRead));
     }
+    for (const [url, at] of removedHistory.get(m.id) ?? []) w.msg(104, new Writer().str(1, url).int(2, 0, true).int(4, at));
     w.int(106, seconds(newestField(r)))
       .int(107, seconds(r.ft?.favorite))
       .int(109, versionOf(`m:${m.id}`, r, m.favorite === 1 ? 1 : 0));
@@ -413,6 +427,7 @@ function buildBackup(store, state, delta = null, lists = new Map()) {
     if (c?.author !== undefined) w.str(802, c.author);
     if (c?.description !== undefined) w.str(804, c.description);
     for (const g of c?.genres ?? []) w.str(805, g);
+    w.int(850, r.ft?.custom);
     root.msg(1, w);
   }
   for (const id of sources) root.msg(101, new Writer().str(1, id).int(2, id, true));
@@ -557,7 +572,9 @@ function applyBackup(store, state, root, lists = new Map(), origin = 'app') {
     if (!same(settings, p?.chapterSettings ?? DEFAULT_CHAPTER_SETTINGS)) fields.chapterSettings = settings;
     const notes = str(bm, 110) ?? '';
     if (notes !== (p?.notes ?? '')) fields.notes = notes;
-    if (Object.keys(custom).length || p?.custom) fields.custom = Object.keys(custom).length ? { ...p?.custom, ...custom } : undefined;
+    // the upload has all of the custom info but the website's own cover: what it lacks was cleared in the app
+    if (p?.custom?.cover) custom.cover = p.custom.cover;
+    if (Object.keys(custom).length || p?.custom) fields.custom = Object.keys(custom).length ? custom : undefined;
     if (!prev) Object.assign(fields, { id, lastUpdate: now, lastFetched: 0 });
     put('manga', id, prev, fields);
     seen.push([`m:${id}`, 'manga', id, num(bm, 109)]);
@@ -599,6 +616,13 @@ function applyBackup(store, state, root, lists = new Map(), origin = 'app') {
       const cid = byUrl.get(str(bh, 1) ?? '');
       if (!cid) continue;
       const prevH = oldHistory.get(cid);
+      const removedAt = num(bh, 4);
+      if (removedAt > 0 && removedAt >= Math.max(num(bh, 2), prevH?.d.lastRead ?? 0)) {
+        if (prevH) changes.push({ t: 'history', id: cid, op: 'del', ts: now });
+        continue;
+      }
+      // read before it was removed here: it stays removed (0 is history an older app removed, without saying when)
+      if (!prevH && num(bh, 2) <= (store.records.get(`history\u0000string\u0000${cid}`)?.dt ?? 0)) continue;
       const lastRead = Math.max(num(bh, 2), prevH?.d.lastRead ?? 0);
       const timeRead = Math.max(num(bh, 3), prevH?.d.timeRead ?? 0);
       put('history', cid, prevH, prevH ? { lastRead, timeRead } : { chapterId: cid, mangaId: id, lastRead, timeRead });
@@ -617,10 +641,19 @@ function applyBackup(store, state, root, lists = new Map(), origin = 'app') {
     delete state.ver[`m:${r.id}`];
   }
 
-  // saved searches: the app's are added when the website doesn't have one by that name (none are removed,
-  // as in the app's own sync)
+  // saved searches: the app's are added when the website doesn't have one by that name; an app that sends its
+  // whole list (704) has deleted the others (older apps never say, so none are removed for them)
   const searchKey = (sourceId, name) => `${sourceId}\u0001${name}`;
   const searchIds = new Map(savedSearches.map((r) => [searchKey(r.d.sourceId, r.d.name), r.id]));
+  const goneSearches = new Set();
+  if (bool(root, 704)) {
+    const kept = new Set(msgs(root, 600).map((s) => searchKey(big(s, 4), str(s, 1) ?? 'Saved search')));
+    for (const r of savedSearches) {
+      if (kept.has(searchKey(r.d.sourceId, r.d.name ?? 'Saved search'))) continue;
+      goneSearches.add(r.id);
+      changes.push({ t: 'savedSearches', id: r.id, op: 'del', ts: now });
+    }
+  }
   for (const s of msgs(root, 600)) {
     const sourceId = big(s, 4);
     const name = str(s, 1) ?? 'Saved search';
@@ -637,7 +670,7 @@ function applyBackup(store, state, root, lists = new Map(), origin = 'app') {
   }
   // the app's saved searches from before they were converted: give the website their filters
   for (const r of savedSearches) {
-    if (!r.d.syFilters || !isEmpty(r.d.filters)) continue;
+    if (goneSearches.has(r.id) || !r.d.syFilters || !isEmpty(r.d.filters)) continue;
     const filters = fromSy(lists.get(r.d.sourceId), r.d.syFilters);
     if (filters && !isEmpty(filters)) put('savedSearches', r.id, r, { filters });
   }

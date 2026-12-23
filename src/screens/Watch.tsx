@@ -28,6 +28,7 @@ import { ShareDialog } from "../components/ShareDialog";
 import { SwitchSourceDialog } from "../components/SwitchSource";
 import { switchAnime } from "../lib/switchSource";
 import { PartyChat } from "../components/PartyChat";
+import { readSubtitleFile, type OwnSubtitle } from "../lib/ownSubtitles";
 import { useSettings } from "../settings";
 import {
   adjustCues,
@@ -141,6 +142,27 @@ export default function Watch() {
     });
   const currentRow = useRef<HTMLDivElement>(null);
   const [subtitle, setSubtitle] = useState(-1);
+  // subtitle files of your own, for this episode: listed after the source's
+  const [ownSubs, setOwnSubs] = useState<OwnSubtitle[]>([]);
+  const subs = useMemo(() => [...(play?.subtitles ?? []), ...ownSubs], [play, ownSubs]);
+  const ownPicked = useRef(-1);
+  ownPicked.current = play ? subtitle - play.subtitles.length : -1;
+  useEffect(() => {
+    setOwnSubs((o) => (o.forEach((s) => URL.revokeObjectURL(s.url)), []));
+    ownPicked.current = -1;
+  }, [episodeId]);
+  const openSubtitles = async (file: File | undefined) => {
+    if (!file || !play) return;
+    try {
+      const s = await readSubtitleFile(file);
+      setOwnSubs((o) => [...o, s]);
+      setSubtitle(subs.length);
+      setPanel(null);
+      toast(`Showing ${file.name}`);
+    } catch (e) {
+      toast(errorMessage(e), undefined, 6000);
+    }
+  };
   const subStyle = subtitleStyleStore.use();
   const [levels, setLevels] = useState<{ height: number; bitrate: number }[]>(
     [],
@@ -266,8 +288,10 @@ export default function Watch() {
       .then((p) => {
         if (stop) return;
         setPlay(p);
+        // another server or quality of the same episode: your own file stays on
+        const own = ownPicked.current;
         setSubtitle(
-          defaultSubtitle(
+          own >= 0 ? p.subtitles.length + own : defaultSubtitle(
             p,
             episode ? rememberedPick(episode.animeId)?.subtitle : undefined,
           ),
@@ -408,7 +432,7 @@ export default function Watch() {
       el.textTracks.removeEventListener("addtrack", apply);
       el.textTracks.removeEventListener("change", apply);
     };
-  }, [subtitle, play, subStyle]);
+  }, [subtitle, play, subStyle, subs]);
 
   // a new episode starts without the last one's AniSkip times or countdown
   useEffect(() => {
@@ -628,7 +652,8 @@ export default function Watch() {
         image: anime?.thumbnailUrl,
         start: el.currentTime,
         subtitles: play.subtitles,
-        activeSubtitle: subtitle,
+        // a file of your own is only in this browser
+        activeSubtitle: subtitle < play.subtitles.length ? subtitle : -1,
       });
       if (!tv) return;
       el.pause();
@@ -801,7 +826,7 @@ export default function Watch() {
               }}
               onDoubleClick={toggleFullscreen}
             >
-              {play?.subtitles.map((s, i) => (
+              {subs.map((s, i) => (
                 <track
                   key={s.url}
                   kind="subtitles"
@@ -949,7 +974,7 @@ export default function Watch() {
                 ))}
               </select>
             )}
-            {(play?.subtitles.length ?? 0) > 0 && (
+            {play && (
               <button
                 className={`chip${panel === "subtitles" ? " selected" : ""}`}
                 onClick={() =>
@@ -958,8 +983,8 @@ export default function Watch() {
               >
                 <Icon name="subtitles" />{" "}
                 {subtitle >= 0
-                  ? play!.subtitles[subtitle]?.lang || "On"
-                  : "Off"}
+                  ? subs[subtitle]?.lang || "On"
+                  : subs.length ? "Off" : "Subtitles"}
               </button>
             )}
             {hlsAudio.length > 1 && (
@@ -1121,19 +1146,28 @@ export default function Watch() {
               >
                 Off
               </button>
-              {play.subtitles.map((s, i) => (
+              {subs.map((s, i) => (
                 <button
                   key={s.url}
                   className={`chip${subtitle === i ? " selected" : ""}`}
                   onClick={() => (
                     setSubtitle(i),
                     setPanel(null),
-                    episode && savePick(episode.animeId, { subtitle: s.lang })
+                    i < play.subtitles.length && savePick(episode.animeId, { subtitle: s.lang })
                   )}
                 >
                   {s.lang || `Subtitles ${i + 1}`}
                 </button>
               ))}
+              <label className="chip" style={{ cursor: "pointer" }}>
+                <Icon name="upload_file" /> Open a file
+                <input
+                  type="file"
+                  accept=".srt,.ass,.ssa,.vtt"
+                  className="visually-hidden"
+                  onChange={(e) => openSubtitles(e.target.files?.[0])}
+                />
+              </label>
               <button className="chip" onClick={() => setPanel("subStyle")}>
                 <Icon name="format_size" /> Style
               </button>

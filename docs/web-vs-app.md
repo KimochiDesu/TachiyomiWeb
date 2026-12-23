@@ -11,19 +11,22 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Library, reading progress, history | Same | Same |
 | Updates (new chapters) | Yes, and the server checks on its own with notifications (web push) | Yes, the app's own library update; the server's findings reach it at the next sync, with a notification |
 | Update rhythm (check each series as often as it gets chapters) | Yes | Yes: Mihon's "Skip entries outside release period" (on by default) |
-| Reader | Paged and long strip, per-series settings | TachiyomiSY's reader: more modes, filters, double pages |
+| Reader | Paged and long strip, per-series settings, crop borders, auto-scroll | TachiyomiSY's reader: more modes, filters, double pages |
+| Page bookmarks (More → Page bookmarks) | Yes, on all your browsers | No |
+| Save or share a page, send it in a chat | Yes | Save and share (the phone's share menu) |
 | Downloads for offline reading | Yes (in the browser) | Yes (on the phone) |
 | Extensions | Run on the server; admins install them | Installed on the phone from your server's list |
 | Saved searches and feed | Same | Same |
 | Global search, migration | Yes | Yes |
+| Told when a source stops working | Admins, from the server's daily check | Admins, as a notification |
 | Source health | Yes | Yes (Browse → Sources → ⋮ → Source health) |
 | Migrate broken sources | Yes | Yes (Migrate, from Source health or Browse) |
 | Duplicates in the library | Yes | SY's duplicate check when adding |
 | Recommendations (AniList, MangaUpdates, MAL) | Yes | Yes |
-| Trackers (AniList, MAL, Kitsu…) | No: a self-hosted site can't register their login | Yes |
+| Trackers (AniList, MAL, Kitsu…) | AniList and MyAnimeList, once an admin has registered the site; also follows what you read in the app | Yes, all of them |
 | Merged entries, custom covers and info | Yes | Yes |
 | Stats | Reading and watching, streaks, the last 12 weeks | The same, with Mihon's tracker stats |
-| Backups (.tachibk) | Server makes them nightly; import/export | Yes |
+| Backups (.tachibk) | Server makes them nightly (to a second disk too, if set); import/export | Yes |
 | Local source | Server folder | Phone folder |
 
 ## Anime
@@ -33,8 +36,10 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Anime library, categories, Continue watching | Same | Same |
 | New episodes in Updates | Yes | Notification from the background check, and in Updates (Anime side) |
 | Player (servers, qualities, subtitles, AniSkip, autoplay) | Yes | Yes |
+| Your own subtitle file | Yes | No |
+| Touch controls (brightness, volume, skip, hold for 2×) | No (keyboard shortcuts) | Yes |
 | Downloads | No | Yes |
-| Tracking (AniList, MAL) | No | Yes |
+| Tracking (AniList, MAL) | Yes, once set up | Yes |
 | Extensions | Run on the server | Run on the phone |
 
 ## Social
@@ -48,6 +53,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Chat (Everyone and one to one), mute | Yes | Yes |
 | Read receipts, typing | Yes | Yes |
 | Reactions to recommendations | Yes | Yes |
+| Comments on a series, Comments tab | Yes | Yes (without the "only my library" filter) |
 | Watch parties, with a message and "remind me" | Yes | Yes |
 | Profile pictures | Shown, open full size, download | Shown, open full size, save |
 | Pictures in chat (send, paste, view, save) | Yes | Yes |
@@ -68,6 +74,7 @@ Social need the server. The app works offline as Mihon does.
 
 ## Still different
 
-- Trackers stay app-only: a self-hosted site can't be registered with AniList, MyAnimeList or Kitsu.
+- Kitsu, Shikimori, Bangumi and the other trackers are app-only.
+- Page bookmarks and your own subtitle files are website-only.
 - Anime downloads are app-only.
 - Sharing a whole list at once is website-only.

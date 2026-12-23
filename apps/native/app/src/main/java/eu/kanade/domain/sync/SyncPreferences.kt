@@ -32,6 +32,9 @@ class SyncPreferences(
     val lastSyncError: Preference<String> = preferenceStore.getString(Preference.appStateKey("tw_last_sync_error"), "")
     val lastSyncErrorAt: Preference<Long> = preferenceStore.getLong(Preference.appStateKey("tw_last_sync_error_at"), 0L)
 
+    // Tachiyomi Web: the saved searches after the last sync (TachiyomiWebSearches)
+    val searchesSynced: Preference<Set<String>> = preferenceStore.getStringSet("tw_searches_synced", emptySet())
+
     // Tachiyomi Web: the Browse → Feed rows after the last sync (TachiyomiWebFeed)
     val feedSynced: Preference<Set<String>> = preferenceStore.getStringSet("tw_feed_synced", emptySet())
 

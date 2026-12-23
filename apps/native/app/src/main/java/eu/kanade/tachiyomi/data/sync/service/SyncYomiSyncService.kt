@@ -117,6 +117,9 @@ class SyncYomiSyncService(
                 reportSyncEvent(SyncEventStatus.SYNC_SUCCESS)
             } else {
                 reportSyncEvent(SyncEventStatus.SYNC_FAILED, "Failed to push sync data")
+                // Tachiyomi Web: the server didn't take it (its library changed meanwhile, say): this sync didn't
+                // happen, and the next one starts over. Going on as if it had lost changes made here.
+                return null
             }
 
             return finalSyncData.backup
@@ -264,6 +267,7 @@ class SyncYomiSyncService(
             response.close()
             // other clients updated remote data, will try next time
             logcat(LogPriority.DEBUG) { "SyncYomi sync failed with 412" }
+            if (!quiet) notifier.showSyncError("Your library changed on the server while syncing. Sync again.")
             return null
         } else {
             val responseBody = response.body.string()

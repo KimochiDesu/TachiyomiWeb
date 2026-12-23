@@ -39,6 +39,13 @@ export interface FailingSource {
   lastError: string | null;
   ops: Record<string, number>;
 }
+export interface SourceChecks {
+  enabled: boolean;
+  off: boolean;
+  running: boolean;
+  lastRun: number;
+  sources: { kind: 'manga' | 'anime'; sourceId: string; name: string; count: number; ok: boolean; error?: string | null; at: number; fails: number; since?: number }[];
+}
 export interface Invite {
   id: string;
   token: string;
@@ -60,7 +67,8 @@ export interface Overview {
   extensionUpdates: ExtensionUpdates;
   failing: FailingSource[];
   storage: { label: string; size: number; files: number }[];
-  backups: { backups: { name: string; at: number; size: number }[]; keep: number; nextAt: number; off: boolean };
+  backups: { backups: { name: string; at: number; size: number }[]; keep: number; nextAt: number; off: boolean; copy: { dir: string; count: number; newest: number; sameDisk: boolean; error: string | null } | null };
+  sourceChecks: SourceChecks;
   invites: number;
 }
 
@@ -82,6 +90,8 @@ export const adminApi = {
   extensionUpdates: () => call<ExtensionUpdates>('GET', '/extension-updates'),
   setExtensionUpdates: (patch: { enabled?: boolean; hours?: number }) => call<ExtensionUpdates>('POST', '/extension-updates', patch),
   runExtensionUpdates: () => call<ExtensionUpdates>('POST', '/extension-updates/run'),
+  setSourceChecks: (enabled: boolean) => call<SourceChecks>('POST', '/source-checks', { enabled }),
+  runSourceChecks: () => call<SourceChecks>('POST', '/source-checks/run'),
   invites: () => call<{ invites: Invite[] }>('GET', '/invites'),
   createInvite: (o: { uses: number; days: number; note: string }) => call<{ invite: Invite }>('POST', '/invites', o),
   revokeInvite: (id: string) => call<{ invites: Invite[] }>('DELETE', `/invites/${id}`),

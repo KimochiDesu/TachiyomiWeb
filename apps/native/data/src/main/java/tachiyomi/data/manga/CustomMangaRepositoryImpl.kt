@@ -57,6 +57,9 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
         if (jsonElements.isNotEmpty()) {
             editJson.delete()
             editJson.writeText(Json.encodeToString(MangaList(jsonElements)))
+        } else {
+            // Tachiyomi Web: the last one cleared: it came back when the app was opened again
+            editJson.delete()
         }
     }
 

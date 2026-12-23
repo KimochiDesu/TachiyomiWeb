@@ -177,98 +177,110 @@ class MangaScreen(
             }
         }
 
-        MangaScreen(
-            state = successState,
-            snackbarHostState = screenModel.snackbarHostState,
-            nextUpdate = successState.manga.expectedNextUpdate,
-            isTabletUi = isTabletUi(),
-            chapterSwipeStartAction = screenModel.chapterSwipeStartAction,
-            chapterSwipeEndAction = screenModel.chapterSwipeEndAction,
-            navigateUp = navigator::pop,
-            onChapterClicked = { openChapter(context, it) },
-            onDownloadChapter = screenModel::runChapterDownloadActions.takeIf { !successState.source.isLocalOrStub() },
-            onAddToLibraryClicked = {
-                screenModel.toggleFavorite()
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        // Tachiyomi Web: comments people on your server wrote about it (not on what's only on this phone)
+        val twComments = eu.kanade.tachiyomi.ui.anime.rememberCommentCount("manga", successState.manga.ogTitle.takeIf { !successState.source.isLocalOrStub() })
+        androidx.compose.runtime.CompositionLocalProvider(
+            eu.kanade.presentation.manga.components.LocalSeriesComments provides twComments?.let { n ->
+                (if (n > 0) "Comments ($n)" else "Comments") to {
+                    val m = successState.manga
+                    val series = eu.kanade.tachiyomi.data.anime.TwSocial.seriesOf(m).copy(title = m.ogTitle)
+                    navigator.push(eu.kanade.tachiyomi.ui.anime.CommentsScreen("manga", m.ogTitle, series.toJson().toString()))
+                }
             },
-            // SY -->
-            onWebViewClicked = {
-                if (successState.mergedData == null) {
-                    openMangaInWebView(
-                        navigator,
+        ) {
+            MangaScreen(
+                state = successState,
+                snackbarHostState = screenModel.snackbarHostState,
+                nextUpdate = successState.manga.expectedNextUpdate,
+                isTabletUi = isTabletUi(),
+                chapterSwipeStartAction = screenModel.chapterSwipeStartAction,
+                chapterSwipeEndAction = screenModel.chapterSwipeEndAction,
+                navigateUp = navigator::pop,
+                onChapterClicked = { openChapter(context, it) },
+                onDownloadChapter = screenModel::runChapterDownloadActions.takeIf { !successState.source.isLocalOrStub() },
+                onAddToLibraryClicked = {
+                    screenModel.toggleFavorite()
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                // SY -->
+                onWebViewClicked = {
+                    if (successState.mergedData == null) {
+                        openMangaInWebView(
+                            navigator,
+                            screenModel.manga,
+                            screenModel.source,
+                        )
+                    } else {
+                        openMergedMangaWebview(
+                            context,
+                            navigator,
+                            successState.mergedData,
+                        )
+                    }
+                }.takeIf { isHttpSource },
+                // SY <--
+                onWebViewLongClicked = {
+                    copyMangaUrl(
+                        context,
                         screenModel.manga,
                         screenModel.source,
                     )
-                } else {
-                    openMergedMangaWebview(
-                        context,
-                        navigator,
-                        successState.mergedData,
-                    )
-                }
-            }.takeIf { isHttpSource },
-            // SY <--
-            onWebViewLongClicked = {
-                copyMangaUrl(
-                    context,
-                    screenModel.manga,
-                    screenModel.source,
-                )
-            }.takeIf { isHttpSource },
-            onTrackingClicked = {
-                if (!successState.hasLoggedInTrackers) {
-                    navigator.push(SettingsScreen(SettingsScreen.Destination.Tracking))
-                } else {
-                    screenModel.showTrackDialog()
-                }
-            },
-            onTagSearch = { scope.launch { performGenreSearch(navigator, it, screenModel.source!!) } },
-            onFilterButtonClicked = screenModel::showSettingsDialog,
-            onRefresh = screenModel::fetchAllFromSource,
-            onContinueReading = { continueReading(context, screenModel.getNextUnreadChapter()) },
-            onSearch = { query, global -> scope.launch { performSearch(navigator, query, global) } },
-            onCoverClicked = screenModel::showCoverDialog,
-            // Tachiyomi Web: signed in, Share also offers to recommend it to people on your server
-            onShareClicked = {
-                if (eu.kanade.tachiyomi.data.anime.TwSocial.enabled) twShareChoice = true else shareManga(context, screenModel.manga, screenModel.source)
-            }.takeIf { isHttpSource },
-            onDownloadActionClicked = screenModel::runDownloadAction.takeIf { !successState.source.isLocalOrStub() },
-            onEditCategoryClicked = screenModel::showChangeCategoryDialog.takeIf { successState.manga.favorite },
-            onEditFetchIntervalClicked = screenModel::showSetFetchIntervalDialog.takeIf {
-                successState.manga.favorite
-            },
-            previewsRowCount = successState.previewsRowCount,
-            onMigrateClicked = {
-                navigator.push(MigrationConfigScreen(successState.manga.id))
-            }.takeIf {
-                successState.manga.favorite /* SY --> */ && successState.manga.source != MERGED_SOURCE_ID /* SY <-- */
-            },
-            onEditNotesClicked = { navigator.push(MangaNotesScreen(manga = successState.manga)) },
-            // SY -->
-            onMetadataViewerClicked = { openMetadataViewer(navigator, successState.manga) },
-            onEditInfoClicked = screenModel::showEditMangaInfoDialog,
-            onRecommendClicked = {
-                openRecommends(navigator, screenModel.source?.getMainSource(), successState.manga)
-            },
-            onMergedSettingsClicked = screenModel::showEditMergedSettingsDialog,
-            onMergeClicked = { openSmartSearch(navigator, successState.manga) },
-            onMergeWithAnotherClicked = {
-                mergeWithAnother(navigator, context, successState.manga, screenModel::smartSearchMerge)
-            },
-            onOpenPagePreview = {
-                openPagePreview(context, successState.chapters.minByOrNull { it.chapter.sourceOrder }?.chapter, it)
-            },
-            onMorePreviewsClicked = { openMorePagePreviews(navigator, successState.manga) },
-            // SY <--
-            onMultiBookmarkClicked = screenModel::bookmarkChapters,
-            onMultiMarkAsReadClicked = screenModel::markChaptersRead,
-            onMarkPreviousAsReadClicked = screenModel::markPreviousChapterRead,
-            onMultiDeleteClicked = screenModel::showDeleteChapterDialog,
-            onChapterSwipe = screenModel::chapterSwipe,
-            onChapterSelected = screenModel::toggleSelection,
-            onAllChapterSelected = screenModel::toggleAllSelection,
-            onInvertSelection = screenModel::invertSelection,
-        )
+                }.takeIf { isHttpSource },
+                onTrackingClicked = {
+                    if (!successState.hasLoggedInTrackers) {
+                        navigator.push(SettingsScreen(SettingsScreen.Destination.Tracking))
+                    } else {
+                        screenModel.showTrackDialog()
+                    }
+                },
+                onTagSearch = { scope.launch { performGenreSearch(navigator, it, screenModel.source!!) } },
+                onFilterButtonClicked = screenModel::showSettingsDialog,
+                onRefresh = screenModel::fetchAllFromSource,
+                onContinueReading = { continueReading(context, screenModel.getNextUnreadChapter()) },
+                onSearch = { query, global -> scope.launch { performSearch(navigator, query, global) } },
+                onCoverClicked = screenModel::showCoverDialog,
+                // Tachiyomi Web: signed in, Share also offers to recommend it to people on your server
+                onShareClicked = {
+                    if (eu.kanade.tachiyomi.data.anime.TwSocial.enabled) twShareChoice = true else shareManga(context, screenModel.manga, screenModel.source)
+                }.takeIf { isHttpSource },
+                onDownloadActionClicked = screenModel::runDownloadAction.takeIf { !successState.source.isLocalOrStub() },
+                onEditCategoryClicked = screenModel::showChangeCategoryDialog.takeIf { successState.manga.favorite },
+                onEditFetchIntervalClicked = screenModel::showSetFetchIntervalDialog.takeIf {
+                    successState.manga.favorite
+                },
+                previewsRowCount = successState.previewsRowCount,
+                onMigrateClicked = {
+                    navigator.push(MigrationConfigScreen(successState.manga.id))
+                }.takeIf {
+                    successState.manga.favorite /* SY --> */ && successState.manga.source != MERGED_SOURCE_ID /* SY <-- */
+                },
+                onEditNotesClicked = { navigator.push(MangaNotesScreen(manga = successState.manga)) },
+                // SY -->
+                onMetadataViewerClicked = { openMetadataViewer(navigator, successState.manga) },
+                onEditInfoClicked = screenModel::showEditMangaInfoDialog,
+                onRecommendClicked = {
+                    openRecommends(navigator, screenModel.source?.getMainSource(), successState.manga)
+                },
+                onMergedSettingsClicked = screenModel::showEditMergedSettingsDialog,
+                onMergeClicked = { openSmartSearch(navigator, successState.manga) },
+                onMergeWithAnotherClicked = {
+                    mergeWithAnother(navigator, context, successState.manga, screenModel::smartSearchMerge)
+                },
+                onOpenPagePreview = {
+                    openPagePreview(context, successState.chapters.minByOrNull { it.chapter.sourceOrder }?.chapter, it)
+                },
+                onMorePreviewsClicked = { openMorePagePreviews(navigator, successState.manga) },
+                // SY <--
+                onMultiBookmarkClicked = screenModel::bookmarkChapters,
+                onMultiMarkAsReadClicked = screenModel::markChaptersRead,
+                onMarkPreviousAsReadClicked = screenModel::markPreviousChapterRead,
+                onMultiDeleteClicked = screenModel::showDeleteChapterDialog,
+                onChapterSwipe = screenModel::chapterSwipe,
+                onChapterSelected = screenModel::toggleSelection,
+                onAllChapterSelected = screenModel::toggleAllSelection,
+                onInvertSelection = screenModel::invertSelection,
+            )
+        }
 
         var showScanlatorsDialog by remember { mutableStateOf(false) }
 

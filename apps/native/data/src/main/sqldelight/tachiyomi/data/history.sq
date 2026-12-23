@@ -34,15 +34,17 @@ JOIN chapters C
 ON H.chapter_id = C._id
 WHERE C.manga_id = :mangaId AND C.url = :chapterUrl AND C._id = H.chapter_id;
 
+-- Tachiyomi Web: removed history keeps when it was removed, as a negative last_read (0: unknown), so the sync can
+-- tell it from history read since. Nothing shows rows at or below 0.
 resetHistoryById:
 UPDATE history
-SET last_read = 0
-WHERE _id = :historyId;
+SET last_read = :removed
+WHERE _id = :historyId AND last_read >= 0;
 
 resetHistoryByMangaId:
 UPDATE history
-SET last_read = 0
-WHERE _id IN (
+SET last_read = :removed
+WHERE last_read >= 0 AND _id IN (
     SELECT H._id
     FROM mangas M
     INNER JOIN chapters C
@@ -53,7 +55,16 @@ WHERE _id IN (
 );
 
 removeAllHistory:
-DELETE FROM history;
+UPDATE history
+SET last_read = min(last_read, :removed), time_read = 0;
+
+-- Tachiyomi Web: history removed on another device
+removeSyncedHistory:
+UPDATE history
+SET last_read = :removed
+WHERE last_read > :removed AND last_read <= :removedAt AND chapter_id IN (
+    SELECT _id FROM chapters WHERE manga_id = :mangaId AND url = :chapterUrl
+);
 
 removeResettedHistory:
 DELETE FROM history
@@ -89,7 +100,7 @@ WHERE H.last_read >= :from AND H.last_read < :until;
 -- Tachiyomi Web: changes since the last sync, for quick automatic syncs
 countReadSince:
 SELECT count(*) FROM history
-WHERE last_read > :since;
+WHERE last_read > :since OR last_read < :removedSince;
 
 -- Tachiyomi Web: a cheap query that re-runs whenever the table is written to (live sync watches it)
 changeSignal:
