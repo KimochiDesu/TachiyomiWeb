@@ -91,6 +91,8 @@ async function http(url, init, what) {
   try {
     data = JSON.parse(text);
   } catch {}
+  // the server's client ID was refused, not the person's account
+  if (data?.error === 'invalid_client') throw new UserError(`${what} refused this server's client ID: an admin has to create one with App Type “other” (“web” needs a secret) and paste it under Settings → Tracking`);
   if (res.status === 401) throw new SignedOut(`${what} signed this account out: sign in again under Settings → Tracking`);
   if (res.status === 429) throw new Error(`${what} is limiting requests: try again in a minute`);
   if (!res.ok || data?.errors) {

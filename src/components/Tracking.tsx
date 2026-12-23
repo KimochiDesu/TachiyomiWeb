@@ -198,7 +198,7 @@ function TrackerSection({
 
 const SETUP: Record<TrackService, { page: string; steps: string }> = {
   anilist: { page: 'https://anilist.co/settings/developer', steps: 'Choose “Create New Client”, give it any name and paste the redirect address below. Then copy its ID (a number) here.' },
-  mal: { page: 'https://myanimelist.net/apiconfig', steps: 'Choose “Create ID”, set App Type to “other” and paste the redirect address below. Then copy its Client ID here.' },
+  mal: { page: 'https://myanimelist.net/apiconfig', steps: 'Choose “Create ID”, set App Type to “other” (with “web” signing in fails) and paste the redirect address below. Then copy its Client ID here.' },
 };
 
 /** Settings → Tracking. */

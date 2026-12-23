@@ -35,6 +35,7 @@ const trackers = await listen(async (req, res) => {
   if (req.url === '/auth/token') {
     const p = new URLSearchParams(body);
     if (p.get('grant_type') === 'refresh_token') { ml.refreshes++; ml.valid = 'mal-2'; return json({ access_token: 'mal-2', refresh_token: 'r2', expires_in: 9e5 }); }
+    if (p.get('code') === 'web-app') return json({ error: 'invalid_client', message: 'Client authentication failed' }, 401);
     return p.get('code') === 'good' && p.get('code_verifier').length >= 43 ? json({ access_token: 'mal-1', refresh_token: 'r1', expires_in: 60 }) : json({ error: 'invalid_grant' }, 400);
   }
   if (req.headers.authorization !== `Bearer ${ml.valid}`) return json({}, 401);
@@ -134,6 +135,8 @@ test('a chapter of a merged entry counts, and links move with a migration', asyn
 });
 
 test('MyAnimeList: sign in, renew the sign-in once, follow episodes, signed out', async () => {
+  const web = await call('POST', '/start', { service: 'mal', origin: 'http://site' });
+  assert.match((await call('POST', '/finish', { state: web.state, code: 'web-app' })).error, /App Type “other”/);
   const s = await call('POST', '/start', { service: 'mal', origin: 'http://site' });
   assert.match(decodeURIComponent(s.url), /redirect_uri=http:\/\/site\/more\/settings\/tracking/);
   assert.equal((await call('POST', '/finish', { state: s.state, code: 'good' })).services.mal.user, 'MalUser');
