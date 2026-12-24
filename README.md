@@ -34,16 +34,23 @@ browser on any computer, on a tablet, or for your family, each with their own li
   searches, a feed, and **See recommendations** (from AniList, MangaUpdates and MyAnimeList, as in the app). It installs as an app from the browser too.
 - **Reader tools** on the website: crop the empty borders of pages, auto-scroll (or auto page turn) at your own speed,
   and tap **This page** to bookmark it, save or share the picture, or send it straight to a Social chat. Bookmarked
-  pages are kept together under More → Page bookmarks, on all your devices.
+  pages are kept together under More → Page bookmarks, on all your devices. **All pages** shows the whole chapter as small
+  pictures to jump by, and **Warm light** (Custom filter) is easier on the eyes at night.
+- **Quick search** on the website (Ctrl+K, or More → Search everything): your library, pages, settings and people from one
+  box, or your sources for what you typed.
+- **Your own color**: make a whole theme from any color, and series pages take the color of their cover (Settings →
+  Appearance, on the website).
 - **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
   you watch update your list (see **Tracking** below).
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
   likely have its next chapter or episode, guessed from how often it has come out. On the website, anime show the exact day
-  and time they air, from AniList.
+  and time they air, from AniList, and the characters from your library whose birthday it is.
 - **This season's anime** (Anime → calendar button; in the app, also under ⋮ in the anime library): everything airing this season, or any other, with
   scores, studios, trailers and the next episode's time. What's in your library is marked, and the rest is one tap from a
   search in your sources. A series' own page shows its trailer, its characters and who voices them, and when the next
-  episode airs. The server asks AniList for the title only; a trailer loads from YouTube once you open it.
+  episode airs. On the website, tap a character to read about them (spoilers stay covered) or a voice for their other
+  roles, see the **watch or reading order** of a series with its sequels and films, and ask to be **told when an
+  episode airs**, also for anime that isn't in your library. The server asks AniList for the title only; a trailer loads from YouTube once you open it.
 - **Categories that fill themselves** (Edit categories → Fills itself, on the website): by genre and status, such as
   every finished comedy without horror. Series join and leave on their own, and the app sees the same categories.
 - **Find on another source**: when a chapter or episode won't load, look for the same series on your other sources,
@@ -91,7 +98,9 @@ browser on any computer, on a tablet, or for your family, each with their own li
   are reminded. Play **Guess the cover**: a blurred cover from someone's library (never saying whose; adult series are
   left out) that gets clearer until someone writes its title, with a scoreboard. Profiles show **badges**, such as 1,000 chapters read or 30
   days in a row, and up to six favorite series. Admins can put an announcement on every page until each person closes it.
-  The app has all of this too; only writing an announcement is done on the website. Conversations show a line between days, and the time under the
+  The app has all of this too; only writing an announcement is done on the website. On the website you can also play
+  **Guess the character**, forward a message, write a line about yourself, give a group a picture, and find your
+  unsent drafts and where you stopped reading in each chat. Conversations show a line between days, and the time under the
   last of a run of messages (the others on hover).
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the

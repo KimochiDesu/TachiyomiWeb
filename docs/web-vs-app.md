@@ -13,6 +13,9 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Update rhythm (check each series as often as it gets chapters) | Yes | Yes: Mihon's "Skip entries outside release period" (on by default) |
 | Reader | Paged and long strip, per-series settings, crop borders, auto-scroll | TachiyomiSY's reader: more modes, filters, double pages |
 | Page bookmarks (More → Page bookmarks) | Yes, on all your browsers | No |
+| All pages of a chapter at once, warm light at night | Yes | The reader's own color filter |
+| Quick search (library, pages, settings, people) | Yes (Ctrl+K) | No |
+| Theme from your own color, series pages colored by their cover | Yes | No |
 | Save or share a page, send it in a chat | Yes | Save and share (the phone's share menu) |
 | Downloads for offline reading | Yes (in the browser) | Yes (on the phone) |
 | Extensions | Run on the server; admins install them | Installed on the phone from your server's list |
@@ -29,6 +32,8 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Sequels of what you finished | Yes, with notifications | No |
 | Anime by season, exact air times | Yes | Yes |
 | Trailers, characters and voice actors | Yes | Yes |
+| Character cards, a voice actor's other roles, birthdays today | Yes | No |
+| Watch and reading order, reminders when an episode airs | Yes | No |
 | Categories that fill themselves | Yes | Shows them; make and change them on the website |
 | Time left on a series | Yes | No |
 | Backups (.tachibk) | Server makes them nightly (to a second disk too, if set); import/export | Yes |
@@ -74,6 +79,8 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Badges on profiles | Yes (yours also under Statistics) | Yes |
 | Group chats, editing a sent message | Yes | Yes |
 | Cover scoreboard, favorites on profiles | Yes | Yes |
+| Guess the character, group pictures, a line about yourself | Yes | No |
+| Forwarding, drafts, the "New messages" line | Yes | No |
 | Announcements from admins | Yes | Shows them; write them on the website |
 | @mentions in Everyone | Yes | Yes |
 | Delete your own message | Yes | Yes |
