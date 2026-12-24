@@ -705,7 +705,8 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
         ) : (
           <PersonAvatar person={other} size={32} />
         )}
-        <div style={{ flex: 1, minWidth: 0 }}>
+        {/* on a phone there's no room for the info button: the name opens it */}
+        <div style={{ flex: 1, minWidth: 0, cursor: group && 'pointer' }} role={group && 'button'} tabIndex={group && 0} aria-label={group && `About ${group.name}`} onClick={group && (() => setGroupOpen(true))} onKeyDown={group && ((e) => e.key === 'Enter' && setGroupOpen(true))}>
           <div className="primary-text one-line">{convTitle(withId)}</div>
           <div className="secondary-text small-text one-line">
             {typing && typing.until > Date.now() ? (
@@ -721,8 +722,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
             )}
           </div>
         </div>
-        <span style={{ flex: 1 }} />
-        {group && <IconButton icon="info" label="About this group" onClick={() => setGroupOpen(true)} />}
+        {group && !matchMedia(PHONE).matches && <IconButton icon="info" label="About this group" onClick={() => setGroupOpen(true)} />}
         <IconButton icon="search" label="Search this chat" onClick={() => setList('search')} />
         <IconButton
           icon={s.mutes.includes(withId) ? 'notifications_off' : 'notifications'}
