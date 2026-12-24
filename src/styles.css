@@ -3553,3 +3553,115 @@ html[data-tv] :is(.row, .nav-item):focus {
     align-self: center;
   }
 }
+
+/* ---------- charts, leftovers, reviews, player panels, statistics ---------- */
+.chip-gap {
+  width: 8px;
+  flex-shrink: 0;
+}
+.review {
+  border-top: 1px solid var(--outline-variant);
+  padding: 12px 0;
+}
+.review summary {
+  display: flex;
+  gap: 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.review summary::-webkit-details-marker {
+  display: none;
+}
+.review summary b {
+  flex: 0 0 44px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.review summary > span > span {
+  display: block;
+  margin-top: 4px;
+}
+.lines-search {
+  width: calc(100% - 24px);
+  margin: 8px 12px;
+}
+.sub-lines {
+  position: relative;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.sub-line {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+.sub-line > button:first-child {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 8px 12px;
+  text-align: left;
+}
+.sub-line .icon-btn {
+  opacity: 0.6;
+}
+.sub-line:hover,
+.sub-line.now {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.watch-panel.chip-row {
+  flex-wrap: wrap;
+  padding: 12px;
+}
+.year-days {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--surface-container);
+}
+.year-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 8px 0;
+}
+.year-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(12px, 1fr);
+  gap: 3px;
+}
+.year-grid > div {
+  display: grid;
+  grid-template-rows: 16px repeat(7, auto);
+  gap: 3px;
+}
+.year-grid span {
+  width: 0;
+  font-size: 11px;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+}
+.year-grid i {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--on-surface) 9%, transparent);
+}
+.year-grid i[data-level='1'] {
+  background: color-mix(in srgb, var(--primary) 35%, var(--surface-container));
+}
+.year-grid i[data-level='2'] {
+  background: color-mix(in srgb, var(--primary) 55%, var(--surface-container));
+}
+.year-grid i[data-level='3'] {
+  background: color-mix(in srgb, var(--primary) 78%, var(--surface-container));
+}
+.year-grid i[data-level='4'] {
+  background: var(--primary);
+}

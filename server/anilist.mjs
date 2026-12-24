@@ -11,6 +11,9 @@
 //                                                   series of theirs, to tell apart people with the same name
 //   GET /__anilist/birthdays                        { items: [{ id, name, image, in: [{ kind, title, names }] }] }  whose
 //                                                   birthday it is today, and the series they're in
+//   GET /__anilist/chart?kind=anime|manga&list=trending|top|popular|soon   { items: [show] }
+//   GET /__anilist/studio?name=<name>               { studio: null | { name, url, works: [entry] } }
+//   GET /__anilist/reviews?id=<id>                  { items: [{ id, by, summary, about, score, helpful, votes, at, url }] }
 //   GET /__anilist/voice?id=<id>                    { voice: { name, image, url, roles } }  who else a voice actor plays
 // AniList gets a series' title when someone opens its page, never whose. Answers are kept in memory (KEEP), and an old
 // one is better than none when AniList is busy or down.
@@ -18,7 +21,7 @@ import { fold } from './covergame.mjs';
 
 const API = process.env.ANILIST_API ?? 'https://graphql.anilist.co';
 const HOUR = 3600e3;
-const KEEP = { season: 6 * HOUR, airing: HOUR, series: 24 * HOUR, order: 24 * HOUR, voice: 24 * HOUR, character: 24 * HOUR, birthdays: HOUR, find: 6 * HOUR, author: 24 * HOUR };
+const KEEP = { season: 6 * HOUR, airing: HOUR, series: 24 * HOUR, order: 24 * HOUR, voice: 24 * HOUR, character: 24 * HOUR, birthdays: HOUR, find: 6 * HOUR, author: 24 * HOUR, chart: 6 * HOUR, studio: 24 * HOUR, reviews: 24 * HOUR };
 const MAX_KEPT = 1000;
 const PER_PAGE = 50;
 export const SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
@@ -45,6 +48,12 @@ const Q_FIND = `query ($t: MediaType, $g: [String], $w: [String], $p: Int) { Pag
   media(type: $t, genre_in: $g, tag_in: $w, minimumTagRank: 50, isAdult: false, format_not_in: [NOVEL, MUSIC], sort: POPULARITY_DESC) { ${SHOW} tags { name rank } } } }`;
 const Q_AUTHOR = `query ($q: String) { Page(perPage: 8) { staff(search: $q) { siteUrl name { userPreferred full native alternative }
   staffMedia(type: MANGA, sort: POPULARITY_DESC, perPage: ${PER_PAGE}) { edges { staffRole node { ${ENTRY} } } } } } }`;
+const Q_CHART = `query ($t: MediaType, $o: [MediaSort], $s: MediaStatus, $p: Int) { Page(page: $p, perPage: ${PER_PAGE}) { pageInfo { hasNextPage }
+  media(type: $t, sort: $o, status: $s, isAdult: false, format_not_in: [NOVEL, MUSIC]) { ${SHOW} } } }`;
+/** a chart: how AniList sorts it (and what status it's about) */
+export const CHARTS = { trending: { o: ['TRENDING_DESC'] }, top: { o: ['SCORE_DESC'] }, popular: { o: ['POPULARITY_DESC'] }, soon: { o: ['POPULARITY_DESC'], s: 'NOT_YET_RELEASED' } };
+const Q_STUDIO = `query ($q: String) { Page(perPage: 8) { studios(search: $q) { name siteUrl media(sort: POPULARITY_DESC, isMain: true, perPage: ${PER_PAGE}) { nodes { ${ENTRY} } } } } }`;
+const Q_REVIEWS = `query ($id: Int) { Page(perPage: 10) { reviews(mediaId: $id, sort: RATING_DESC) { id summary body(asHtml: false) score rating ratingAmount createdAt siteUrl user { name } } } }`;
 export const GENRES = new Set(['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mahou Shoujo', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller']);
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const Q_NEXT = `query ($ids: [Int], $p: Int) { Page(page: $p, perPage: ${PER_PAGE}) { pageInfo { hasNextPage } media(id_in: $ids) { id siteUrl status isAdult title { userPreferred romaji english native } synonyms coverImage { large } nextAiringEpisode { airingAt episode } } } }`;
@@ -133,7 +142,27 @@ export const aboutOf = (s) =>
     }))
     .filter((x) => x.text);
 
+/** A review's text, as a character's: its pictures, videos, headings and centering go. */
+export const reviewOf = (s) => aboutOf(String(s ?? '').replace(/(?:img\d*%?|youtube|webm)\([^)]*\)/gi, '').replace(/~~~|~~/g, '').replace(/^[ \t]*(?:#{1,6}|>)[ \t]*/gm, '').replace(/^[ \t]*[-*_]{3,}[ \t]*$/gm, ''));
+
 const LOOK = {
+  chart: async ({ kind, list }) => (await pages(Q_CHART, { t: kind === 'anime' ? 'ANIME' : 'MANGA', ...CHARTS[list] }, 'media', 2)).map(showOf),
+  studio: async ({ name }) => {
+    const s = ((await ask(Q_STUDIO, { q: name })).studios ?? []).find((x) => fold(x.name) === fold(name));
+    return s ? { name: s.name, url: s.siteUrl, works: (s.media?.nodes ?? []).filter((m) => !m.isAdult && m.format !== 'MUSIC').map(entryOf) } : null;
+  },
+  reviews: async ({ id }) =>
+    ((await ask(Q_REVIEWS, { id })).reviews ?? []).map((r) => ({
+      id: r.id,
+      by: r.user?.name ?? 'Someone',
+      summary: plain(r.summary),
+      about: reviewOf(r.body),
+      score: r.score ?? null,
+      helpful: r.rating ?? 0,
+      votes: r.ratingAmount ?? 0,
+      at: r.createdAt * 1000,
+      url: r.siteUrl,
+    })),
   season: async ({ year, season }) => (await pages(Q_SEASON, { s: season, y: year }, 'media', 3)).map(showOf),
   airing: async () => {
     const now = Math.floor(Date.now() / 1000);
@@ -302,9 +331,21 @@ export async function handleAniList(req, res, path) {
       if (!fold(name)) return send(res, 400, { error: 'Which author?' });
       return send(res, 200, { author: await look('author', `${fold(name)}|${fold(title)}`, { name, title }) });
     }
-    if (path === '/__anilist/order' || path === '/__anilist/voice' || path === '/__anilist/character') {
+    if (path === '/__anilist/chart') {
+      const kind = q.get('kind') === 'anime' ? 'anime' : 'manga';
+      const list = q.get('list');
+      if (!Object.hasOwn(CHARTS, list)) return send(res, 400, { error: 'Which chart?' });
+      return send(res, 200, { items: await look('chart', `${kind}:${list}`, { kind, list }) });
+    }
+    if (path === '/__anilist/studio') {
+      const name = (q.get('name') ?? '').trim().slice(0, 100);
+      if (!fold(name)) return send(res, 400, { error: 'Which studio?' });
+      return send(res, 200, { studio: await look('studio', fold(name), { name }) });
+    }
+    if (path === '/__anilist/reviews' || path === '/__anilist/order' || path === '/__anilist/voice' || path === '/__anilist/character') {
       const id = Number(q.get('id'));
       if (!Number.isInteger(id) || id < 1 || id > 2 ** 31) return send(res, 400, { error: 'Which one?' });
+      if (path.endsWith('reviews')) return send(res, 200, { items: await look('reviews', id, { id }) });
       if (path.endsWith('order')) return send(res, 200, { items: await look('order', id, { id }) });
       if (path.endsWith('character')) return send(res, 200, { character: await look('character', id, { id }) });
       return send(res, 200, { voice: await look('voice', id, { id }) });

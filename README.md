@@ -45,12 +45,19 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **TV mode** for the sofa: everything bigger, moved around with a remote, the arrow keys or a gamepad (Settings →
   Appearance, on the website).
 - **Find by mood** (Browse, on the website): pick up to five things, such as calm and healing, time travel or found
-  family, and get the series that have all of them. Tap an author's name for everything else they made.
+  family, and get the series that have all of them. Tap an author's or a studio's name for everything else they made.
+- **Charts** (Browse, on the website): what's trending, highest rated, best known and coming soon, for manga and anime. A
+  series' page also has **Reviews** from AniList, with the spoilers their writers marked kept covered.
+- **What can I finish?** (More, on the website): say how much time you have and see the series that fit, at your own
+  reading speed. **Left behind** next to it lists what you began and stopped opening.
+- **In the player** on the website: **Lines** lists everything that's said, to search and jump to, **Repeat** plays a part
+  or a line again and again, and **Sound** goes up to 300% and makes quiet voices clearer (not in Safari).
 - **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
   you watch update your list (see **Tracking** below).
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
   likely have its next chapter or episode, guessed from how often it has come out. On the website, anime show the exact day
-  and time they air, from AniList, and the characters from your library whose birthday it is.
+  and time they air, from AniList, and the characters from your library whose birthday it is, and the button at the top
+  saves the coming dates as a file for your calendar app.
 - **This season's anime** (Anime → calendar button; in the app, also under ⋮ in the anime library): everything airing this season, or any other, with
   scores, studios, trailers and the next episode's time. What's in your library is marked, and the rest is one tap from a
   search in your sources. A series' own page shows its trailer, its characters and who voices them, and when the next

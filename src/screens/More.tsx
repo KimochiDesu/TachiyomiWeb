@@ -89,6 +89,7 @@ export default function More() {
       {item('label', 'Categories', '/more/categories')}
       {item('photo_library', 'Page bookmarks', '/more/pages')}
       {item('query_stats', 'Statistics', '/more/stats')}
+      {item('hourglass_bottom', 'What can I finish?', '/more/finish', 'What fits in the time you have, and series you left behind')}
       {me && item('next_plan', 'Sequels and anime', '/more/sequels', 'What follows what you finished, and the anime of your manga')}
       {item('settings_backup_restore', 'Data and storage', '/more/settings/data')}
       {me && admin && item('admin_panel_settings', 'Admin', '/more/admin', 'Server, accounts, invite links, extension updates')}

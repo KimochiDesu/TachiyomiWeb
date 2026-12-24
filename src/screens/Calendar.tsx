@@ -7,6 +7,9 @@ import { animePath } from '../lib/anime';
 import { CharacterDialog, useInLibrary } from '../components/SeriesExtras';
 import { getBirthdays, inText, type Birthday } from '../lib/anilist';
 import { DAY, intervalText, loadUpcoming, releaseDays, startOfDay, type Upcoming } from '../lib/calendar';
+import { downloadBlob } from '../lib/backup';
+import { toIcs, type CalendarEvent } from '../lib/ics';
+import { toast } from '../lib/store';
 import { chapterNumberText, formatDate } from '../lib/format';
 import { mangaPath } from '../lib/routes';
 
@@ -91,6 +94,27 @@ export default function Calendar() {
 
   const airs = (u: Upcoming, day: number) => u.exact?.find((x) => startOfDay(x.at) === day);
 
+  /** The next four weeks, for the calendar app on a phone or computer. */
+  const save = () => {
+    const events = list.flatMap((u) =>
+      releaseDays(u, today, today + 28 * DAY).map((d): CalendarEvent => {
+        const x = airs(u, d);
+        const from = u.exact?.[u.exact.length - 1];
+        const n = x?.episode ?? (from ? from.episode + Math.round((d - startOfDay(from.at)) / (u.interval * DAY)) : u.lastNumber >= 0 ? Math.floor(u.lastNumber) + Math.max(1, Math.round((d - u.last) / (u.interval * DAY))) : null);
+        return {
+          id: `${u.kind}-${u.id}-${n ?? d}`,
+          title: `${u.title}: ${what(u).toLowerCase()}${n === null ? '' : ` ${n}`}${x ? '' : ' (probably)'}`,
+          at: x?.at ?? d,
+          allDay: !x,
+          note: x ? 'When it airs in Japan. Sources usually have it a little later.' : 'A guess from past release dates.',
+        };
+      }),
+    );
+    if (!events.length) return toast('Nothing expected in the next four weeks');
+    downloadBlob(new Blob([toIcs(events)], { type: 'text/calendar' }), 'tachiyomi-web-releases.ics');
+    toast(`${events.length} dates saved: open the file to add them to your calendar`, undefined, 6000);
+  };
+
   const row = (u: Upcoming, sub: string, sure = false) => (
     <div key={`${u.kind}-${u.id}`} className="row" onClick={() => open(u)}>
       <Cover src={u.cover} className="thumb cover" />
@@ -105,7 +129,7 @@ export default function Calendar() {
 
   return (
     <div className="no-nav-page">
-      <TopBar back backTo="/updates" title="Release calendar" subtitle="Exact times for anime, a guess for the rest" />
+      <TopBar back backTo="/updates" title="Release calendar" subtitle="Exact times for anime, a guess for the rest" actions={list.length > 0 && <IconButton icon="event_available" label="Save for my calendar app" onClick={save} />} />
       {hasAnime && (
         <div className="chip-row">
           {(['all', 'manga', 'anime'] as Kind[]).map((k) => (

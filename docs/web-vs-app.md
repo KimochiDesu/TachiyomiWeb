@@ -30,13 +30,16 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Recommendations (AniList, MangaUpdates, MAL) | Yes | Yes |
 | Trackers (AniList, MAL, Kitsu…) | AniList and MyAnimeList, once an admin has registered the site; also follows what you read in the app | Yes, all of them |
 | Merged entries, custom covers and info | Yes | Yes |
-| Stats | Reading and watching, streaks, the last 12 weeks | The same, with Mihon's tracker stats |
+| Stats | Reading and watching, streaks, the last year day by day, a year ago today | Reading and watching, streaks, the last 12 weeks, with Mihon's tracker stats |
 | Sequels of what you finished | Yes, with notifications | No |
 | Anime by season, exact air times | Yes | Yes |
 | Trailers, characters and voice actors | Yes | Yes |
 | Character cards, a voice actor's other roles, birthdays today | Yes | No |
 | Watch and reading order, reminders when an episode airs | Yes | No |
 | Find by mood, everything else an author made, news when your manga gets an anime | Yes | The news, as a notification |
+| Charts, reviews, everything else a studio made | Yes | No |
+| What can I finish?, series left behind | Yes | No |
+| Release dates as a file for your calendar app | Yes | No |
 | TV mode (remote or gamepad), a speed kept for each show | Yes | No |
 | Cover of the day, quiet hours for notifications | Yes | Quiet hours count for the app too |
 | Categories that fill themselves | Yes | Shows them; make and change them on the website |
@@ -53,6 +56,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | New episodes in Updates | Yes | Notification from the background check, and in Updates (Anime side) |
 | Player (servers, qualities, subtitles, AniSkip, autoplay) | Yes | Yes |
 | Your own subtitle file | Yes | No |
+| All the lines to search, repeat a part, louder sound and clearer voices | Yes | No |
 | Find an anime from a screenshot (trace.moe) | Yes | No |
 | Touch controls (brightness, volume, skip, hold for 2×) | Yes (swipes in full screen only; brightness darkens the picture), and keyboard shortcuts | Yes |
 | Downloads | No | Yes |

@@ -30,6 +30,8 @@ import { ShareDialog } from "../components/ShareDialog";
 import { SwitchSourceDialog } from "../components/SwitchSource";
 import { switchAnime } from "../lib/switchSource";
 import { PartyChat } from "../components/PartyChat";
+import { RepeatPanel, SoundPanel, SubtitleLines, type Part } from "../components/PlayerExtras";
+import { CAN_SHAPE, savedSound, shapeSound, type Sound } from "../lib/sound";
 import { readSubtitleFile, type OwnSubtitle } from "../lib/ownSubtitles";
 import { getSettings, useSettings } from "../settings";
 import {
@@ -110,7 +112,7 @@ export default function Watch() {
   const [switching, setSwitching] = useState(false);
   const [loading, setLoading] = useState("");
   const [panel, setPanel] = useState<
-    "servers" | "subtitles" | "subStyle" | "audio" | "speed" | null
+    "servers" | "subtitles" | "subStyle" | "audio" | "speed" | "lines" | "repeat" | "sound" | null
   >(null);
   // a server that doesn't play makes the player try the next one, unless you picked that video yourself
   const [note, setNote] = useState("");
@@ -142,6 +144,15 @@ export default function Watch() {
     });
   const currentRow = useRef<HTMLDivElement>(null);
   const [subtitle, setSubtitle] = useState(-1);
+  // a part that plays again and again, until the next episode
+  const [part, setPart] = useState<Part | null>(null);
+  useEffect(() => setPart(null), [episodeId]);
+  const [sound, setSound] = useState<Sound>(savedSound);
+  const changeSound = (s: Sound) => {
+    setSound(s);
+    localStorage.setItem("playerSound", JSON.stringify(s));
+    if (videoRef.current) shapeSound(videoRef.current, s);
+  };
   // subtitle files of your own, for this episode: listed after the source's
   const [ownSubs, setOwnSubs] = useState<OwnSubtitle[]>([]);
   const subs = useMemo(() => [...(play?.subtitles ?? []), ...ownSubs], [play, ownSubs]);
@@ -814,7 +825,9 @@ export default function Watch() {
               playsInline
               crossOrigin="anonymous"
               onTimeUpdate={(e) => {
-                setNow(e.currentTarget.currentTime);
+                const el = e.currentTarget;
+                if (part?.to && !el.seeking && el.currentTime >= part.to) el.currentTime = part.from;
+                setNow(el.currentTime);
                 save();
               }}
               onPause={() => save(true)}
@@ -822,7 +835,10 @@ export default function Watch() {
                 save(true);
                 if (next && autoplay) setCountdown(5);
               }}
-              onPlay={() => setCountdown(null)}
+              onPlay={(e) => {
+                setCountdown(null);
+                shapeSound(e.currentTarget, sound);
+              }}
               onLoadedMetadata={(e) => {
                 // AniSkip, when the source has no times (by the show's title and the episode number)
                 const len = e.currentTarget.duration;
@@ -998,6 +1014,21 @@ export default function Watch() {
                 {subtitle >= 0
                   ? subs[subtitle]?.lang || "On"
                   : subs.length ? "Off" : "Subtitles"}
+              </button>
+            )}
+            {play && subtitle >= 0 && (
+              <button className={`chip${panel === "lines" ? " selected" : ""}`} onClick={() => setPanel(panel === "lines" ? null : "lines")} title="Everything that's said, to search and go to">
+                <Icon name="subject" /> Lines
+              </button>
+            )}
+            {play && !partyId && (
+              <button className={`chip${panel === "repeat" || part ? " selected" : ""}`} onClick={() => setPanel(panel === "repeat" ? null : "repeat")} title="Play a part again and again">
+                <Icon name="repeat" /> {part?.to ? `${formatSeconds(Math.floor(part.from))}–${formatSeconds(Math.floor(part.to))}` : "Repeat"}
+              </button>
+            )}
+            {play && CAN_SHAPE && (
+              <button className={`chip${panel === "sound" || sound.boost > 1 || sound.even ? " selected" : ""}`} onClick={() => setPanel(panel === "sound" ? null : "sound")} title="Louder, and clearer voices">
+                <Icon name="volume_up" /> {sound.boost > 1 ? `${sound.boost * 100}%` : "Sound"}
               </button>
             )}
             {hlsAudio.length > 1 && (
@@ -1186,6 +1217,20 @@ export default function Watch() {
               </button>
             </div>
           )}
+          {panel === "lines" && play && subtitle >= 0 && (
+            <SubtitleLines
+              track={videoRef.current?.querySelectorAll("track")[subtitle]}
+              delay={subStyle.delay}
+              now={now}
+              onGo={(at) => videoRef.current && (videoRef.current.currentTime = at + 0.01)}
+              onRepeat={partyId ? undefined : (p) => {
+                setPart(p);
+                if (videoRef.current) videoRef.current.currentTime = p.from;
+              }}
+            />
+          )}
+          {panel === "repeat" && !partyId && <RepeatPanel part={part} now={now} onChange={setPart} />}
+          {panel === "sound" && <SoundPanel sound={sound} onChange={changeSound} />}
           {panel === "subStyle" && <SubtitleStylePanel />}
           {panel === "speed" && (
             <div className="watch-panel chip-row">

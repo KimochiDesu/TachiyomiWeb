@@ -58,6 +58,8 @@ const Admin = lazy(() => import('./screens/Admin'));
 const Calendar = lazy(() => import('./screens/Calendar'));
 const Season = lazy(() => import('./screens/Season'));
 const Moods = lazy(() => import('./screens/Moods'));
+const Charts = lazy(() => import('./screens/Charts'));
+const Leftovers = lazy(() => import('./screens/Leftovers'));
 
 const TABS = [
   { to: '/library', icon: 'collections_bookmark', label: 'Library' },
@@ -148,6 +150,7 @@ export default function App() {
           <Route path="/browse/source/:sourceId" element={<SourceBrowse />} />
           <Route path="/browse/global" element={<GlobalSearch />} />
           <Route path="/browse/mood" element={<Moods />} />
+          <Route path="/browse/charts" element={<Charts />} />
           <Route path="/browse/repos" element={<ExtensionRepos kind="manga" />} />
           <Route path="/browse/migrate-broken" element={<MigrateBroken />} />
           <Route path="/browse/duplicates" element={<Duplicates />} />
@@ -173,6 +176,7 @@ export default function App() {
           <Route path="/more/downloads" element={<Downloads />} />
           <Route path="/more/categories" element={<Categories />} />
           <Route path="/more/sequels" element={<Sequels />} />
+          <Route path="/more/finish" element={<Leftovers />} />
           <Route path="/more/import-list" element={<ImportList />} />
           <Route path="/more/report" element={<ReportProblem />} />
           <Route path="/more/pages" element={<PageMarks />} />

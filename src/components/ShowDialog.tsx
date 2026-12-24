@@ -1,6 +1,9 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { FORMAT, type Show } from '../lib/anilist';
-import { NextEpisode, RemindButton, TrailerDialog } from './SeriesExtras';
+import { useSettings } from '../settings';
+import { MangaCard, MangaGrid } from './manga';
+import { NextEpisode, RemindButton, TrailerDialog, useInLibrary } from './SeriesExtras';
 import { Dialog, Icon } from './ui';
 
 /** What AniList says about a series; path: its page, when it's in your library. */
@@ -50,5 +53,32 @@ export function ShowDialog({ show, kind, path, onClose, onGo }: { show: Show; ki
       </div>
       {show.description && <p style={{ whiteSpace: 'pre-line' }}>{show.description}</p>}
     </Dialog>
+  );
+}
+
+/** Series from AniList as covers; one opens what AniList says about it. */
+export function ShowGrid({ items, kind, ranked }: { items: Show[]; kind: 'anime' | 'manga'; ranked?: boolean }) {
+  const nav = useNavigate();
+  const st = useSettings();
+  const inLibrary = useInLibrary();
+  const [open, setOpen] = useState<Show | null>(null);
+  const pathOf = (x: Show) => inLibrary({ kind, names: x.names });
+  return (
+    <>
+      <MangaGrid mode={st.displayMode} columns={st.columns}>
+        {items.map((x, i) => (
+          <MangaCard
+            key={x.id}
+            title={x.title}
+            cover={x.cover ?? undefined}
+            mode={st.displayMode}
+            subtitle={[ranked && `${i + 1}`, FORMAT[x.format ?? ''], x.score && `${x.score}%`].filter(Boolean).join(' · ')}
+            badges={pathOf(x) ? [{ text: 'In library', kind: 'lib' }] : []}
+            onClick={() => setOpen(x)}
+          />
+        ))}
+      </MangaGrid>
+      {open && <ShowDialog show={open} kind={kind} path={pathOf(open)} onClose={() => setOpen(null)} onGo={(to) => nav(to)} />}
+    </>
   );
 }

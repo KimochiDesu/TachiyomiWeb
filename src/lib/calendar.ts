@@ -4,6 +4,7 @@
 // week, AniList knows the exact times: those replace the guess.
 import { db, MangaStatus } from '../db';
 import { foldTitle, getAiring } from './anilist';
+import { startOfDay } from './days';
 
 export const DAY = 864e5;
 const LOOK_BACK = 12; // release days used for the gap
@@ -11,11 +12,7 @@ const MIN_RELEASES = 3;
 const MAX_GAP = 60; // days
 const ENDED = new Set([MangaStatus.Completed, MangaStatus.Cancelled, MangaStatus.PublishingFinished, MangaStatus.Licensed, MangaStatus.OnHiatus]);
 
-export const startOfDay = (t: number) => {
-  const d = new Date(t);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-};
+export { startOfDay };
 
 export interface Upcoming {
   kind: 'manga' | 'anime';

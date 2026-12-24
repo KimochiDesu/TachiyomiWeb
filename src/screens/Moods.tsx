@@ -1,13 +1,10 @@
 // Browse → Find by mood: pick what you're in the mood for, get series that have all of it (AniList's genres and tags).
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { MangaCard, MangaGrid } from '../components/manga';
-import { useInLibrary } from '../components/SeriesExtras';
-import { ShowDialog } from '../components/ShowDialog';
+import { useSearchParams } from 'react-router-dom';
+import { ShowGrid } from '../components/ShowDialog';
 import { Empty, Icon, Spinner, TopBar } from '../components/ui';
-import { findShows, FORMAT, type Show } from '../lib/anilist';
+import { findShows, type Show } from '../lib/anilist';
 import { errorMessage } from '../lib/store';
-import { useSettings } from '../settings';
 
 /** [as AniList calls it, as shown when that's clearer] */
 const MOODS: [string, [string, string?][]][] = [
@@ -21,17 +18,12 @@ const LABEL = new Map(MOODS.flatMap(([, list]) => list.map(([tag, label]) => [ta
 const MOST = 5;
 
 export default function Moods() {
-  const nav = useNavigate();
-  const st = useSettings();
   const [params, setParams] = useSearchParams();
   const kind = params.get('kind') === 'anime' ? 'anime' : 'manga';
   const tags = (params.get('tags') ?? '').split(',').filter((t) => LABEL.has(t));
   const key = `${kind}:${tags}`;
   const [loaded, setLoaded] = useState<{ key: string; items?: Show[]; error?: string }>();
   const [retry, setRetry] = useState(0);
-  const [open, setOpen] = useState<Show | null>(null);
-  const inLibrary = useInLibrary();
-  const pathOf = (x: Show) => inLibrary({ kind, names: x.names });
   const set = (k: string, t: string[]) => setParams({ kind: k, ...(t.length && { tags: t.join(',') }) }, { replace: true });
   useEffect(() => {
     if (!tags.length) return;
@@ -94,22 +86,9 @@ export default function Moods() {
             {tags.map((t) => LABEL.get(t)).join(' + ')} · {cur.items!.length}
             {cur.items!.length >= 40 ? ' best known' : ''}
           </div>
-          <MangaGrid mode={st.displayMode} columns={st.columns}>
-            {cur.items!.map((x) => (
-              <MangaCard
-                key={x.id}
-                title={x.title}
-                cover={x.cover ?? undefined}
-                mode={st.displayMode}
-                subtitle={[FORMAT[x.format ?? ''], x.score && `${x.score}%`].filter(Boolean).join(' · ')}
-                badges={pathOf(x) ? [{ text: 'In library', kind: 'lib' }] : []}
-                onClick={() => setOpen(x)}
-              />
-            ))}
-          </MangaGrid>
+          <ShowGrid items={cur.items!} kind={kind} />
         </>
       )}
-      {open && <ShowDialog show={open} kind={kind} path={pathOf(open)} onClose={() => setOpen(null)} onGo={(to) => nav(to)} />}
     </div>
   );
 }

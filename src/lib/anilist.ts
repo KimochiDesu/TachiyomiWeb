@@ -78,6 +78,22 @@ export const getShow = (kind: 'anime' | 'manga', title: string) =>
 
 /** Series that have all of these genres and tags, the best known first */
 export const findShows = (kind: 'anime' | 'manga', tags: string[]) => get<{ items: Show[] }>(`find?${new URLSearchParams({ kind, tags: tags.join(',') })}`).then((r) => r.items);
+export type Chart = 'trending' | 'top' | 'popular' | 'soon';
+export const getChart = (kind: 'anime' | 'manga', list: Chart) => get<{ items: Show[] }>(`chart?${new URLSearchParams({ kind, list })}`).then((r) => r.items);
+export const getStudio = (name: string) => get<{ studio: { name: string; url: string; works: Entry[] } | null }>(`studio?${new URLSearchParams({ name })}`).then((r) => r.studio);
+export interface Review {
+  id: number;
+  by: string;
+  summary: string;
+  about: CharacterCard['about'];
+  /** out of 100 */
+  score: number | null;
+  helpful: number;
+  votes: number;
+  at: number;
+  url: string;
+}
+export const getReviews = (id: number) => get<{ items: Review[] }>(`reviews?id=${id}`).then((r) => r.items);
 export interface Author {
   name: string;
   url: string;

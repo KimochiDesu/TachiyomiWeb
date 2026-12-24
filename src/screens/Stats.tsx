@@ -3,8 +3,13 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Badges } from '../components/Badges';
 import { Icon, Spinner, TopBar } from '../components/ui';
-import { db, MangaStatus } from '../db';
+import { Cover } from '../components/manga';
+import { db, displayTitle, MangaStatus } from '../db';
+import { animePath, episodeLabel } from '../lib/anime';
+import { coverRef } from '../lib/images';
+import { mangaPath } from '../lib/routes';
 import { accountStore } from '../lib/account';
+import { onThisDay, yearOfDays } from '../lib/days';
 import { formatBytes, formatDuration } from '../lib/format';
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -54,7 +59,9 @@ export default function Stats() {
       history.map((h) => h.lastRead),
       animeHistory.map((h) => h.lastWatched),
     );
+    const times = [...history.map((h) => h.lastRead), ...animeHistory.map((h) => h.lastWatched)];
     return {
+      year: yearOfDays(times),
       library: favs.length,
       completed,
       started: started.size,
@@ -98,6 +105,8 @@ export default function Stats() {
             <Stat icon="movie" value={data.activity.weeks[data.activity.weeks.length - 1].episodes} label="Episodes this week" />
           </Card>
           <Weeks weeks={data.activity.weeks} />
+          <Year weeks={data.year} />
+          <OnThisDay />
           {me && (
             <div style={{ margin: '0 16px' }}>
               <Badges personId={me.id} mine />
@@ -188,6 +197,89 @@ function Weeks({ weeks }: { weeks: Week[] }) {
           ))}
         </div>
       </div>
+    </section>
+  );
+}
+
+/** A year at a glance: one square a day, darker the more was opened on it. */
+function Year({ weeks }: { weeks: { at: number; n: number }[][] }) {
+  const days = weeks.flat();
+  const busy = days.filter((d) => d.n);
+  const max = Math.max(1, ...days.map((d) => d.n));
+  const level = (n: number) => (n ? Math.max(1, Math.ceil((n / max) * 4)) : 0);
+  const most = busy.reduce<{ at: number; n: number } | null>((a, b) => (a && a.n >= b.n ? a : b), null);
+  const date = (t: number) => new Date(t).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+  const text = `${busy.length} day${busy.length === 1 ? '' : 's'} with something read or watched${most ? `, the most on ${date(most.at)}: ${most.n}` : ''}`;
+  return (
+    <section style={{ margin: '0 16px 16px' }}>
+      <div className="year-days">
+        <div className="muted small-text">The last year, day by day</div>
+        {/* the newest weeks are in view on a phone */}
+        <div className="year-scroll" ref={(el) => void (el && (el.scrollLeft = el.scrollWidth))}>
+          <div className="year-grid" role="img" aria-label={text}>
+            {weeks.map((w, i) => {
+              const first = w.find((d) => new Date(d.at).getDate() === 1);
+              return (
+                <div key={w[0].at}>
+                  <span>{first && i < weeks.length - 1 ? new Date(first.at).toLocaleDateString([], { month: 'short' }) : ''}</span>
+                  {w.map((d) => (
+                    <i key={d.at} data-level={level(d.n)} title={`${date(d.at)}: ${d.n || 'nothing'}`} />
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div className="muted small-text">{text}. Each chapter or episode counts on the day it was last opened.</div>
+      </div>
+    </section>
+  );
+}
+
+/** What you were reading and watching on this date before. */
+function OnThisDay() {
+  const found = useLiveQuery(async () => {
+    const all = [
+      ...(await db.history.toArray()).map((h) => ({ at: h.lastRead, kind: 'manga' as const, series: h.mangaId, item: h.chapterId })),
+      ...(await db.animeHistory.toArray()).map((h) => ({ at: h.lastWatched, kind: 'anime' as const, series: h.animeId, item: h.episodeId })),
+    ];
+    const out = [];
+    for (const g of onThisDay(all).slice(0, 2)) {
+      const rows = [];
+      const seen = new Set<string>();
+      for (const x of g.items) {
+        if (seen.has(x.series) || rows.length === 5) continue;
+        seen.add(x.series);
+        const n = g.items.filter((y) => y.series === x.series).length;
+        if (x.kind === 'manga') {
+          const [m, c] = [await db.manga.get(x.series), await db.chapters.get(x.item)];
+          if (m) rows.push({ key: x.series, title: displayTitle(m), cover: coverRef(m), to: mangaPath(m.id), sub: n > 1 ? `${n} chapters` : (c?.name ?? 'A chapter') });
+        } else {
+          const [a, e] = [await db.anime.get(x.series), await db.episodes.get(x.item)];
+          if (a) rows.push({ key: x.series, title: a.title, cover: a.thumbnailUrl, to: animePath(a.id), sub: n > 1 ? `${n} episodes` : e ? episodeLabel(e) : 'An episode' });
+        }
+      }
+      if (rows.length) out.push({ ago: g.ago, rows });
+    }
+    return out;
+  }, []);
+  if (!found?.length) return null;
+  return (
+    <section>
+      {found.map((g) => (
+        <div key={g.ago}>
+          <div className="list-header">{g.ago} today</div>
+          {g.rows.map((r) => (
+            <Link key={r.key} to={r.to} className="row share-row entry-row">
+              <Cover src={r.cover} className="cover share-cover" />
+              <span className="body">
+                <span className="primary-text">{r.title}</span>
+                <span className="secondary-text small-text">{r.sub}</span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      ))}
     </section>
   );
 }

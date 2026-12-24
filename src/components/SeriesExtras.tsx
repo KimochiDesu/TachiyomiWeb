@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../db';
-import { foldTitle, FORMAT, getAuthor, getCharacter, getOrder, getShow, getVoice, inText, type Entry, type SeriesShow, type Show, type Voice } from '../lib/anilist';
+import { foldTitle, FORMAT, getAuthor, getCharacter, getOrder, getReviews, getShow, getStudio, getVoice, inText, type Entry, type SeriesShow, type Show, type Voice } from '../lib/anilist';
 import { animePath } from '../lib/anime';
 import { loadReminders, reminderStore, setReminder } from '../lib/reminders';
 import { globalSearchPath, mangaPath } from '../lib/routes';
@@ -143,10 +143,27 @@ function OrderDialog({ show, kind, onClose, onGo }: { show: Show; kind: 'anime' 
   );
 }
 
+/** AniList's text, with what gives something away covered until you tap it. */
+function Spoilers({ parts }: { parts: { text: string; spoiler?: boolean }[] }) {
+  const [shown, setShown] = useState<number[]>([]);
+  return (
+    <p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
+      {parts.map((x, i) =>
+        x.spoiler && !shown.includes(i) ? (
+          <button key={i} type="button" className="spoiler-hidden" onClick={() => setShown([...shown, i])}>
+            Spoiler: tap to read
+          </button>
+        ) : (
+          <span key={i}>{x.text} </span>
+        ),
+      )}
+    </p>
+  );
+}
+
 export function CharacterDialog({ id, name, here, onClose, onGo }: { id: number; name: string; here?: number; onClose: () => void; onGo: (to: string) => void }) {
   const got = useAsked(() => getCharacter(id));
   const inLibrary = useInLibrary();
-  const [shown, setShown] = useState<number[]>([]);
   const c = got?.value;
   return (
     <Dialog
@@ -184,17 +201,7 @@ export function CharacterDialog({ id, name, here, onClose, onGo }: { id: number;
             </div>
           </div>
           {c.about.length > 0 && (
-            <p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
-              {c.about.map((x, i) =>
-                x.spoiler && !shown.includes(i) ? (
-                  <button key={i} type="button" className="spoiler-hidden" onClick={() => setShown([...shown, i])}>
-                    Spoiler: tap to read
-                  </button>
-                ) : (
-                  <span key={i}>{x.text} </span>
-                ),
-              )}
-            </p>
+            <Spoilers parts={c.about} />
           )}
           {c.shows.length > 0 && <div className="list-header" style={{ padding: '8px 0' }}>Appears in</div>}
           <div style={{ margin: '0 -24px' }}>
@@ -250,9 +257,18 @@ function VoiceDialog({ id, name, here, onClose, onGo }: { id: number; name: stri
   );
 }
 
-/** What else someone wrote or drew, with what you have first. */
-export function AuthorDialog({ name, title, onClose, onGo }: { name: string; title: string; onClose: () => void; onGo: (to: string) => void }) {
-  const got = useAsked(() => getAuthor(name, title));
+/** What else someone (or a studio) made, with what you have first. */
+function WorksDialog({ name, title, ask, none, search, onClose, onGo }: {
+  name: string;
+  title: string;
+  ask: () => Promise<{ name: string; url: string; works: (Entry & { role?: string })[] } | null>;
+  none: string;
+  /** a button that searches your sources for the name */
+  search?: boolean;
+  onClose: () => void;
+  onGo: (to: string) => void;
+}) {
+  const got = useAsked(ask);
   const inLibrary = useInLibrary();
   const a = got?.value;
   const works = (a?.works ?? []).map((w) => ({ ...w, path: inLibrary(w) })).sort((x, y) => Number(!!y.path) - Number(!!x.path));
@@ -272,9 +288,11 @@ export function AuthorDialog({ name, title, onClose, onGo }: { name: string; tit
           <button className="btn text" onClick={onClose}>
             Close
           </button>
-          <button className="btn tonal" onClick={() => onGo(globalSearchPath(name))}>
-            Search my sources
-          </button>
+          {search && (
+            <button className="btn tonal" onClick={() => onGo(globalSearchPath(name))}>
+              Search my sources
+            </button>
+          )}
         </>
       }
     >
@@ -282,7 +300,7 @@ export function AuthorDialog({ name, title, onClose, onGo }: { name: string; tit
         <Spinner />
       ) : !works.length ? (
         <p className="muted center" style={{ padding: '0 24px' }}>
-          {got.error ?? 'AniList knows no manga of theirs'}
+          {got.error ?? none}
         </p>
       ) : (
         <>
@@ -298,15 +316,72 @@ export function AuthorDialog({ name, title, onClose, onGo }: { name: string; tit
   );
 }
 
+type Open = { title: string; onClose: () => void; onGo: (to: string) => void };
+export const AuthorDialog = (p: Open & { name: string }) => <WorksDialog {...p} search ask={() => getAuthor(p.name, p.title)} none="AniList knows no manga of theirs" />;
+export const StudioDialog = (p: Open & { name: string }) => <WorksDialog {...p} ask={() => getStudio(p.name)} none="AniList knows no anime of theirs" />;
+
+/** What people on AniList wrote about it: a line each, the rest when you open one. */
+function ReviewsDialog({ show, onClose }: { show: Show; onClose: () => void }) {
+  const got = useAsked(() => getReviews(show.id));
+  return (
+    <Dialog
+      title="Reviews"
+      onClose={onClose}
+      actions={
+        <>
+          <a className="btn text" style={{ marginRight: 'auto' }} href={`${show.url}/reviews`} target="_blank" rel="noopener noreferrer">
+            AniList
+          </a>
+          <button className="btn text" onClick={onClose}>
+            Close
+          </button>
+        </>
+      }
+    >
+      {!got ? (
+        <Spinner />
+      ) : !got.value?.length ? (
+        <p className="muted center">{got.error ?? 'Nobody wrote about it on AniList yet'}</p>
+      ) : (
+        <>
+          <p className="muted small-text" style={{ marginTop: 0 }}>
+            {show.score ? `${show.score}% on AniList. ` : ''}Written by people there, the most helpful first. They can give things away.
+          </p>
+          {got.value.map((r) => (
+            <details key={r.id} className="review">
+              <summary>
+                <b>{r.score ?? '–'}</b>
+                <span>
+                  {r.summary}
+                  <span className="muted small-text">
+                    {r.by} · {new Date(r.at).toLocaleDateString()} · {r.helpful} of {r.votes} found it helpful
+                  </span>
+                </span>
+              </summary>
+              <Spoilers parts={r.about} />
+              <a href={r.url} target="_blank" rel="noopener noreferrer">
+                Read it on AniList
+              </a>
+            </details>
+          ))}
+        </>
+      )}
+    </Dialog>
+  );
+}
+
 export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: string }) {
   const nav = useNavigate();
   const [show, setShow] = useState<SeriesShow | null>(null);
   const [trailer, setTrailer] = useState(false);
   const [order, setOrder] = useState(false);
+  const [reviews, setReviews] = useState(false);
+  const [studio, setStudio] = useState(false);
   const [voice, setVoice] = useState<{ id: number; name: string } | null>(null);
   const [character, setCharacter] = useState<{ id: number; name: string } | null>(null);
   const go = (to: string) => {
     setOrder(false);
+    setStudio(false);
     setVoice(null);
     setCharacter(null);
     nav(to);
@@ -321,11 +396,10 @@ export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: 
     };
   }, [kind, title]);
   const airing = kind === 'anime' && !!show && (!!show.next || show.status === 'NOT_YET_RELEASED');
-  if (!show || (!show.characters.length && !show.trailer && !airing && !show.related)) return null;
+  if (!show) return null;
   return (
     <section className="series-extras">
-      {(airing || show.trailer || !!show.related) && (
-        <div className="series-extras-line">
+      <div className="series-extras-line">
           <NextEpisode next={show.next} />
           {show.trailer && (
             <button className="btn small tonal" onClick={() => setTrailer(true)}>
@@ -338,8 +412,15 @@ export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: 
             </button>
           )}
           {airing && <RemindButton show={show} />}
-        </div>
-      )}
+          <button className="btn small tonal" onClick={() => setReviews(true)}>
+            <Icon name="rate_review" /> Reviews
+          </button>
+          {show.studio && (
+            <button className="btn small tonal" title="What else they made" onClick={() => setStudio(true)}>
+              <Icon name="brush" /> {show.studio}
+            </button>
+          )}
+      </div>
       {show.characters.length > 0 && (
         <>
           <div className="list-header">Characters</div>
@@ -365,6 +446,8 @@ export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: 
       )}
       {trailer && <TrailerDialog id={show.trailer!} title={show.title} onClose={() => setTrailer(false)} />}
       {order && <OrderDialog show={show} kind={kind} onClose={() => setOrder(false)} onGo={go} />}
+      {reviews && <ReviewsDialog show={show} onClose={() => setReviews(false)} />}
+      {studio && <StudioDialog name={show.studio!} title={title} onClose={() => setStudio(false)} onGo={go} />}
       {character && <CharacterDialog id={character.id} name={character.name} here={show.id} onClose={() => setCharacter(null)} onGo={go} />}
       {voice && <VoiceDialog id={voice.id} name={voice.name} here={show.id} onClose={() => setVoice(null)} onGo={go} />}
     </section>
