@@ -108,20 +108,21 @@ private fun socialLoader(context: Context): ImageLoader =
         .build()
         .also { socialLoader = it }
 
-/** A picture from Social (sent in chat, or a server emoji). */
+/** A picture from Social (sent in chat, or a server emoji); [pixels]: shown only that wide, stretched: blurred. */
 @Composable
-internal fun SocialImage(id: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Fit) {
+internal fun SocialImage(id: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Fit, pixels: Int? = null) {
     val context = LocalContext.current
-    val request = remember(id) {
+    val request = remember(id, pixels) {
         val (url, headers) = TwSocial.imageUrl(id)
         ImageRequest.Builder(context)
             .data(url)
             .httpHeaders(NetworkHeaders.Builder().apply { headers.forEach { (k, v) -> set(k, v) } }.build())
-            .memoryCacheKey("tw-social-$id")
+            .memoryCacheKey("tw-social-$id-${pixels ?: ""}")
             .diskCacheKey("tw-social-$id")
+            .apply { if (pixels != null) size(coil3.size.Size(pixels, coil3.size.Dimension.Undefined)).precision(coil3.size.Precision.EXACT) }
             .build()
     }
-    AsyncImage(model = request, imageLoader = socialLoader(context), contentDescription = null, contentScale = contentScale, modifier = modifier)
+    AsyncImage(model = request, imageLoader = socialLoader(context), contentDescription = if (pixels != null) "A blurred cover" else null, contentScale = contentScale, modifier = modifier)
 }
 
 /** An emoji as text, or the server's own :name: as its picture. */

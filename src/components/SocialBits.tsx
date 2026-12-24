@@ -10,6 +10,7 @@ import { lastSeenText, personById, personName, reportUser, useSocial, type Messa
 import { Avatar } from '../screens/AccountSettings';
 import { EmojiGlyph } from './EmojiPicker';
 import { rememberEmoji } from '../lib/emoji';
+import { Badges } from './Badges';
 import { PersonNote } from './PersonNote';
 
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
@@ -101,6 +102,7 @@ export function ProfileDialog() {
           @{p.name} · {lastSeenText(p)}
         </div>
       </div>
+      <Badges personId={p.id} mine={mine} />
       {!mine && <PersonNote personId={p.id} />}
     </Dialog>
   );

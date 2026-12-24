@@ -81,6 +81,18 @@ object TwSocial {
     data class PollOption(val text: String, val votes: List<String>)
     data class Poll(val options: List<PollOption>, val closed: Boolean)
 
+    /** A planned watch party: [going] has everyone who answered */
+    data class Plan(val series: Series, val time: Long, val going: Map<String, Boolean>)
+
+    /** Guess the cover: it gets clearer with every [step]; the [title] and who had it once it's [done] */
+    data class CoverGame(val image: String, val step: Int, val hint: String?, val done: Boolean, val title: String?, val winner: String?)
+
+    /** a part of a badge's drawing, on a 64 x 64 field */
+    data class BadgeShape(val path: String, val color: String, val opacity: Float)
+
+    /** [level]: how many of its steps are reached; [reached]: the last of them; [next]: 0 when there's none */
+    data class Badge(val art: List<BadgeShape>, val name: String, val what: String, val have: Long, val level: Int, val reached: Long, val next: Long)
+
     data class Message(
         val id: String,
         val from: String,
@@ -94,9 +106,17 @@ object TwSocial {
         val poll: Poll? = null,
         /** a comment on a series, being reported: its thread */
         val commentKey: String? = null,
+        val plan: Plan? = null,
+        val game: CoverGame? = null,
+        /** when it was pinned (0: it isn't), and by whom */
+        val pinnedAt: Long = 0,
+        val pinnedBy: String = "",
     ) {
         /** what it says in a list or a notification */
-        val preview: String get() = if (poll != null) "📊 $text" else text.ifBlank { if (image != null) "📷 Picture" else "" }
+        val preview: String get() = when {
+            poll != null -> "Poll: $text"
+            else -> text.ifBlank { if (image != null) "Picture" else "" }
+        }
     }
 
     /** A comment on a series; [parent]: the comment it answers (one level deep) */
@@ -144,6 +164,8 @@ object TwSocial {
         val people: List<Person> = emptyList(),
         val shares: List<Share> = emptyList(),
         val invites: List<Party> = emptyList(),
+        /** planned watch parties still to come: the conversation and the message */
+        val plans: List<Pair<String, Message>> = emptyList(),
         val conversations: List<Conversation> = emptyList(),
         /** conversations that don't notify (shared with the website through the server) */
         val mutes: Set<String> = emptySet(),
@@ -264,7 +286,30 @@ object TwSocial {
         reactions(o.optJSONObject("reactions")),
         o.optJSONObject("reply")?.let { Reply(it.optString("id"), it.optString("from"), it.optString("text")) },
         o.optJSONObject("poll")?.let(::poll),
+        plan = o.optJSONObject("plan")?.let(::plan),
+        game = o.optJSONObject("game")?.let(::game),
+        pinnedAt = o.optJSONObject("pinned")?.optLong("at") ?: 0,
+        pinnedBy = o.optJSONObject("pinned")?.optString("by").orEmpty(),
     )
+
+    private fun plan(o: JSONObject): Plan {
+        val going = o.optJSONObject("going")
+        return Plan(Series.from(o.getJSONObject("series")), o.optLong("when"), going?.keys()?.asSequence()?.associateWith { going.optBoolean(it) }.orEmpty())
+    }
+
+    private fun game(o: JSONObject) = CoverGame(
+        o.optString("image"), o.optInt("step"), o.optString("hint").ifBlank { null }, o.optBoolean("done"),
+        o.optString("title").ifBlank { null }, o.optString("winner").ifBlank { null },
+    )
+
+    /** what changed about a message: pinned, plan or game */
+    private fun patched(m: Message, p: JSONObject): Message {
+        var r = m
+        if (p.has("pinned")) p.optJSONObject("pinned").let { r = r.copy(pinnedAt = it?.optLong("at") ?: 0, pinnedBy = it?.optString("by").orEmpty()) }
+        p.optJSONObject("plan")?.let { r = r.copy(plan = plan(it)) }
+        p.optJSONObject("game")?.let { r = r.copy(game = game(it)) }
+        return r
+    }
 
     private fun poll(o: JSONObject): Poll {
         val a = o.optJSONArray("options") ?: JSONArray()
@@ -312,6 +357,7 @@ object TwSocial {
             val shares = o.optJSONArray("shares") ?: JSONArray()
             val invites = o.optJSONArray("invites") ?: JSONArray()
             val conversations = o.optJSONArray("conversations") ?: JSONArray()
+            val plans = o.optJSONArray("plans") ?: JSONArray()
             val sent = o.optJSONArray("sent") ?: JSONArray()
             _state.value = _state.value.copy(
                 available = true,
@@ -319,6 +365,7 @@ object TwSocial {
                 people = (0 until people.length()).map { person(people.getJSONObject(it)) },
                 shares = (0 until shares.length()).map { share(shares.getJSONObject(it)) },
                 invites = (0 until invites.length()).map { party(invites.getJSONObject(it)) },
+                plans = (0 until plans.length()).map { i -> plans.getJSONObject(i).let { it.getString("with") to message(it.getJSONObject("message")) } },
                 conversations = (0 until conversations.length()).map {
                     val c = conversations.getJSONObject(it)
                     Conversation(c.getString("with"), message(c.getJSONObject("last")), c.optInt("unread"), c.optLong("theirRead"), c.optInt("mentions"))
@@ -428,6 +475,18 @@ object TwSocial {
                 s.threads[with]?.let { t -> _state.value = s.copy(threads = s.threads + (with to t.map { if (it.id == id) it.copy(reactions = r) else it })) }
             }
             "message-poll" -> setPoll(ev.optString("with"), ev.optString("id"), poll(ev.getJSONObject("poll")))
+            "message-changed" -> {
+                val with = ev.optString("with")
+                val id = ev.optString("id")
+                val patch = ev.getJSONObject("patch")
+                val s = _state.value
+                fun change(m: Message) = if (m.id == id) patched(m, patch) else m
+                _state.value = s.copy(
+                    threads = s.threads[with]?.let { t -> s.threads + (with to t.map(::change)) } ?: s.threads,
+                    plans = s.plans.map { (w, m) -> w to change(m) },
+                )
+            }
+            "plan-remind" -> TwSocialNotifier.notifyPlan(app, ev.optString("with"), message(ev.getJSONObject("message")))
             "comment" -> {
                 putComment(ev.optString("key"), comment(ev.getJSONObject("comment")))
                 _commentChanges.value++
@@ -481,6 +540,7 @@ object TwSocial {
                     // whoever sent it isn't typing any more
                     typing = if (s.typing[key]?.first == m.from) s.typing - key else s.typing,
                 )
+                if (m.plan != null) scope.launch { load() }
                 // on screen: read
                 if (watching && !mine) scope.launch { runCatching { call("GET", "/messages?with=$key") } }
                 if (!mine && !watching) notifyNew()
@@ -596,6 +656,37 @@ object TwSocial {
 
     suspend fun closePoll(with: String, id: String) = withContext(Dispatchers.IO) {
         setPoll(with, id, poll(call("POST", "/messages/$id/close", JSONObject().put("with", with)).getJSONObject("poll")))
+    }
+
+    // what these change comes back over the live connection ("message", "message-changed")
+    suspend fun pin(with: String, id: String, pinned: Boolean) {
+        withContext(Dispatchers.IO) { call("POST", "/messages/$id/pin", JSONObject().put("with", with).put("pinned", pinned)) }
+    }
+
+    /** Answers a planned watch party (null: takes the answer back). */
+    suspend fun answerPlan(with: String, id: String, going: Boolean?) {
+        withContext(Dispatchers.IO) { call("POST", "/messages/$id/going", JSONObject().put("with", with).put("going", going ?: JSONObject.NULL)) }
+    }
+
+    suspend fun planParty(to: String, a: AnimeRec, time: Long, note: String) {
+        withContext(Dispatchers.IO) { call("POST", "/plan", JSONObject().put("to", to).put("series", seriesOf(a).toJson()).put("when", time).put("note", note)) }
+    }
+
+    /** Guess the cover: a blurred one from someone's library, for everyone in the conversation. */
+    suspend fun startGame(to: String) {
+        withContext(Dispatchers.IO) { call("POST", "/game", JSONObject().put("to", to)) }
+    }
+
+    /** Someone's badges; none from an older server. */
+    suspend fun badges(id: String): List<Badge> = withContext(Dispatchers.IO) {
+        val a = runCatching { call("GET", "/badges/$id").optJSONArray("badges") }.getOrNull() ?: JSONArray()
+        List(a.length()) { i ->
+            val o = a.getJSONObject(i)
+            val level = o.optInt("level")
+            val art = o.optJSONArray("art") ?: JSONArray()
+            val shapes = List(art.length()) { art.getJSONArray(it).let { s -> BadgeShape(s.getString(0), s.getString(1), s.getDouble(2).toFloat()) } }
+            Badge(shapes, o.optString("name"), o.optString("what"), o.optLong("have"), level, o.getJSONArray("levels").optLong((level - 1).coerceAtLeast(0)), o.optLong("next"))
+        }
     }
 
     /** Deletes one of your messages, for everyone. */
@@ -900,22 +991,27 @@ object TwSocial {
     )
 
     /** The local episode a party is on: adds the show and loads its episodes when needed. */
-    suspend fun partyEpisode(p: Party): EpisodeRec = withContext(Dispatchers.IO) {
-        val sourceId = p.series.sourceId.toLongOrNull() ?: error("Unknown source")
+    suspend fun partyEpisode(p: Party): EpisodeRec = episodeOf(p.series) { list ->
+        list.find { it.url == p.episode.url } ?: list.find { p.episode.number >= 0 && it.episodeNumber == p.episode.number }
+    } ?: error("This episode isn't in the source's list")
+
+    /** Your next episode of a planned party's show. */
+    suspend fun planEpisode(p: Plan): EpisodeRec =
+        episodeOf(p.series) { list -> AnimeLibrary.nextEpisode(list) ?: list.maxByOrNull { it.sourceOrder } } ?: error("This source has no episodes of it")
+
+    private suspend fun episodeOf(series: Series, pick: (List<EpisodeRec>) -> EpisodeRec?): EpisodeRec? = withContext(Dispatchers.IO) {
+        val sourceId = series.sourceId.toLongOrNull() ?: error("Unknown source")
         AnimeSources.get(sourceId) ?: error("The anime extension for this show isn't installed")
         val s = eu.kanade.tachiyomi.animesource.model.SAnime.create().apply {
-            url = p.series.url
-            title = p.series.title
-            thumbnail_url = AnimeIds.unwrapCover(p.series.thumbnailUrl)
-            author = p.series.author
+            url = series.url
+            title = series.title
+            thumbnail_url = AnimeIds.unwrapCover(series.thumbnailUrl)
+            author = series.author
         }
         val a = AnimeLibrary.upsert(sourceId, s)
-        fun find() = AnimeLibrary.db.episodes(a.id).let { list ->
-            list.find { it.url == p.episode.url } ?: list.find { p.episode.number >= 0 && it.episodeNumber == p.episode.number }
-        }
-        find() ?: run {
+        pick(AnimeLibrary.db.episodes(a.id)) ?: run {
             AnimeLibrary.refresh(a)
-            find()
-        } ?: error("This episode isn't in the source's list")
+            pick(AnimeLibrary.db.episodes(a.id))
+        }
     }
 }

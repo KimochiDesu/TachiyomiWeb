@@ -164,6 +164,11 @@ class AnimePlayerActivity : BaseActivity() {
     private var partyId: String? = null
     private val party = mutableStateOf<TwSocial.Party?>(null)
     private val showInvite = mutableStateOf(false)
+    private var invited = emptySet<String>()
+    private fun askInvite(people: Array<String>) {
+        invited = people.toSet()
+        showInvite.value = true
+    }
     /** the party's messages since joining (not kept), and the newest few shown over the video for a moment */
     private val chat = mutableStateListOf<TwSocial.PartyMessage>()
     private val chatPopups = mutableStateListOf<TwSocial.PartyMessage>()
@@ -400,6 +405,7 @@ class AnimePlayerActivity : BaseActivity() {
         )
 
         intent.getStringExtra(EXTRA_PARTY)?.let { partyId = it }
+        if (savedInstanceState == null) intent.getStringArrayExtra(EXTRA_INVITE)?.let(::askInvite)
         open(intent.getStringExtra(EXTRA_EPISODE))
         partyId?.let(::joinParty)
         lifecycleScope.launch {
@@ -451,6 +457,7 @@ class AnimePlayerActivity : BaseActivity() {
         save()
         // the player kept playing (picture in picture) while something else was opened: a party joined from Social
         // joins here, and another episode opened without one leaves the party it was in (it isn't the party's)
+        intent.getStringArrayExtra(EXTRA_INVITE)?.let(::askInvite)
         val newParty = intent.getStringExtra(EXTRA_PARTY)
         val joining = newParty != null && newParty != partyId
         if (newParty != partyId) {
@@ -999,7 +1006,7 @@ class AnimePlayerActivity : BaseActivity() {
             val a = anime
             val ep = episode.value
             if (a != null && ep != null) {
-                eu.kanade.tachiyomi.ui.anime.SocialPeopleDialog("Watch together", "Invite", withNote = true, onDismiss = { showInvite.value = false }, notePlaceholder = "Add a message (optional): \"starting in 5!\"", noteMax = 200) { to, note ->
+                eu.kanade.tachiyomi.ui.anime.SocialPeopleDialog("Watch together", "Invite", withNote = true, onDismiss = { showInvite.value = false }, notePlaceholder = "Add a message (optional): \"starting in 5!\"", noteMax = 200, picked = invited) { to, note ->
                     val p = TwSocial.startParty(
                         to, TwSocial.seriesOf(a), TwSocial.PartyEpisode(ep.url, ep.name, ep.episodeNumber),
                         player.playWhenReady, player.currentPosition / 1000.0, note.trim(),
@@ -1207,6 +1214,9 @@ class AnimePlayerActivity : BaseActivity() {
     companion object {
         private const val EXTRA_EPISODE = "episode"
         const val EXTRA_PARTY = "party"
+
+        /** asks who to invite right away, with these people picked */
+        const val EXTRA_INVITE = "invite"
 
         fun intent(context: Context, episodeId: String): Intent =
             Intent(context, AnimePlayerActivity::class.java).putExtra(EXTRA_EPISODE, episodeId)

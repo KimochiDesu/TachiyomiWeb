@@ -1,0 +1,147 @@
+// npm test: pinned messages, planned watch parties and guess the cover in chat, badges, and sequel alerts.
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { registerHooks } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+
+const dir = mkdtempSync(join(tmpdir(), 'tw-social-'));
+const users = { ann: { id: 'a1', name: 'ann', admin: true }, bo: { id: 'b1', name: 'bo' } };
+const al = { status: 'NOT_YET_RELEASED', extra: false, asked: 0 };
+const node = (id, title, status) => ({ id, type: 'ANIME', format: 'TV', status, isAdult: false, siteUrl: `https://anilist.co/anime/${id}`, startDate: { year: 2026 }, title: { userPreferred: title, romaji: title, english: null, native: null }, coverImage: { medium: null } });
+const anilist = http.createServer((req, res) => {
+  al.asked++;
+  const edges = [{ relationType: 'SEQUEL', node: node(2, 'Show Two', al.status) }, { relationType: 'CHARACTER', node: node(3, 'Cameo', 'FINISHED') }, { relationType: 'SPIN_OFF', node: node(4, 'Show Here', 'FINISHED') }];
+  if (al.extra) edges.push({ relationType: 'SIDE_STORY', node: node(5, 'Show OVA', 'FINISHED') });
+  res.end(JSON.stringify({ data: { Media: { title: { romaji: 'SHOW!', english: null, native: null }, synonyms: [], relations: { edges } } } }));
+});
+await new Promise((ok) => anilist.listen(0, '127.0.0.1', ok));
+Object.assign(process.env, { USERS_FILE: join(dir, 'users.json'), SYNC_DATA: join(dir, 'sync'), RUNNER_DATA: join(dir, 'runner'), GAME_STEP_MS: '60', PLAN_TICK_MS: '20', SEQUEL_PACE_MS: '1', ANILIST_API: `http://127.0.0.1:${anilist.address().port}` });
+writeFileSync(process.env.USERS_FILE, JSON.stringify({ users }));
+// a runner whose covers are a tiny PNG
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+registerHooks({ load: (url, ctx, next) => (url.endsWith('/server/runner.mjs') ? { format: 'module', shortCircuit: true, source: `export const safeSources = async () => new Set(['1']); export const runnerCover = async (k, s, url) => { if (url !== 'https://site/c.png') { console.log('ODD COVER', url); throw new Error('odd'); } return { type: 'image/png', body: Buffer.from('${png}', 'base64') }; }; export const runnerCall = async () => ({}); export const sourceNames = async () => new Map(); export const runnerInfo = () => ({}); export const recentFailures = () => []; export const whenReady = async () => true;` } : next(url, ctx)) });
+
+const { handleSocial, startSocial } = await import('../server/social.mjs');
+const { commitChanges, storeFor } = await import('../server/sync.mjs');
+const { onNotification } = await import('../server/updater.mjs');
+const { badgeArt } = await import('../server/badgeart.mjs');
+const { countLibrary } = await import('../server/badges.mjs');
+const { hintOf, isTitle } = await import('../server/covergame.mjs');
+const { handleSequels, runSequels } = await import('../server/sequels.mjs');
+const told = [];
+onNotification((name, n) => told.push(`${name}: ${n.title}`));
+const srv = http.createServer((req, res) => {
+  req.user = users[req.headers['x-as']];
+  const path = new URL(req.url, 'http://x').pathname;
+  void (path === '/__sequels' ? handleSequels(req, res) : handleSocial(req, res, path));
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+after(async () => {
+  for (const s of [srv, anilist]) { s.closeAllConnections(); s.close(); }
+  await wait(700); // the last save
+  rmSync(dir, { recursive: true, force: true });
+});
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const call = async (as, method, path, body) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method, headers: { 'x-as': as, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
+const post = (as, path, body) => call(as, 'POST', `/__social${path}`, body);
+const thread = async (as, w) => (await call(as, 'GET', `/__social/messages?with=${w}`)).messages;
+const until = async (fn) => { for (let i = 0; i < 100; i++) { const v = await fn(); if (v) return v; await wait(20); } assert.fail('never happened'); };
+let ts = Date.now();
+const put = (name, t, id, fields) => commitChanges(storeFor(name), [{ t, id, op: 'put', ts: ++ts, full: true, fields: { id, ...fields } }]);
+startSocial();
+
+test('pinned messages: by either person, and kept', async () => {
+  const { message } = await post('bo', '/messages', { to: 'a1', text: 'Keep me' });
+  assert.equal((await post('ann', `/messages/${message.id}/pin`, { with: 'b1', pinned: true })).status, 200);
+  assert.equal((await thread('bo', 'a1'))[0].pinned.by, 'a1');
+  await post('bo', `/messages/${message.id}/pin`, { with: 'a1', pinned: false });
+  assert.equal((await thread('ann', 'b1'))[0].pinned, undefined);
+});
+
+test('a planned watch party: answers, reminders for those going, and a time to come', async () => {
+  const series = { sourceId: '1', url: '/s', title: 'Show', kind: 'anime' };
+  assert.equal((await post('ann', '/plan', { to: 'everyone', series, when: Date.now() - 1000 })).status, 400);
+  assert.equal((await post('ann', '/plan', { to: 'everyone', series: { title: 'x' }, when: Date.now() + 1e6 })).status, 400);
+  const { message } = await post('ann', '/plan', { to: 'everyone', series, when: Date.now() + 400, note: 'bring snacks' });
+  assert.equal(message.text, 'Watch Show together: bring snacks');
+  assert.equal((await call('bo', 'GET', '/__social/state')).plans[0].message.id, message.id);
+  told.length = 0;
+  await post('bo', `/messages/${message.id}/going`, { with: 'everyone', going: false });
+  await until(() => told.length);
+  await wait(60);
+  // Bo isn't going, and nobody is told twice
+  assert.deepEqual(told, ['ann: Time to watch together']);
+});
+
+test('guess the cover: gets clearer, first right title wins, over after the last step', async () => {
+  assert.equal((await post('bo', '/game', { to: 'everyone' })).status, 400);
+  put('ann', 'manga', '1::/x', { title: 'Adult One', favorite: 1, sourceId: '1', url: '/x', genres: ['Hentai'], thumbnailUrl: 'https://site/bad.png' });
+  put('ann', 'manga', '1::/y', { title: 'No genres', favorite: 1, sourceId: '1', url: '/y', thumbnailUrl: 'https://site/bad.png' });
+  put('ann', 'manga', '9::/z', { title: 'Adult site', favorite: 1, sourceId: '9', url: '/z', genres: ['Office', 'Romance'], thumbnailUrl: 'https://site/bad.png' });
+  put('ann', 'manga', '1::/m', { title: 'Frieren: Beyond the End', favorite: 1, sourceId: '1', url: '/m', genres: ['Fantasy'], thumbnailUrl: '/ext/sources/1/cover?url=https%3A%2F%2Fsite%2Fc.png' });
+  const { message } = await post('bo', '/game', { to: 'everyone' });
+  assert.ok(message.game.image);
+  assert.ok(!JSON.stringify(message).includes('Frieren'));
+  assert.equal((await post('ann', '/game', { to: 'everyone' })).status, 400); // one at a time
+  const now = async () => (await thread('bo', 'everyone')).find((m) => m.id === message.id).game;
+  const g = await until(async () => { const x = await now(); return x.hint && x; });
+  assert.equal(g.hint, 'F______: B_____ t__ E__');
+  await post('bo', '/messages', { to: 'everyone', text: 'naruto?' });
+  assert.ok(!(await now()).done);
+  await post('ann', '/messages', { to: 'everyone', text: 'friren' });
+  const end = await now();
+  assert.deepEqual([end.done, end.winner, end.title, end.hint], [true, 'a1', 'Frieren: Beyond the End', undefined]);
+  assert.equal((await call('bo', 'GET', '/__social/badges/a1')).badges.find((b) => b.id === 'covers').have, 1);
+  // nobody knows it
+  const two = (await post('bo', '/game', { to: 'everyone' })).message;
+  const over = await until(async () => { const x = (await thread('bo', 'everyone')).find((m) => m.id === two.id).game; return x.done && x; });
+  assert.deepEqual([over.title, over.winner], ['Frieren: Beyond the End', undefined]);
+  const file = join(dir, 'sync', 'social-images', two.game.image);
+  assert.ok(existsSync(file));
+  await call('bo', 'DELETE', `/__social/messages/${two.id}?with=everyone`);
+  assert.ok(!existsSync(file));
+});
+
+test('titles: subtitles, accents and small typos; hints', () => {
+  for (const g of ['one punch man', 'One-Punch Man!', 'one punh man']) assert.ok(isTitle(g, 'One Punch Man'), g);
+  assert.ok(isTitle('pokemon', 'Pokémon (2023)'));
+  for (const g of ['one piece', 'man', '', '!!']) assert.ok(!isTitle(g, 'One Punch Man'), g);
+  assert.ok(!isTitle('bleech', 'Blue')); 
+  assert.equal(hintOf('One Piece 2'), 'O__ P____ 2');
+});
+
+test('badges: counted from the library, and drawn at every level', () => {
+  for (const id of ['chapters', 'episodes', 'streak', 'finished', 'library', 'covers'])
+    for (const level of [0, 1, 2, 3, 4]) for (const [d, color, opacity] of badgeArt(id, level)) assert.ok(/^M[\d\sA-Z.-]+Z$/.test(d) && /^#[0-9a-f]{6}$/.test(color) && opacity > 0 && opacity <= 1, `${id} ${level} ${d} ${color}`);
+  const noon = new Date(2026, 0, 10, 12).getTime();
+  const n = countLibrary([
+    { t: 'manga', d: { id: 'a', favorite: 1, status: 2 } }, { t: 'manga', d: { id: 'b', favorite: 1, status: 2 } }, { t: 'manga', d: { id: 'c', favorite: 0, status: 2 } }, { t: 'manga', d: null },
+    { t: 'chapters', d: { mangaId: 'a', read: true } }, { t: 'chapters', d: { mangaId: 'a', read: true } }, { t: 'chapters', d: { mangaId: 'b', read: false } }, { t: 'chapters', d: { mangaId: 'b', read: true } }, { t: 'episodes', d: { animeId: 'z', seen: true } },
+    ...[0, 1, 2, 5].map((d) => ({ t: 'history', d: { lastRead: noon + d * 864e5 } })),
+  ]);
+  assert.deepEqual(n, { chapters: 3, episodes: 1, streak: 3, finished: 1, library: 2 });
+});
+
+test('sequels: learned quietly, told when new or started, not what is in the library', async () => {
+  put('bo', 'anime', '1::/show', { title: 'Show', favorite: 1, sourceId: '1', url: '/show' });
+  put('bo', 'episodes', 'e1', { animeId: '1::/show', episodeNumber: 1, seen: false });
+  put('bo', 'anime', '1::/here', { title: 'Show here', favorite: 1, sourceId: '1', url: '/here' });
+  told.length = al.asked = 0;
+  await runSequels();
+  assert.equal(al.asked, 0); // nothing finished
+  put('bo', 'episodes', 'e1', { animeId: '1::/show', episodeNumber: 1, seen: true });
+  await runSequels();
+  const list = await call('bo', 'GET', '/__sequels');
+  assert.deepEqual([list.items.map((i) => i.title), list.items[0].news, told], [['Show Two'], 0, []]);
+  assert.equal((await call('ann', 'GET', '/__sequels')).items.length, 0);
+  await runSequels();
+  assert.equal(al.asked, 1); // once a week
+  const again = async () => { const real = Date.now; const later = real() + 8 * 864e5; Date.now = () => later; try { await runSequels(); } finally { Date.now = real; } };
+  Object.assign(al, { status: 'RELEASING', extra: true });
+  await again();
+  assert.deepEqual(told, ['bo: Show Two is out', 'bo: Show OVA is out']);
+  assert.equal((await call('bo', 'POST', '/__sequels', { alerts: false })).alerts, false);
+});

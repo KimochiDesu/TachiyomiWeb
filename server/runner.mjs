@@ -213,6 +213,12 @@ export async function sourceNames() {
   return new Map((await listWithOrigins()).flatMap((e) => (e.sources ?? []).map((s) => [String(s.id), s.name])));
 }
 
+/** The sources (ids) of the installed extensions that aren't marked 18+. */
+export async function safeSources() {
+  if (!(await whenReady(5_000))) return new Set();
+  return new Set((await listWithOrigins()).filter((e) => !e.nsfw).flatMap((e) => (e.sources ?? []).map((s) => String(s.id))));
+}
+
 /** A source's filter list as the runner describes it (src/sources/runner.ts RFilter[]), or null if it can't say. */
 const filterCache = new Map(); // sourceId -> { at, list }
 export async function sourceFilters(sourceId) {

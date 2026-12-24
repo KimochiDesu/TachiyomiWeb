@@ -15,7 +15,12 @@ import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Ballot
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Flag
@@ -205,8 +210,18 @@ class SocialScreen(private val inTab: Boolean = false) : Screen() {
                 tab == 1 -> SocialChatList(s) { navigator.push(SocialChatScreen(it)) }
                 tab == 2 -> SentList(s)
                 tab == 3 -> CommentFeed { navigator.push(CommentsScreen(it.kind, it.title)) }
-                s.shares.isEmpty() && invites.isEmpty() -> Empty("Nothing yet", "When someone on your server shares a series or an anime with you, it shows up here.", null, null)
+                s.shares.isEmpty() && invites.isEmpty() && s.plans.isEmpty() -> Empty("Nothing yet", "When someone on your server shares a series or an anime with you, it shows up here.", null, null)
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    if (s.plans.isNotEmpty()) item { Header("Planned watch parties") }
+                    items(s.plans, key = { "plan" + it.second.id }) { (with, m) ->
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            Text(
+                                "${if (m.from == s.me) "You" else TwSocial.name(m.from)} · ${if (with == TwSocial.EVERYONE) "Everyone" else "chat with ${TwSocial.name(with)}"}",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            m.plan?.let { PlanView(m, it, with) }
+                        }
+                    }
                     if (invites.isNotEmpty()) item { Header("Watch parties") }
                     items(invites, key = { "p" + it.id }) { p ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -396,12 +411,13 @@ fun SocialPeopleDialog(
     notePlaceholder: String = "Add a note (optional)",
     noteMax: Int = 500,
     everyone: Boolean = false,
+    picked: Set<String> = emptySet(),
     onSend: suspend (List<String>, String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val s by TwSocial.state.collectAsState()
-    var chosen by remember { mutableStateOf(setOf<String>()) }
+    var chosen by remember { mutableStateOf(picked) }
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { TwSocial.load() }
@@ -593,6 +609,7 @@ internal fun SocialOverlays() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    BadgeList(profile.id, mine)
                     s.notes?.takeIf { !mine }?.let { notes -> PersonNote(profile.id, notes[profile.id].orEmpty()) }
                 }
             },
@@ -906,6 +923,10 @@ class SocialChatScreen(private val with: String) : Screen() {
         var flash by remember { mutableStateOf<String?>(null) }
         var picker by remember { mutableStateOf(false) }
         var newPoll by remember { mutableStateOf(false) }
+        var newPlan by remember { mutableStateOf(false) }
+        var more by remember { mutableStateOf(false) }
+        // null: closed; true: only the pinned ones
+        var finding by remember { mutableStateOf<Boolean?>(null) }
         var reactFor by remember { mutableStateOf<String?>(null) }
         var viewing by remember { mutableStateOf<String?>(null) }
         val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -1002,6 +1023,10 @@ class SocialChatScreen(private val with: String) : Screen() {
 
         SocialOverlays()
         if (newPoll) NewPollDialog(with) { newPoll = false }
+        if (newPlan) NewPlanDialog(with) { newPlan = false }
+        finding?.let { pinned ->
+            MessagesDialog(with, messages.orEmpty(), pinned, onJump = { finding = null; jumpTo(it) }, onDismiss = { finding = null })
+        }
         if (picker) EmojiPickerSheet(onPick = { e -> insert(e) }, onDismiss = { picker = false })
         reactFor?.let { id -> EmojiPickerSheet(onPick = { e -> react(id, e); reactFor = null }, onDismiss = { reactFor = null }) }
         viewing?.let { id -> PictureViewer(id) { viewing = null } }
@@ -1031,6 +1056,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { finding = false }) { Icon(Icons.Outlined.Search, contentDescription = "Search this chat") }
                         IconButton(onClick = {
                             scope.launch {
                                 runCatching { TwSocial.setMuted(with, !muted) }
@@ -1048,6 +1074,7 @@ class SocialChatScreen(private val with: String) : Screen() {
             },
         ) { padding ->
             Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+                PinnedBar(messages.orEmpty()) { finding = true }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {
                         messages == null -> Unit
@@ -1075,6 +1102,9 @@ class SocialChatScreen(private val with: String) : Screen() {
                                         scope.launch { runCatching { TwSocial.deleteMessage(with, m.id) }.onFailure { context.toast(it.message ?: "Couldn't delete it") } }
                                     },
                                     onOpenImage = { viewing = it },
+                                    onPin = {
+                                        scope.launch { runCatching { TwSocial.pin(with, m.id, m.pinnedAt == 0L) }.onFailure { context.toast(it.message ?: "Couldn't pin it") } }
+                                    },
                                 )
                                 if (m.id == seenId) {
                                     Text(
@@ -1151,7 +1181,17 @@ class SocialChatScreen(private val with: String) : Screen() {
                     IconButton(onClick = { pickImage.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                         Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "Send a picture")
                     }
-                    IconButton(onClick = { newPoll = true }) { Icon(Icons.Outlined.Ballot, contentDescription = "Make a poll") }
+                    Box {
+                        IconButton(onClick = { more = true }) { Icon(Icons.Outlined.AddCircleOutline, contentDescription = "Poll, watch party or game") }
+                        DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                            DropdownMenuItem(text = { Text("Poll") }, leadingIcon = { Icon(Icons.Outlined.Ballot, contentDescription = null) }, onClick = { more = false; newPoll = true })
+                            DropdownMenuItem(text = { Text("Plan a watch party") }, leadingIcon = { Icon(Icons.Outlined.Event, contentDescription = null) }, onClick = { more = false; newPlan = true })
+                            DropdownMenuItem(text = { Text("Guess the cover") }, leadingIcon = { Icon(Icons.Outlined.SportsEsports, contentDescription = null) }, onClick = {
+                                more = false
+                                scope.launch { runCatching { TwSocial.startGame(with) }.onFailure { context.toast(it.message ?: "Couldn't start it") } }
+                            })
+                        }
+                    }
                     OutlinedTextField(
                         field,
                         {
@@ -1215,6 +1255,7 @@ class SocialChatScreen(private val with: String) : Screen() {
         onMoreReactions: () -> Unit,
         onDelete: () -> Unit,
         onOpenImage: (String) -> Unit,
+        onPin: () -> Unit,
     ) {
         val mentionsMe = me.isNotEmpty() && me in m.mentions
         val jumbo = remember(m.text, emojis) { m.text.isNotBlank() && eu.kanade.tachiyomi.data.anime.TwEmoji.onlyEmoji(m.text, emojis) }
@@ -1287,6 +1328,8 @@ class SocialChatScreen(private val with: String) : Screen() {
                     )
                 }
                 m.poll?.let { PollView(m, it, with) }
+                m.plan?.let { PlanView(m, it, with) }
+                m.game?.let { GameView(it) }
                 Text(
                     time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.End).padding(horizontal = if (m.image != null) 8.dp else 0.dp),
@@ -1319,6 +1362,14 @@ class SocialChatScreen(private val with: String) : Screen() {
                     onClick = {
                         menu = false
                         onMoreReactions()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (m.pinnedAt > 0) "Unpin" else "Pin") },
+                    leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+                    onClick = {
+                        menu = false
+                        onPin()
                     },
                 )
                 if (mine) {

@@ -33,6 +33,7 @@ import { errorMessage, toast } from '../lib/store';
 import { accountStore } from '../lib/account';
 import { seriesOf } from '../lib/social';
 import { CommentsPanel, useComments, useCommentsOpen } from '../components/Comments';
+import { ReadingTimeLeft } from '../components/TimeLeft';
 import { TrackingDialog } from '../components/Tracking';
 import { ShareDialog } from '../components/ShareDialog';
 import { useSettings } from '../settings';
@@ -298,6 +299,7 @@ export default function MangaDetails() {
           <div className="body" style={{ fontWeight: 500, fontSize: 16 }}>
             {chapters ? `${chapters.length} chapter${chapters.length === 1 ? '' : 's'}` : ''}
             {filterActive ? <span className="muted small-text"> · {visible.length} shown</span> : null}
+            {chapters && <ReadingTimeLeft chapters={chapters} />}
           </div>
         </div>
 

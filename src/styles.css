@@ -1876,6 +1876,125 @@ kbd {
   align-items: center;
   gap: 4px;
 }
+/* planned watch parties, guess the cover, pinned messages and search in chat */
+.plan-head {
+  display: flex;
+  gap: 10px;
+}
+.plan-cover {
+  width: 44px;
+  flex-shrink: 0;
+}
+.plan-people {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.plan-row {
+  padding: 4px 16px 12px;
+}
+.plan-form label {
+  display: block;
+  margin-bottom: 12px;
+}
+.plan-form .textfield {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.game-cover {
+  width: 200px;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.game-cover img {
+  display: block;
+  width: 100%;
+  transition: filter 1.5s;
+}
+.game-hint {
+  letter-spacing: 2px;
+  overflow-wrap: anywhere;
+}
+.pinned-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--outline-variant);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.pinned-bar .material-symbols-rounded {
+  font-size: 18px;
+  color: var(--primary);
+}
+.pinned-bar .message-result-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.message-result-text {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.message-result .message-result-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.message-result img {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.message-search {
+  padding: 0 24px 8px;
+}
+.message-search .textfield {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.new-tag {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+}
+/* badges on a profile */
+.profile-badges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.badge-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 6px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 14px;
+  text-align: center;
+  font-size: 13px;
+}
+.badge-item svg {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 4px;
+}
 /* reactions */
 .reactions {
   display: flex;

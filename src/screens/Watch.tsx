@@ -189,8 +189,9 @@ export default function Watch() {
     nav(watchPath(episodeId), { replace: true }),
   );
   const accounts = accountStore.use();
-  // from a poll: ask who to invite right away
-  const [inviting, setInviting] = useState(() => !!(partyLocation.state as { invite?: boolean } | null)?.invite);
+  // from a poll or a planned party (the people going): ask who to invite right away
+  const askInvite = (partyLocation.state as { invite?: boolean | string[] } | null)?.invite;
+  const [inviting, setInviting] = useState(() => !!askInvite);
   const partyRef = useRef(partyId);
   partyRef.current = partyId;
   epRef.current = episode;
@@ -783,6 +784,7 @@ export default function Watch() {
           invite={{
             title: "Watch together",
             action: "Invite",
+            chosen: Array.isArray(askInvite) ? askInvite : undefined,
             send: async (to, note) => {
               const el = videoRef.current;
               const p = await startParty(

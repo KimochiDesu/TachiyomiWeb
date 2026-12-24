@@ -15,9 +15,10 @@ import { handleRecs } from './server/recs.mjs';
 import { handleSkipTimes } from './server/skiptimes.mjs';
 import { handleUpdates, startUpdater } from './server/updater.mjs';
 import { handleVersion, startVersionCheck } from './server/version.mjs';
-import { handleSocial, touchSocial } from './server/social.mjs';
+import { handleSocial, startSocial, touchSocial } from './server/social.mjs';
 import { handleAdmin } from './server/admin.mjs';
 import { startExtensionUpdates } from './server/extupdates.mjs';
+import { handleSequels, startSequels } from './server/sequels.mjs';
 import { startSourceChecks } from './server/sourcecheck.mjs';
 import { handleProblem } from './server/problems.mjs';
 import { handleTracking, startTracking } from './server/tracking.mjs';
@@ -97,6 +98,7 @@ http
     if (path.startsWith('/ext/')) return void handleRunner(req, res);
     if (path === '/sync' || path.startsWith('/sync/')) return void handleSync(req, res);
     if (path === '/recs') return void handleRecs(req, res);
+    if (path === '/__sequels') return void handleSequels(req, res);
     if (path === '/skiptimes') return void handleSkipTimes(req, res);
     if (path === '/__social' || path.startsWith('/__social/')) return void handleSocial(req, res, path);
     if (path === '/__track' || path.startsWith('/__track/')) return void handleTracking(req, res, path);
@@ -121,6 +123,8 @@ http
     startVersionCheck();
     startExtensionUpdates();
     startSourceChecks();
+    startSequels();
+    startSocial();
     startTracking();
     if (!accountsEnabled())
       console.log('Warning: no accounts yet, so anyone who can reach this port can use the site. Add one: node server/users.mjs add <name>');

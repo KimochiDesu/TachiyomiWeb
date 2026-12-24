@@ -45,6 +45,11 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Your year** (Statistics → Your year): the chapters and episodes of a year, the time, your longest streak, busiest month
   and top series, with a picture of it to save or send in Social. Leave any series out of the picture first. Each
   chapter or episode counts once, in the year you last opened it.
+- **Sequels** (More → Sequels, on the website): the new seasons, sequels, side stories and spin-offs of what you
+  finished that aren't in your library, with a notification when there's a new one or an announced one starts. The server
+  looks up the titles people finished on AniList once a week.
+- **Time left**: "about 6 hours to finish" on each series on the website, from the time your last chapters took and how
+  long its episodes are.
 - **Continue widget** for the Android home screen: the chapters and episodes you stopped in, or the next ones; a tap goes
   straight there. It shows nothing while the app is locked with a fingerprint or PIN.
 - **Real Tachiyomi extensions**, run by the server from the extension repos you add, shared by everyone on it.
@@ -73,7 +78,11 @@ browser on any computer, on a tablet, or for your family, each with their own li
   note on anyone's profile that only you see (also shown on the admin page), and reports
   of messages or people that go to the server's admins. The chat works like Discord's: pictures (pasted or
   attached), replies to a message, reactions with any emoji, an emoji picker and `:shortcodes:`, the server's own
-  emojis that admins add, polls (when an anime wins, open it and watch it together), and @mentions in Everyone. Conversations show a line between days, and the time under the
+  emojis that admins add, polls (when an anime wins, open it and watch it together), and @mentions in Everyone. Search a chat for words, links or
+  pictures, and pin what matters. Plan a watch party for a day and time: people say whether they're coming, and those going
+  are reminded. Play **Guess the cover**: a blurred cover from someone's library (never saying whose; adult series are
+  left out) that gets clearer until someone writes its title. Profiles show **badges**, such as 1,000 chapters read or 30
+  days in a row. Conversations show a line between days, and the time under the
   last of a run of messages (the others on hover).
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
@@ -186,6 +195,7 @@ Then open `http://<server>:8080` on any device.
 | `UPDATE_CHECK` | `1` | Checks GitHub once a day for a new release of Tachiyomi Web and tells admins; `0` turns it off |
 | `SYNC_DEBUG` | `0` | `1` logs every sync of the Android app (whole or only the changes, and its size) |
 | `EXT_AUTO_UPDATE` | `1` | The server updates extensions by itself when their repo has a newer build (how often is set on the admin page); `0` turns it off |
+| `SEQUEL_CHECKS` | `1` | Looks up on AniList what follows the series people finished (titles only are sent); `0` turns it off |
 | `SOURCE_CHECKS` | `1` | Once a day the server opens a chapter or episode from each source people have series from, and tells the admins when one stops working; `0` turns it off |
 | `APP_DOWNLOAD_URL` | the latest GitHub release | Where invite links send people for the Android app |
 | `DESKTOP_DOWNLOAD_URL` | the latest GitHub release | Where invite links send people for the Windows app (the viewer) |

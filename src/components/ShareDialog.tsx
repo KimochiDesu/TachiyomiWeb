@@ -21,11 +21,13 @@ export function ShareDialog({
     placeholder?: string;
     /** offers the chat with everyone too */
     everyone?: boolean;
+    /** people already picked */
+    chosen?: string[];
     send: (to: string[], note: string) => Promise<void>;
   };
 }) {
   const s = useSocial();
-  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [chosen, setChosen] = useState<Set<string>>(new Set(invite?.chosen));
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

@@ -26,6 +26,8 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Trackers (AniList, MAL, Kitsu…) | AniList and MyAnimeList, once an admin has registered the site; also follows what you read in the app | Yes, all of them |
 | Merged entries, custom covers and info | Yes | Yes |
 | Stats | Reading and watching, streaks, the last 12 weeks | The same, with Mihon's tracker stats |
+| Sequels of what you finished | Yes, with notifications | No |
+| Time left on a series | Yes | No |
 | Backups (.tachibk) | Server makes them nightly (to a second disk too, if set); import/export | Yes |
 | Report a problem, with a debug report | Yes (admins read them on the admin page) | Yes, with the app's log |
 | Local source | Server folder | Phone folder |
@@ -63,6 +65,10 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Reactions to messages, emoji picker, :shortcodes: | Yes | Yes |
 | The server's own emojis | Yes (admins add them from the picker or Settings → Account) | Yes (admins add them from the picker) |
 | Polls | Yes (**Watch together** opens the winner and asks who to invite) | Yes (**Open the winner**) |
+| Search in a chat, pinned messages | Yes | Yes |
+| Planned watch parties | Yes | Yes |
+| Guess the cover | Yes | Yes |
+| Badges on profiles | Yes (yours also under Statistics) | Yes |
 | @mentions in Everyone | Yes | Yes |
 | Delete your own message | Yes | Yes |
 | Report a message or a person to the admins | Yes (admins see reports in Settings → Account) | Yes (admins: the flag at the top of Social) |

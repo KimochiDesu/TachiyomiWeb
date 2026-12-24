@@ -101,6 +101,16 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                     notifyInvite(context, p, reminder = true)
                 }
             }
+            // planned watch parties you're going to. While the app is open the server says when (notifyPlan); in the
+            // background this check comes every 15 minutes, so it tells about what starts before the next one
+            for ((with, m) in s.plans) {
+                val plan = m.plan ?: continue
+                val key = "plan:${m.id}"
+                if (plan.going[me] != true || prefs.contains(key) || plan.time - now !in -30 * 60_000L..15 * 60_000L) continue
+                edit.putLong(key, plan.time)
+                notifyPlan(context, with, m)
+            }
+            prefs.all.keys.filter { it.startsWith("plan:") && s.plans.none { (_, m) -> "plan:${m.id}" == it } }.forEach { edit.remove(it) }
             // admins: new reports
             val reportsKey = "reports:$me"
             if (s.admin && s.openReports > prefs.getInt(reportsKey, 0)) {
@@ -252,6 +262,18 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                     setStyle(NotificationCompat.BigTextStyle().bigText(unseen.take(8).joinToString("\n") { "${it.series.title} · from ${TwSocial.name(it.from)}" }))
                 }
                 setWhen(unseen.maxOf { it.at })
+            }
+        }
+
+        /** A planned watch party that's about to start, or has. */
+        fun notifyPlan(context: Context, with: String, m: TwSocial.Message) {
+            val plan = m.plan ?: return
+            show(context, "plan:${m.id}", with) {
+                setCategory(NotificationCompat.CATEGORY_REMINDER)
+                val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(plan.time))
+                setContentTitle(if (plan.time <= System.currentTimeMillis()) "Time to watch together" else "Watching together at $time")
+                setContentText(plan.series.title)
+                setOnlyAlertOnce(false)
             }
         }
 

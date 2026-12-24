@@ -35,6 +35,7 @@ import { accountStore } from "../lib/account";
 import { animeSeriesOf } from "../lib/social";
 import { CommentsPanel, useComments, useCommentsOpen } from "../components/Comments";
 import { ShareDialog } from "../components/ShareDialog";
+import { WatchingTimeLeft } from "../components/TimeLeft";
 import { TrackingDialog } from "../components/Tracking";
 import { errorMessage, toast } from "../lib/store";
 import { useSettings } from "../settings";
@@ -423,6 +424,7 @@ export default function AnimeDetails() {
           >
             <div className="list-header" style={{ padding: 0, flex: 1 }}>
               {episodes.length} episode{episodes.length === 1 ? "" : "s"}
+              <WatchingTimeLeft episodes={episodes} />
             </div>
             {loading && <Spinner small />}
           </div>

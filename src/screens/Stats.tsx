@@ -1,8 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { Badges } from '../components/Badges';
 import { Icon, Spinner, TopBar } from '../components/ui';
 import { db, MangaStatus } from '../db';
+import { accountStore } from '../lib/account';
 import { formatBytes, formatDuration } from '../lib/format';
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -29,6 +31,7 @@ function Stat({ icon, value, label }: { icon: string; value: ReactNode; label: s
 }
 
 export default function Stats() {
+  const { me } = accountStore.use();
   const data = useLiveQuery(async () => {
     const favs = await db.manga.where('favorite').equals(1).toArray();
     const ids = favs.map((m) => m.id);
@@ -95,6 +98,11 @@ export default function Stats() {
             <Stat icon="movie" value={data.activity.weeks[data.activity.weeks.length - 1].episodes} label="Episodes this week" />
           </Card>
           <Weeks weeks={data.activity.weeks} />
+          {me && (
+            <div style={{ margin: '0 16px' }}>
+              <Badges personId={me.id} mine />
+            </div>
+          )}
           <Card title="Titles">
             <Stat icon="local_library" value={data.started} label="Started" />
             <Stat icon="done_all" value={data.completed} label="Completed" />

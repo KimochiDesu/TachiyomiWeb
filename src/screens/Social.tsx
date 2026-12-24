@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/manga';
-import { Dialog, Empty, Icon, IconButton, OverflowMenu, Spinner, Tabs, TopBar } from '../components/ui';
+import { Dialog, Empty, Icon, IconButton, Menu, OverflowMenu, Spinner, Tabs, TopBar } from '../components/ui';
 import { upsertNetworkManga } from '../lib/library';
 import { mangaPath } from '../lib/routes';
 import { animePath, partyEpisodeId, upsertAnime, watchPath } from '../lib/anime';
@@ -34,7 +34,8 @@ import {
 import { Avatar } from './AccountSettings';
 import { EmojiGlyph, EmojiPicker } from '../components/EmojiPicker';
 import { loadEmoji, onlyEmoji, rememberEmoji, replaceShortcodes, searchEmoji, useEmojiData } from '../lib/emoji';
-import { deleteMessage, imageUrl, reactToMessage, uploadImage, type Message } from '../lib/social';
+import { deleteMessage, imageUrl, pinMessage, reactToMessage, startGame, uploadImage, type Message } from '../lib/social';
+import { GameView, MessagesDialog, PinnedBar, PlanDialog, PlanView } from '../components/ChatExtras';
 import { PollDialog, PollView } from '../components/Poll';
 import { CommentFeed } from '../components/CommentFeed';
 import { PersonAvatar, Reactions, reportStore, RichText, showProfile } from '../components/SocialBits';
@@ -88,6 +89,19 @@ export default function Social() {
         <>
           <NotifyPrompt />
           {s.invites.length > 0 && <Invites invites={s.invites} />}
+          {s.plans.length > 0 && (
+            <div className="list container" style={{ maxWidth: 820 }}>
+              <div className="list-header">Planned watch parties</div>
+              {s.plans.map(({ with: w, message: m }) => (
+                <div key={m.id} className="plan-row">
+                  <div className="secondary-text small-text">
+                    {m.from === s.me ? 'You' : personName(personById(m.from))} · {w === EVERYONE ? 'Everyone' : `chat with ${personName(personById(w))}`}
+                  </div>
+                  <PlanView m={m} me={s.me} withId={w} />
+                </div>
+              ))}
+            </div>
+          )}
           <ShareList shares={s.shares} incoming />
         </>
       ) : tab === 'sent' ? (
@@ -422,7 +436,7 @@ function othersOnline(n: number) {
 
 function preview(m: { from: string; text: string }, me: string) {
   const who = m.from === me ? 'You' : personName(personById(m.from));
-  return `${who}: ${m.text || '📷 Picture'}`;
+  return `${who}: ${m.text || 'Picture'}`;
 }
 
 function PersonRow({
@@ -489,6 +503,16 @@ function dayLabel(at: number) {
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
+/** Scrolls a conversation to a message and lights it up for a moment. */
+function jumpTo(id: string) {
+  const el = document.getElementById(`msg-${id}`);
+  if (!el) return toast('That message is no longer here');
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.remove('flash');
+  void el.offsetWidth;
+  el.classList.add('flash');
+}
+
 function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const s = useSocial();
   const messages = s.threads[withId];
@@ -514,6 +538,9 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const [reactPicker, setReactPicker] = useState<{ id: string; anchor: DOMRect } | null>(null);
   const [viewer, setViewer] = useState<string | null>(null);
   const [newPoll, setNewPoll] = useState(false);
+  const [newPlan, setNewPlan] = useState(false);
+  const [more, setMore] = useState<DOMRect | null>(null);
+  const [list, setList] = useState<'search' | 'pinned' | null>(null);
   const [dragging, setDragging] = useState(false);
   useEffect(() => () => void (picture && URL.revokeObjectURL(picture.url)), [picture]);
   const addPicture = (f: Blob | null | undefined) => {
@@ -652,12 +679,14 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           </div>
         </div>
         <span style={{ flex: 1 }} />
+        <IconButton icon="search" label="Search this chat" onClick={() => setList('search')} />
         <IconButton
           icon={s.mutes.includes(withId) ? 'notifications_off' : 'notifications'}
           label={s.mutes.includes(withId) ? 'Unmute' : 'Mute'}
           onClick={() => mute(withId, !s.mutes.includes(withId))}
         />
       </div>
+      <PinnedBar messages={messages ?? []} onOpen={() => setList('pinned')} />
       <div className="chat-messages" ref={scroller}>
         {!messages ? (
           <div className="center" style={{ padding: 24 }}>
@@ -695,14 +724,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                       <button
                         type="button"
                         className="bubble-reply"
-                        onClick={() => {
-                          const el = document.getElementById(`msg-${m.reply!.id}`);
-                          if (!el) return toast('That message is no longer here');
-                          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                          el.classList.remove('flash');
-                          void el.offsetWidth;
-                          el.classList.add('flash');
-                        }}
+                        onClick={() => jumpTo(m.reply!.id)}
                       >
                         <b>{m.reply.from === s.me ? 'You' : personName(personById(m.reply.from))}</b>
                         <span>{m.reply.text}</span>
@@ -719,6 +741,8 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                       </span>
                     )}
                     {m.poll && <PollView m={m} me={s.me} withId={withId} />}
+                    {m.plan && <PlanView m={m} me={s.me} withId={withId} />}
+                    {m.game && <GameView m={m} me={s.me} withId={withId} />}
                     <span className={`bubble-time${lastOfRun ? '' : ' quiet'}`}>{clock(m.at)}</span>
                   </div>
                   <Reactions m={m} me={s.me} onToggle={(e) => reactToMessage(withId, m.id, e).catch((err) => toast(errorMessage(err)))} />
@@ -737,6 +761,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                     label="Add a reaction"
                     onClick={(e) => setReactPicker({ id: m.id, anchor: (e.currentTarget as HTMLElement).getBoundingClientRect() })}
                   />
+                  <IconButton icon={m.pinned ? 'keep_off' : 'keep'} label={m.pinned ? 'Unpin' : 'Pin'} onClick={() => pinMessage(withId, m.id, !m.pinned).catch((err) => toast(errorMessage(err)))} />
                   {mine ? (
                     <IconButton
                       icon="delete"
@@ -746,7 +771,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                       }}
                     />
                   ) : (
-                    <IconButton icon="flag" label="Report this message" onClick={() => reportStore.set({ user: m.from, message: { id: m.id, text: m.text || '📷 Picture' } })} />
+                    <IconButton icon="flag" label="Report this message" onClick={() => reportStore.set({ user: m.from, message: { id: m.id, text: m.text || 'Picture' } })} />
                   )}
                 </div>
                 {mine && m.id === seenId && <div className="bubble-seen">{m.id === lastMine ? 'Seen' : `Seen up to here`}</div>}
@@ -765,6 +790,29 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
         />
       )}
       {newPoll && <PollDialog withId={withId} onClose={() => setNewPoll(false)} />}
+      {newPlan && <PlanDialog withId={withId} onClose={() => setNewPlan(false)} />}
+      {more && (
+        <Menu
+          anchor={more}
+          onClose={() => setMore(null)}
+          items={[
+            { label: 'Poll', icon: 'ballot', onClick: () => setNewPoll(true) },
+            { label: 'Plan a watch party', icon: 'event', onClick: () => setNewPlan(true) },
+            { label: 'Guess the cover', icon: 'stadia_controller', onClick: () => startGame(withId).catch((err) => toast(errorMessage(err))) },
+          ]}
+        />
+      )}
+      {list && (
+        <MessagesDialog
+          pinned={list === 'pinned'}
+          withId={withId}
+          onClose={() => setList(null)}
+          onJump={(id) => {
+            setList(null);
+            requestAnimationFrame(() => jumpTo(id));
+          }}
+        />
+      )}
       {picker && <EmojiPicker anchor={picker} keepOpen onClose={() => setPicker(null)} onPick={(e) => insertAtCaret(e)} />}
       {viewer && (
         <Dialog onClose={() => setViewer(null)} flush actions={
@@ -834,7 +882,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           <Icon name="reply" />
           <div className="body">
             <div className="small-text">Replying to {replyTo.from === s.me ? 'yourself' : personName(personById(replyTo.from))}</div>
-            <div className="secondary-text reply-bar-text">{replyTo.text || '📷 Picture'}</div>
+            <div className="secondary-text reply-bar-text">{replyTo.text || 'Picture'}</div>
           </div>
           <IconButton icon="close" label="Cancel the reply" onClick={() => setReplyTo(null)} />
         </div>
@@ -859,7 +907,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           send();
         }}
       >
-        <IconButton type="button" icon="ballot" label="Make a poll" onClick={() => setNewPoll(true)} />
+        <IconButton type="button" icon="add_circle" label="Poll, watch party or game" onClick={(e) => setMore(e.currentTarget.getBoundingClientRect())} />
         <label className="icon-btn" title="Send a picture" aria-label="Send a picture">
           <Icon name="add_photo_alternate" />
           <input

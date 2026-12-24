@@ -46,6 +46,36 @@ export interface Poll {
   closed?: number;
 }
 
+/** a planned watch party: going has everyone who answered */
+export interface Plan {
+  series: SharedSeries;
+  when: number;
+  going: Record<string, boolean>;
+}
+
+/** Guess the cover: it gets clearer with every step; the title and who had it once it's done */
+export interface CoverGame {
+  image: string;
+  step: number;
+  hint?: string;
+  done?: boolean;
+  title?: string;
+  winner?: string;
+}
+
+export interface Badge {
+  id: string;
+  name: string;
+  what: string;
+  levels: number[];
+  /** the drawing on a 64 x 64 field: [path, color, opacity], in order */
+  art: [string, string, number][];
+  have: number;
+  /** how many of the levels are reached */
+  level: number;
+  next: number | null;
+}
+
 export interface Message {
   id: string;
   from: string;
@@ -59,6 +89,9 @@ export interface Message {
   reactions?: Record<string, string[]>;
   /** a poll: text is its question */
   poll?: Poll;
+  plan?: Plan;
+  game?: CoverGame;
+  pinned?: { by: string; at: number } | null;
   /** what it replies to (a short copy) */
   reply?: { id: string; from: string; text: string };
 }
@@ -94,6 +127,8 @@ export interface SocialState {
   open: string | null;
   /** watch parties you're invited to and haven't joined */
   invites: Party[];
+  /** planned watch parties still to come, in your conversations */
+  plans: { with: string; message: Message }[];
   /** conversations that don't notify (a person's id, or EVERYONE); shared with the app through the server */
   mutes: string[];
   /** your own notes about other people (only you see them): person id -> text */
@@ -192,7 +227,7 @@ export const socialStore = createStore<SocialState>({
   conversations: [],
   threads: {},
   open: null,
-  invites: [],
+  invites: [], plans: [],
   mutes: [],
   notes: {},
   typing: {},
@@ -222,7 +257,7 @@ export function personById(id: string) {
 export async function loadSocial() {
   try {
     const s = await call('GET', '/state');
-    socialStore.set((prev) => ({ ...prev, ...s, invites: s.invites ?? [], mutes: s.mutes ?? [], notes: s.notes ?? {}, emojis: s.emojis ?? [], available: true, loaded: true }));
+    socialStore.set((prev) => ({ ...prev, ...s, invites: s.invites ?? [], plans: s.plans ?? [], mutes: s.mutes ?? [], notes: s.notes ?? {}, emojis: s.emojis ?? [], available: true, loaded: true }));
   } catch {
     socialStore.set((prev) => ({ ...prev, available: false, loaded: true }));
   }
@@ -296,6 +331,18 @@ function onEvent(e: MessageEvent) {
     case 'message-poll':
       setPoll(ev.with, ev.id, ev.poll);
       break;
+    case 'message-changed': {
+      const patched = (m: Message) => (m.id === ev.id ? { ...m, ...ev.patch } : m);
+      socialStore.set((p) => ({
+        ...p,
+        threads: p.threads[ev.with] ? { ...p.threads, [ev.with]: p.threads[ev.with].map(patched) } : p.threads,
+        plans: p.plans.map((x) => ({ ...x, message: patched(x.message) })),
+      }));
+      break;
+    }
+    case 'plan-remind':
+      toast(ev.started ? `Time to watch ${ev.message.plan.series.title} together (see Social)` : `Watching ${ev.message.plan.series.title} together in a few minutes`, undefined, 8000);
+      break;
     case 'emojis':
       socialStore.set((p) => ({ ...p, emojis: ev.emojis ?? [] }));
       break;
@@ -357,12 +404,13 @@ function onEvent(e: MessageEvent) {
         const typing = p.typing[key]?.from === ev.message.from ? withoutKey(p.typing, key) : p.typing;
         return { ...p, threads, conversations, typing };
       });
+      if (ev.message.plan) loadSocial();
       if (watching && !mine) call('GET', `/messages?with=${encodeURIComponent(key)}`).catch(() => {});
       // a muted conversation still counts as unread, but quietly (a mention is always said)
-      if (!mine && !watching && mentionsMe) toast(`${personName(personById(ev.message.from))} mentioned you: ${(ev.message.text || '📷 Picture').slice(0, 60)}`);
+      if (!mine && !watching && mentionsMe) toast(`${personName(personById(ev.message.from))} mentioned you: ${(ev.message.text || 'Picture').slice(0, 60)}`);
       else if (!mine && !watching && !s.mutes.includes(key)) {
         const who = personName(personById(ev.message.from));
-        const said = (ev.message.text || '📷 Picture').slice(0, 60);
+        const said = (ev.message.text || 'Picture').slice(0, 60);
         toast(key === EVERYONE ? `${who} (everyone): ${said}` : `${who}: ${said}`);
       }
       break;
@@ -672,6 +720,16 @@ const setPoll = (withId: string, id: string, poll: Poll) =>
 export const votePoll = (withId: string, id: string, option: number | null) =>
   call<{ poll: Poll }>('POST', `/messages/${id}/vote`, { with: withId, option }).then((r) => setPoll(withId, id, r.poll));
 export const closePoll = (withId: string, id: string) => call<{ poll: Poll }>('POST', `/messages/${id}/close`, { with: withId }).then((r) => setPoll(withId, id, r.poll));
+
+/** what a message looks like in a list */
+export const messagePreview = (m: Message) => (m.poll ? `Poll: ${m.text}` : m.text || (m.image ? 'Picture' : ''));
+
+// what these change comes back over the live connection ('message', 'message-changed')
+export const pinMessage = (withId: string, id: string, pinned: boolean) => call('POST', `/messages/${id}/pin`, { with: withId, pinned });
+export const answerPlan = (withId: string, id: string, going: boolean | null) => call('POST', `/messages/${id}/going`, { with: withId, going });
+export const planParty = (to: string, series: SharedSeries, when: number, note: string) => call('POST', '/plan', { to, series, when, note });
+export const startGame = (to: string) => call('POST', '/game', { to });
+export const getBadges = (id: string) => call<{ badges: Badge[] }>('GET', `/badges/${encodeURIComponent(id)}`).then((r) => r.badges);
 
 export async function sendMessage(to: string, text: string, image?: string, replyTo?: string, poll?: string[]) {
   const r = await call<{ message: Message }>('POST', '/messages', { to, text, image, replyTo, poll });

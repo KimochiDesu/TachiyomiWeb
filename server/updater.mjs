@@ -36,7 +36,7 @@ const LOCAL_SOURCE = '0';
 // ---------- per-account settings ----------
 const fileOf = (name) => join(ROOT, 'users', name, 'updates.json');
 
-function readPrefs(name) {
+export function readPrefs(name) {
   try {
     return { ...DEFAULTS, push: [], ...JSON.parse(readFileSync(fileOf(name), 'utf8')) };
   } catch {
@@ -51,7 +51,7 @@ function writePrefs(name, prefs) {
   renameSync(tmp, fileOf(name));
 }
 
-function updatePrefs(name, patch) {
+export function updatePrefs(name, patch) {
   const p = { ...readPrefs(name), ...patch };
   writePrefs(name, p);
   return p;
@@ -343,9 +343,9 @@ async function pushAll(name, prefs, message) {
 }
 
 /** A notification to every device of an account that signed up for them (Social's, in server/social.mjs). */
-export async function pushToAccount(name, message) {
+export async function pushToAccount(name, message, pref = 'social') {
   const prefs = readPrefs(name);
-  if (prefs.social === false) return 0;
+  if (prefs[pref] === false) return 0;
   tellLive(name, message);
   if (!prefs.push?.length) return 0;
   return pushAll(name, prefs, message);

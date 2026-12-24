@@ -14,6 +14,17 @@
 //                                            it's kept as poll: { options: [{ text, votes: [userId] }], closed? }
 //   POST   /__social/messages/<id>/vote      { with, option: number|null }  one vote each (event 'message-poll')
 //   POST   /__social/messages/<id>/close     { with }  ends your own poll (or any, for admins)
+//   POST   /__social/messages/<id>/pin       { with, pinned }  anyone in the conversation; pinned messages are kept
+//   POST   /__social/messages/<id>/going     { with, going: true|false|null }  answers a planned watch party
+//   POST   /__social/plan                    { to: userId|'everyone', series, when, note? }  plans a watch party: a message
+//                                            with plan: { series, when, going: { userId: bool } }. Those going are reminded
+//                                            ten minutes before and when it starts (event 'plan-remind', push); /state
+//                                            has the coming ones as plans: [{ with, message }]
+//   POST   /__social/game                    { to: userId|'everyone' }  Guess the cover (server/covergame.mjs): a message
+//                                            with game: { image, step, hint?, title?, winner?, done? }. The picture gets
+//                                            clearer with every step; the first message with the title wins
+//   GET    /__social/badges/<userId>         server/badges.mjs
+//   (a change to a message's pinned, plan or game: event 'message-changed' { with, id, patch })
 //   DELETE /__social/messages/<id>?with=<userId|everyone>   your own message (event 'message-deleted')
 //   POST   /__social/messages/<id>/react     { with, emoji }  add or take back a reaction (event 'message-reaction')
 //   POST   /__social/images                  a picture (PNG, JPEG, WebP or GIF) to send: { id }; then send it in a message
@@ -60,6 +71,8 @@ import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { listUsers } from './users.mjs';
 import { onNotification, pushToAccount } from './updater.mjs';
+import { badgesOf } from './badges.mjs';
+import { hintOf, isTitle, pickCover } from './covergame.mjs';
 import { imageType, isAnimated, readBody } from './account.mjs';
 
 const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'social.json');
@@ -75,6 +88,11 @@ const EMOJI_NAME = /^[a-z0-9_]{2,32}$/;
 const MAX_TEXT = 2000;
 const MAX_OPTIONS = 10; // of a poll
 const MAX_OPTION = 100;
+const MAX_PINS = 50; // per conversation
+const REMIND_MS = 10 * 60_000;
+const PLAN_SHOWN_MS = 3 * 3600e3; // a planned party stays listed this long after its time
+const GAME_STEP_MS = Number(process.env.GAME_STEP_MS ?? 25_000);
+const GAME_STEPS = 4;
 const MAX_NOTE = 500;
 const MAX_ITEMS = 50;
 const KEEP_SHARES = 300; // per person
@@ -133,6 +151,13 @@ function load() {
   data.images ??= {};
   /** the server's own emojis: [{ name, image, by, at }] */
   data.emojis ??= [];
+  /** covers guessed: userId -> how many */
+  data.wins ??= {};
+  /** the titles of the cover games still running: message id -> title */
+  data.games ??= {};
+  // a game cut off by a restart: over
+  for (const m of Object.values(data.messages).flat()) if (m.game && !m.game.done) Object.assign(m.game, { done: true, title: data.games[m.id] });
+  data.games = {};
   for (const [id, t] of Object.entries(data.lastSeen)) lastSeen.set(id, t);
   return data;
 }
@@ -216,7 +241,118 @@ function convPeople(key) {
 }
 
 /** what a message looks like in a list or a notification */
-const messageText = (m) => (m.poll ? `📊 ${m.text}` : m.text || (m.image ? '📷 Picture' : ''));
+const messageText = (m) => (m.poll ? `Poll: ${m.text}` : m.text || (m.image ? 'Picture' : ''));
+
+/** tells everyone in a conversation what changed about a message (pinned, plan, game) */
+function changed(key, msg, field) {
+  save();
+  for (const [id, w] of convPeople(key)) emit(id, { type: 'message-changed', with: w, id: msg.id, patch: { [field]: msg[field] ?? null } });
+}
+
+/** Whether `me` may send another message now. */
+function maySend(me) {
+  const now = Date.now();
+  const recent = (sent.get(me) ?? []).filter((t) => now - t < 60_000);
+  if (recent.length >= MESSAGES_PER_MINUTE) return false;
+  sent.set(me, [...recent, now]);
+  return true;
+}
+
+/** Puts a message in a conversation and tells the people in it. */
+function post(me, to, message) {
+  const key = convKey(me, to);
+  const list = (data.messages[key] ??= []);
+  list.push(message);
+  // the oldest go, but not pinned ones and planned parties still to come
+  for (let i = 0; list.length > KEEP_MESSAGES && i < list.length - 1; ) {
+    if (list[i].pinned || list[i].plan?.when > Date.now()) i++;
+    else dropMessageFiles(list.splice(i, 1)[0]);
+  }
+  (data.reads[me] ??= {})[key] = message.at;
+  save();
+  const mentions = message.mentions ?? [];
+  if (to === EVERYONE) {
+    for (const id of streams.keys()) emit(id, { type: 'message', with: EVERYONE, message });
+    for (const u of accounts()) {
+      if (u.id === me) continue;
+      // someone mentioned is told so (muted or not), instead of the usual "new message"
+      if (mentions.includes(u.id)) notifyMention(u.id, message);
+      else notifyMessage(u.id, EVERYONE, key, message);
+    }
+  } else {
+    emit(to, { type: 'message', with: me, message });
+    emit(me, { type: 'message', with: to, message });
+    notifyMessage(to, me, key, message);
+  }
+}
+function dropMessageFiles(m) {
+  dropImage(m.image);
+  dropImage(m.game?.image);
+}
+
+// ---- planned watch parties ----
+
+/** the coming plans in someone's conversations (and those that just started), soonest first */
+const plansOf = (me) =>
+  Object.entries(data.messages)
+    .filter(([key]) => key === EVERYONE || key.split(':').includes(me))
+    .flatMap(([key, list]) => list.filter((m) => m.plan && m.plan.when > Date.now() - PLAN_SHOWN_MS).map((message) => ({ with: otherOf(key, me), message })))
+    .sort((a, b) => a.message.plan.when - b.message.plan.when);
+
+function remindPlans() {
+  const now = Date.now();
+  for (const [key, list] of Object.entries(data.messages)) {
+    for (const m of list) {
+      const left = m.plan ? m.plan.when - now : Infinity;
+      // told: 1 the ten minutes, 2 the start
+      const stage = left <= 0 ? 2 : left <= REMIND_MS ? 1 : 0;
+      if (stage <= (m.plan?.told ?? 0)) continue;
+      m.plan.told = stage;
+      save();
+      if (left < -30 * 60_000) continue; // the server was off
+      for (const [id, going] of Object.entries(m.plan.going)) {
+        if (!going) continue;
+        const w = otherOf(key, id);
+        emit(id, { type: 'plan-remind', with: w, message: m, started: stage === 2 });
+        deliver(id, {
+          title: stage === 2 ? 'Time to watch together' : `Watching together in ${Math.max(1, Math.round(left / 60_000))} min`,
+          body: m.plan.series.title,
+          url: `/social?tab=chat&with=${encodeURIComponent(w)}`,
+          tag: `plan-${m.id}`,
+        });
+      }
+    }
+  }
+}
+
+/** Reminders of planned watch parties; called when the server starts. */
+export function startSocial() {
+  load();
+  setInterval(remindPlans, Number(process.env.PLAN_TICK_MS ?? 15_000)).unref();
+}
+
+// ---- guess the cover ----
+const starting = new Set(); // conversations where a cover is being fetched
+const runningGame = (key) => (data.messages[key] ?? []).findLast((m) => m.game && !m.game.done);
+
+function endGame(key, msg, winner) {
+  Object.assign(msg.game, { done: true, title: data.games[msg.id], ...(winner && { winner }) });
+  delete msg.game.hint;
+  delete data.games[msg.id];
+  if (winner) data.wins[winner] = (data.wins[winner] ?? 0) + 1;
+  changed(key, msg, 'game');
+}
+
+function nextStep(key, id) {
+  const msg = data.messages[key]?.find((m) => m.id === id);
+  if (!msg || msg.game.done) return void delete data.games[id];
+  if (msg.game.step + 1 >= GAME_STEPS) return endGame(key, msg);
+  msg.game.step++;
+  // the first letters for the second half
+  if (msg.game.step >= GAME_STEPS / 2) msg.game.hint = hintOf(data.games[id]);
+  changed(key, msg, 'game');
+  setTimeout(nextStep, GAME_STEP_MS, key, id).unref();
+}
 
 const emojiView = () => data.emojis.map((e) => ({ name: e.name, image: e.image }));
 const online = (id) => (streams.get(id)?.size ?? 0) > 0;
@@ -286,7 +422,7 @@ function notify(to, topic, make, still = () => true) {
     p.last = Date.now();
     if (p.waiting && p.still()) deliver(to, p.make());
     p.waiting = false;
-  }, p.last + PUSH_GAP - now);
+  }, p.last + PUSH_GAP - now).unref();
 }
 
 /** An extension request as `viewer` sees it: admins see who asked and why, others only that they asked. */
@@ -696,11 +832,8 @@ async function handleParty(req, res, me, parts) {
     const text = typeof b.text === 'string' ? b.text.trim() : '';
     if (!text) return send(res, 400, { error: 'Write something first' });
     if (text.length > MAX_TEXT) return send(res, 400, { error: `Messages are at most ${MAX_TEXT} characters` });
-    const now = Date.now();
-    const recent = (sent.get(me) ?? []).filter((t) => now - t < 60_000);
-    if (recent.length >= MESSAGES_PER_MINUTE) return send(res, 429, { error: 'Slow down a little' });
-    sent.set(me, [...recent, now]);
-    const message = { id: randomUUID(), from: me, text, at: now };
+    if (!maySend(me)) return send(res, 429, { error: 'Slow down a little' });
+    const message = { id: randomUUID(), from: me, text, at: Date.now() };
     emitParty(p, { type: 'party-chat', id: p.id, message });
     return send(res, 200, { message });
   }
@@ -729,6 +862,7 @@ export async function handleSocial(req, res, path) {
         openReports: req.user?.admin ? data.reports.filter((r) => r.status === 'open').length : 0,
         openExtensionRequests: req.user?.admin ? data.extensionRequests.filter((r) => r.status === 'open').length : 0,
         emojis: emojiView(),
+        plans: plansOf(me),
         // watch parties you're invited to and not in
         invites: (sweepParties(), [...parties.values()].filter((p) => p.invited.has(me) && !p.members.has(me)).map(partyView)),
       });
@@ -1119,6 +1253,49 @@ export async function handleSocial(req, res, path) {
       return send(res, 200, { emojis: emojiView() });
     }
 
+    if (parts[0] === 'badges' && m === 'GET') {
+      const u = accounts().find((x) => x.id === parts[1]);
+      if (!u) return send(res, 404, { error: 'No such account' });
+      return send(res, 200, { badges: badgesOf(u.name, data.wins[u.id]) });
+    }
+
+    if ((parts[0] === 'plan' || parts[0] === 'game') && parts.length === 1 && m === 'POST') {
+      const b = await readJson(req);
+      const to = b.to === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.to)?.id;
+      if (!to) return send(res, 404, { error: 'No such account' });
+      const base = { id: randomUUID(), from: me };
+      if (parts[0] === 'plan') {
+        const series = cleanSeries(b.series);
+        const when = Number(b.when);
+        if (!series) return send(res, 400, { error: 'Choose what to watch' });
+        if (!(when > Date.now() && when < Date.now() + 366 * 864e5)) return send(res, 400, { error: 'Choose a time to come, within a year' });
+        const note = typeof b.note === 'string' ? b.note.trim().slice(0, 200) : '';
+        if (!maySend(me)) return send(res, 429, { error: 'Slow down a little' });
+        const message = { ...base, text: `Watch ${series.title} together${note ? `: ${note}` : ''}`, at: Date.now(), plan: { series, when, going: { [me]: true }, told: when - Date.now() <= REMIND_MS ? 1 : 0 } };
+        post(me, to, message);
+        return send(res, 200, { message });
+      }
+      const key = convKey(me, to);
+      if (runningGame(key) || starting.has(key)) return send(res, 400, { error: "There's a cover to guess already" });
+      if (!maySend(me)) return send(res, 429, { error: 'Slow down a little' });
+      starting.add(key);
+      try {
+        const c = await pickCover();
+        if (!c) return send(res, 400, { error: 'No cover to guess: nobody here has a series whose cover can be shown' });
+        const image = randomUUID().replaceAll('-', '');
+        mkdirSync(IMAGES(), { recursive: true });
+        writeFileSync(imageFile(image), c.body);
+        data.images[image] = { owner: me, type: c.type, at: Date.now(), size: c.body.length, used: key };
+        data.games[base.id] = c.title;
+        const message = { ...base, text: 'Guess the cover! Write its title here.', at: Date.now(), game: { image, step: 0 } };
+        post(me, to, message);
+        setTimeout(nextStep, GAME_STEP_MS, key, base.id).unref();
+        return send(res, 200, { message });
+      } finally {
+        starting.delete(key);
+      }
+    }
+
     // a message of yours, or a reaction to one
     if (parts[0] === 'messages' && parts.length >= 2) {
       const raw = parts[2] && m === 'POST' ? await readJson(req) : {};
@@ -1133,9 +1310,25 @@ export async function handleSocial(req, res, path) {
       if (parts.length === 2 && m === 'DELETE') {
         if (msg.from !== me) return send(res, 403, { error: 'You can delete only your own messages' });
         list.splice(list.indexOf(msg), 1);
-        dropImage(msg.image);
+        dropMessageFiles(msg);
         save();
         for (const [id, w] of convPeople(key)) emit(id, { type: 'message-deleted', with: w, id: msg.id });
+        return send(res, 200, { ok: true });
+      }
+
+      if (parts[2] === 'pin' && m === 'POST') {
+        if (raw.pinned && !msg.pinned && list.filter((x) => x.pinned).length >= MAX_PINS) return send(res, 400, { error: `At most ${MAX_PINS} pinned messages` });
+        if (raw.pinned) msg.pinned = { by: me, at: Date.now() };
+        else delete msg.pinned;
+        changed(key, msg, 'pinned');
+        return send(res, 200, { ok: true });
+      }
+
+      if (parts[2] === 'going' && m === 'POST') {
+        if (!msg.plan) return send(res, 400, { error: "That isn't a planned watch party" });
+        if (typeof raw.going === 'boolean') msg.plan.going[me] = raw.going;
+        else delete msg.plan.going[me];
+        changed(key, msg, 'plan');
         return send(res, 200, { ok: true });
       }
 
@@ -1194,9 +1387,7 @@ export async function handleSocial(req, res, path) {
       const to = b.to === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.to)?.id;
       if (!to) return send(res, 404, { error: 'No such account' });
       const now = Date.now();
-      const recent = (sent.get(me) ?? []).filter((t) => now - t < 60_000);
-      if (recent.length >= MESSAGES_PER_MINUTE) return send(res, 429, { error: 'Slow down a little' });
-      sent.set(me, [...recent, now]);
+      if (!maySend(me)) return send(res, 429, { error: 'Slow down a little' });
       const key = convKey(me, to);
       const message = { id: randomUUID(), from: me, text, at: now };
       if (poll) message.poll = poll;
@@ -1206,30 +1397,17 @@ export async function handleSocial(req, res, path) {
       }
       const mentions = to === EVERYONE ? mentionsIn(text, me) : [];
       if (mentions.length) message.mentions = mentions;
-      const list = (data.messages[key] ??= []);
+      const list = data.messages[key] ?? [];
       // a reply carries a short copy of what it answers (in the same conversation), shown even if that one goes
       if (typeof b.replyTo === 'string') {
         const orig = list.find((x) => x.id === b.replyTo);
         if (!orig) return send(res, 404, { error: 'The message you replied to is gone' });
         message.reply = { id: orig.id, from: orig.from, text: messageText(orig).slice(0, 200) };
       }
-      list.push(message);
-      if (list.length > KEEP_MESSAGES) for (const old of list.splice(0, list.length - KEEP_MESSAGES)) dropImage(old.image);
-      (data.reads[me] ??= {})[key] = now;
-      save();
-      if (to === EVERYONE) {
-        for (const id of streams.keys()) emit(id, { type: 'message', with: EVERYONE, message });
-        for (const u of accounts()) {
-          if (u.id === me) continue;
-          // someone mentioned is told so (muted or not), instead of the usual "new message"
-          if (mentions.includes(u.id)) notifyMention(u.id, message);
-          else notifyMessage(u.id, EVERYONE, key, message);
-        }
-      } else {
-        emit(to, { type: 'message', with: me, message });
-        emit(me, { type: 'message', with: to, message });
-        notifyMessage(to, me, key, message);
-      }
+      post(me, to, message);
+      // the title of the cover on show?
+      const game = runningGame(key);
+      if (game && text && isTitle(text, data.games[game.id])) endGame(key, game, me);
       return send(res, 200, { message });
     }
 
