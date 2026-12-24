@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../db';
 import { nextEpisode, refreshAnime, sortEpisodes, upsertAnime, watchPath } from '../lib/anime';
-import { animeSeriesOf, answerPlan, getScores, imageUrl, messagePreview, personById, personName, pinMessage, planParty, startGame, useSocial, type Message, type SharedSeries } from '../lib/social';
+import { animeSeriesOf, answerPlan, getScores, imageUrl, messagePreview, personById, personName, pinMessage, planParty, startGame, useSocial, type Message, type Score, type SharedSeries } from '../lib/social';
 import { errorMessage, toast } from '../lib/store';
 import type { SAnime } from '../sources/anime';
 import { Cover } from './manga';
@@ -172,17 +172,19 @@ export function GameView({ m, me, withId }: { m: Message; me: string; withId: st
   const [busy, setBusy] = useState(false);
   const [scores, setScores] = useState(false);
   const g = m.game!;
+  const character = g.kind === 'character';
   // only under the newest game
   const last = s.threads[withId]?.filter((x) => x.game).at(-1)?.id === m.id;
   return (
     <div className="poll game">
       {/* shortcut: blurred here, so someone who digs can see it; blur it on the server if people cheat */}
       <div className="game-cover">
-        <img src={imageUrl(g.image)} alt={g.done ? (g.title ?? '') : 'A blurred cover'} draggable={false} style={{ filter: g.done ? 'none' : `blur(${BLUR[g.step] ?? 5}px)` }} />
+        <img src={imageUrl(g.image)} alt={g.done ? (g.title ?? '') : `A blurred ${character ? 'character' : 'cover'}`} draggable={false} style={{ filter: g.done ? 'none' : `blur(${BLUR[g.step] ?? 5}px)` }} />
       </div>
       {g.done ? (
         <>
           <b>{g.title}</b>
+          {g.from && <span className="small-text">from {g.from}</span>}
           <div className="poll-foot small-text">
             {g.winner && <Icon name="trophy" />}
             <span>{g.winner ? `${g.winner === me ? 'You' : personName(personById(g.winner))} got it` : 'Nobody got it'}</span>
@@ -193,7 +195,7 @@ export function GameView({ m, me, withId }: { m: Message; me: string; withId: st
                 disabled={busy}
                 onClick={() => {
                   setBusy(true);
-                  startGame(withId).catch(say).finally(() => setBusy(false));
+                  startGame(withId, g.kind).catch(say).finally(() => setBusy(false));
                 }}
               >
                 Another one
@@ -207,21 +209,26 @@ export function GameView({ m, me, withId }: { m: Message; me: string; withId: st
           </div>
         </>
       ) : (
-        <span className="small-text">{g.hint ? <code className="game-hint">{g.hint}</code> : 'It gets clearer with time'}</span>
+        <span className="small-text">
+          {g.hint ? <code className="game-hint">{g.hint}</code> : 'It gets clearer with time'}
+          {g.from && <span style={{ display: 'block' }}>from {g.from}</span>}
+        </span>
       )}
-      {scores && <ScoresDialog onClose={() => setScores(false)} />}
+      {scores && <ScoresDialog kind={g.kind} onClose={() => setScores(false)} />}
     </div>
   );
 }
 
-/** Who guessed the most covers, on the whole server. The same number shares a place. */
-export function ScoresDialog({ onClose }: { onClose: () => void }) {
+/** Who guessed the most covers or characters, on the whole server. The same number shares a place. */
+export function ScoresDialog({ kind, onClose }: { kind?: 'character'; onClose: () => void }) {
   const s = useSocial();
-  const [list, setList] = useState<{ id: string; wins: number }[] | null>(null);
-  useEffect(() => void getScores().then(setList, (e) => (say(e), onClose())), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [game, setGame] = useState(kind);
+  const [all, setAll] = useState<{ scores: Score[]; characters?: Score[] } | null>(null);
+  const list = all && (game ? (all.characters ?? []) : all.scores);
+  useEffect(() => void getScores().then(setAll, (e) => (say(e), onClose())), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Dialog
-      title="Guess the cover"
+      title="Scoreboard"
       small
       flush
       onClose={onClose}
@@ -231,8 +238,15 @@ export function ScoresDialog({ onClose }: { onClose: () => void }) {
         </button>
       }
     >
+      <div className="chips" style={{ padding: '0 24px 12px' }}>
+        {([undefined, 'character'] as const).map((k) => (
+          <button key={k ?? 'cover'} type="button" className={`chip${game === k ? ' selected' : ''}`} aria-pressed={game === k} onClick={() => setGame(k)}>
+            {k ? 'Characters' : 'Covers'}
+          </button>
+        ))}
+      </div>
       {!list ? null : !list.length ? (
-        <p className="muted center">Nobody has guessed a cover yet.</p>
+        <p className="muted center">Nobody has guessed a {game ?? 'cover'} yet.</p>
       ) : (
         list.map((x) => {
           const place = list.findIndex((y) => y.wins === x.wins) + 1;

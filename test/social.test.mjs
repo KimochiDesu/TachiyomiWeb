@@ -29,7 +29,7 @@ const { commitChanges, storeFor } = await import('../server/sync.mjs');
 const { onNotification } = await import('../server/updater.mjs');
 const { badgeArt } = await import('../server/badgeart.mjs');
 const { countLibrary } = await import('../server/badges.mjs');
-const { hintOf, isTitle } = await import('../server/covergame.mjs');
+const { hintOf, isName, isTitle } = await import('../server/covergame.mjs');
 const { handleSequels, runSequels } = await import('../server/sequels.mjs');
 const told = [];
 onNotification((name, n) => told.push(`${name}: ${n.title}`));
@@ -223,4 +223,39 @@ test('announcements: from admins, until each person closes it', async () => {
   assert.deepEqual(await call('ann', 'GET', '/__social/announcement'), { status: 200, text: 'Restart at ten', closed: 1, people: 3 });
   await post('ann', '/announcement', { text: '' });
   assert.equal((await call('cy', 'GET', '/__social/state')).announcement, null);
+});
+
+test('guess the character: any of their names, in either order', () => {
+  for (const g of ['luffy', 'Monkey D. Luffy', 'monkey d luffy']) assert.ok(isName(g, 'Monkey D. Luffy'), g);
+  assert.ok(isName('Lawliet L', 'L Lawliet'));
+  assert.ok(!isName('d', 'Monkey D. Luffy') && !isName('zoro', 'Monkey D. Luffy'));
+});
+
+test('a line about yourself, forwarding, and a picture for a group', async () => {
+  assert.equal((await post('bo', '/status', { text: 'x'.repeat(81) })).status, 400);
+  await post('bo', '/status', { text: '  Reading   One Piece ' });
+  assert.equal((await call('ann', 'GET', '/__social/state')).people.find((p) => p.id === 'b1').status, 'Reading One Piece');
+  await post('bo', '/status', { text: '' });
+  assert.equal((await call('ann', 'GET', '/__social/state')).people.find((p) => p.id === 'b1').status, '');
+
+  const upload = async (as) => (await (await fetch(`http://127.0.0.1:${srv.address().port}/__social/images`, { method: 'POST', headers: { 'x-as': as }, body: Buffer.from(png, 'base64') })).json()).id;
+  const image = await upload('ann');
+  const { message } = await post('ann', '/messages', { to: 'b1', text: 'Look', image });
+  // only by someone who can read it, and with a picture of its own
+  assert.equal((await post('cy', '/forward', { with: 'a1', id: message.id, to: 'b1' })).status, 404);
+  const sent = (await post('bo', '/forward', { with: 'a1', id: message.id, to: 'c1' })).message;
+  assert.deepEqual([sent.text, sent.forwarded, sent.from], ['Look', true, 'b1']);
+  assert.notEqual(sent.image, image);
+  await call('ann', 'DELETE', `/__social/messages/${message.id}?with=b1`);
+  const seen = await fetch(`http://127.0.0.1:${srv.address().port}/__social/images/${sent.image}`, { headers: { 'x-as': 'cy' } });
+  assert.equal(seen.status, 200);
+  await seen.arrayBuffer();
+
+  const { group } = await post('ann', '/groups', { name: 'Pictures', members: ['b1'] });
+  assert.equal((await post('bo', `/groups/${group.id}`, { image: await upload('bo') })).status, 403);
+  assert.equal((await post('ann', `/groups/${group.id}`, { image: sent.image })).status, 400);
+  const own = await upload('ann');
+  assert.equal((await post('ann', `/groups/${group.id}`, { image: own })).group.image, own);
+  assert.equal((await post('ann', `/groups/${group.id}`, { image: null })).group.image, undefined);
+  assert.ok(!existsSync(join(dir, 'sync', 'social-images', own)));
 });

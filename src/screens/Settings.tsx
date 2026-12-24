@@ -14,7 +14,7 @@ import { accountStore } from '../lib/account';
 import AccountSettings from './AccountSettings';
 import { TrackingSettings } from '../components/Tracking';
 import { runnerStore } from '../sources/runner';
-import { COLOR_SCHEMES } from '../theme';
+import { COLOR_SCHEMES, schemeOf } from '../theme';
 import { LanguagesDialog } from './Browse';
 import { SwitchRow } from './Library';
 
@@ -118,7 +118,7 @@ function Pref({ title, sub, onClick, icon }: { title: string; sub?: ReactNode; o
 
 function Appearance() {
   const st = useSettings();
-  const scheme = (id: string) => COLOR_SCHEMES[id];
+  const scheme = (id: string) => schemeOf(id, st.customColor);
   const dark = document.documentElement.dataset.theme !== 'light';
   return (
     <>
@@ -137,7 +137,7 @@ function Appearance() {
         ))}
       </div>
       <div style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '8px 16px 16px' }}>
-        {Object.keys(COLOR_SCHEMES).map((id) => {
+        {[...Object.keys(COLOR_SCHEMES), 'custom'].map((id) => {
           const p = dark ? scheme(id).dark : scheme(id).light;
           const bg = dark && st.amoled ? '#000' : p[6];
           const selected = st.colorScheme === id;
@@ -180,7 +180,17 @@ function Appearance() {
           );
         })}
       </div>
+      {st.colorScheme === 'custom' && (
+        <label className="row" style={{ cursor: 'pointer' }}>
+          <div className="body">
+            <div className="primary-text">Your color</div>
+            <div className="secondary-text wrap">The rest of the theme is made from it, so text stays readable whatever you pick</div>
+          </div>
+          <input type="color" className="color-pick" value={st.customColor} onChange={(e) => setSettings({ customColor: e.target.value })} />
+        </label>
+      )}
       <SwitchRow label="Pure black dark mode" value={st.amoled} onChange={(v) => setSettings({ amoled: v })} />
+      <SwitchRow label="Color series pages by their cover" value={st.coverColors} onChange={(v) => setSettings({ coverColors: v })} />
       <Header>Timestamps</Header>
       <SwitchRow label="Relative timestamps" sub='"Yesterday" instead of the date' value={st.relativeTime} onChange={(v) => setSettings({ relativeTime: v })} />
       <ListPref

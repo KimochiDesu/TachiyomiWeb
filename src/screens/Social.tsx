@@ -36,12 +36,13 @@ import {
 import { Avatar } from './AccountSettings';
 import { EmojiGlyph, EmojiPicker } from '../components/EmojiPicker';
 import { loadEmoji, onlyEmoji, rememberEmoji, replaceShortcodes, searchEmoji, useEmojiData } from '../lib/emoji';
-import { deleteMessage, editMessage, imageUrl, pinMessage, reactToMessage, startGame, uploadImage, type Message } from '../lib/social';
+import { deleteMessage, draftOf, draftStore, editMessage, imageUrl, pinMessage, reactToMessage, setDraft, startGame, uploadImage, type Message } from '../lib/social';
 import { GroupDialog, NewGroupDialog } from '../components/Groups';
 import { GameView, MessagesDialog, PinnedBar, PlanDialog, PlanView, ScoresDialog } from '../components/ChatExtras';
 import { PollDialog, PollView } from '../components/Poll';
 import { CommentFeed } from '../components/CommentFeed';
-import { PersonAvatar, Reactions, reportStore, RichText, showProfile } from '../components/SocialBits';
+import { ForwardDialog } from '../components/ForwardDialog';
+import { GroupIcon, PersonAvatar, Reactions, reportStore, RichText, showProfile } from '../components/SocialBits';
 
 type Tab = 'foryou' | 'chat' | 'comments' | 'sent';
 
@@ -349,6 +350,19 @@ function Chat() {
   };
   useFullScreenChat(!!current);
   const conv = (id: string) => s.conversations.find((c) => c.with === id);
+  const drafts = draftStore.use();
+  /** under a name in the list: what you were writing there, else the last message */
+  const last = (id: string, none: string) => {
+    const draft = id !== current && drafts[`${s.me}|${id}`];
+    if (draft)
+      return (
+        <>
+          <span className="draft-mark">Draft:</span> {draft}
+        </>
+      );
+    const c = conv(id);
+    return c ? preview(c.last, s.me) : none;
+  };
   useEffect(() => {
     if (current) openThread(current).catch((e) => toast(errorMessage(e)));
     return () => closeThread();
@@ -382,12 +396,8 @@ function Chat() {
       {newGroup && <NewGroupDialog onClose={() => setNewGroup(false)} onMade={select} />}
       <PersonRow
         title="Everyone"
-        sub={conv(EVERYONE) ? preview(conv(EVERYONE)!.last, s.me) : 'Everyone on this server'}
-        lead={
-          <span className="everyone-icon">
-            <Icon name="groups" />
-          </span>
-        }
+        sub={last(EVERYONE, 'Everyone on this server')}
+        lead={<GroupIcon />}
         unread={conv(EVERYONE)?.unread}
         mentions={conv(EVERYONE)?.mentions}
         active={current === EVERYONE}
@@ -399,12 +409,8 @@ function Chat() {
         <PersonRow
           key={g.id}
           title={g.name}
-          sub={conv(g.id) ? preview(conv(g.id)!.last, s.me) : `${g.members.length} ${g.members.length === 1 ? 'person' : 'people'}`}
-          lead={
-            <span className="everyone-icon group">
-              <Icon name="group" />
-            </span>
-          }
+          sub={last(g.id, `${g.members.length} ${g.members.length === 1 ? 'person' : 'people'}`)}
+          lead={<GroupIcon group={g} />}
           unread={conv(g.id)?.unread}
           mentions={conv(g.id)?.mentions}
           active={current === g.id}
@@ -417,7 +423,8 @@ function Chat() {
         <PersonRow
           key={p.id}
           title={personName(p)}
-          sub={conv(p.id) ? preview(conv(p.id)!.last, s.me) : lastSeenText(p)}
+          note={p.status}
+          sub={last(p.id, lastSeenText(p))}
           lead={<PersonAvatar person={p} />}
           unread={conv(p.id)?.unread}
           active={current === p.id}
@@ -433,7 +440,7 @@ function Chat() {
   return (
     <div className={`chat-layout${current ? ' has-thread' : ''}`}>
       {list}
-      {current ? <Thread withId={current} onBack={() => select(null)} /> : <div className="chat-placeholder muted">Pick someone to chat with.</div>}
+      {current ? <Thread key={current} withId={current} onBack={() => select(null)} /> : <div className="chat-placeholder muted">Pick someone to chat with.</div>}
     </div>
   );
 }
@@ -456,6 +463,7 @@ function preview(m: { from: string; text: string }, me: string) {
 
 function PersonRow({
   title,
+  note,
   sub,
   lead,
   unread,
@@ -466,7 +474,9 @@ function PersonRow({
   onClick,
 }: {
   title: string;
-  sub: string;
+  /** their line about themselves */
+  note?: string;
+  sub: React.ReactNode;
   lead: React.ReactNode;
   unread?: number;
   mentions?: number;
@@ -486,6 +496,7 @@ function PersonRow({
               <Icon name="notifications_off" className="muted-icon" />
             </span>
           )}
+          {note && <span className="person-line">{note}</span>}
         </div>
         <div className="secondary-text">{sub}</div>
       </div>
@@ -540,15 +551,17 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   // read receipts: under the newest of my messages they've read
   const seenId = shared || !messages ? undefined : [...messages].reverse().find((m) => m.from === s.me && m.at <= theirRead)?.id;
   const lastMine = messages ? [...messages].reverse().find((m) => m.from === s.me)?.id : undefined;
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => draftOf(withId));
+  // where you left off: how many were unread when it opened (the server is told they're read at once)
+  const [unreadThen] = useState(() => s.conversations.find((c) => c.with === withId)?.unread ?? 0);
+  const [firstNew, setFirstNew] = useState<string>();
+  const [forward, setForward] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   useEffect(() => {
-    setReplyTo(null);
-    setEditing(null);
-    setGroupOpen(false);
-  }, [withId]);
+    if (!editing) setDraft(withId, text);
+  }, [text, editing, withId]);
   const edit = (m: Message) => {
     setReplyTo(null);
     setPicture(null);
@@ -558,7 +571,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   };
   const stopEditing = () => {
     setEditing(null);
-    setText('');
+    setText(draftOf(withId));
   };
   const canEdit = (m: Message) => m.from === s.me && !m.poll && !m.plan && !m.game;
   const end = useRef<HTMLDivElement>(null);
@@ -632,9 +645,19 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
       box.current?.setSelectionRange(at, at);
     });
   };
+  const loaded = !!messages;
+  useEffect(() => {
+    if (unreadThen) setFirstNew(messages?.filter((m) => m.from !== s.me).at(-unreadThen)?.id ?? messages?.[0]?.id);
+  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
   }, [messages?.length]);
+  // more than fits: start where you left off instead of at the end
+  useEffect(() => {
+    const el = scroller.current;
+    const line = el?.querySelector('.new-line');
+    if (el && line && line.getBoundingClientRect().top < el.getBoundingClientRect().top) line.scrollIntoView({ block: 'start' });
+  }, [firstNew]);
   // the keyboard opening makes the list shorter, and pictures make it longer once they load: the newest messages
   // stay in view if they were
   const scroller = useRef<HTMLDivElement>(null);
@@ -699,9 +722,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
       <div className="chat-thread-head">
         <IconButton icon="arrow_back" label="Back" onClick={onBack} />
         {shared ? (
-          <span className={`everyone-icon${group ? ' group' : ''}`}>
-            <Icon name={group ? 'group' : 'groups'} />
-          </span>
+          <GroupIcon group={group} />
         ) : (
           <PersonAvatar person={other} size={32} />
         )}
@@ -716,7 +737,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
             ) : group ? (
               `${group.members.length} ${group.members.length === 1 ? 'person' : 'people'}, ${s.people.filter((p) => p.online && group.members.includes(p.id)).length} online`
             ) : other ? (
-              lastSeenText(other)
+              [lastSeenText(other), other.status].filter(Boolean).join(' · ')
             ) : (
               ''
             )}
@@ -758,6 +779,11 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                   <span>{dayLabel(m.at)}</span>
                 </div>
               )}
+              {m.id === firstNew && (
+                <div className="day-sep new-line" role="separator">
+                  <span>New messages</span>
+                </div>
+              )}
               <div id={`msg-${m.id}`} className={`bubble-row${mine ? ' mine' : ''}`}>
                 <div className="bubble-stack">
                   <div
@@ -765,6 +791,11 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                     title={new Date(m.at).toLocaleString()}
                   >
                     {showName && <div className="bubble-name">{personName(personById(m.from))}</div>}
+                    {m.forwarded && (
+                      <div className="bubble-forwarded">
+                        <Icon name="forward" /> Forwarded
+                      </div>
+                    )}
                     {m.reply && (
                       <button
                         type="button"
@@ -811,6 +842,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                     onClick={(e) => setReactPicker({ id: m.id, anchor: (e.currentTarget as HTMLElement).getBoundingClientRect() })}
                   />
                   <IconButton icon={m.pinned ? 'keep_off' : 'keep'} label={m.pinned ? 'Unpin' : 'Pin'} onClick={() => pinMessage(withId, m.id, !m.pinned).catch((err) => toast(errorMessage(err)))} />
+                  {!m.poll && !m.plan && !m.game && <IconButton icon="forward" label="Forward" onClick={() => setForward(m)} />}
                   {canEdit(m) && <IconButton icon="edit" label="Edit this message" onClick={() => edit(m)} />}
                   {mine ? (
                     <IconButton
@@ -849,11 +881,13 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
             { label: 'Poll', icon: 'ballot', onClick: () => setNewPoll(true) },
             { label: 'Plan a watch party', icon: 'event', onClick: () => setNewPlan(true) },
             { label: 'Guess the cover', icon: 'stadia_controller', onClick: () => startGame(withId).catch((err) => toast(errorMessage(err))) },
-            { label: 'Cover scoreboard', icon: 'leaderboard', onClick: () => setScores(true) },
+            { label: 'Guess the character', icon: 'person_search', onClick: () => startGame(withId, 'character').catch((err) => toast(errorMessage(err))) },
+            { label: 'Scoreboard', icon: 'leaderboard', onClick: () => setScores(true) },
           ]}
         />
       )}
       {scores && <ScoresDialog onClose={() => setScores(false)} />}
+      {forward && <ForwardDialog m={forward} withId={withId} onClose={() => setForward(null)} />}
       {list && (
         <MessagesDialog
           pinned={list === 'pinned'}

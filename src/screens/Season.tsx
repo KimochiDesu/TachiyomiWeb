@@ -2,18 +2,19 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { MangaCard, MangaGrid } from '../components/manga';
-import { NextEpisode, TrailerDialog } from '../components/SeriesExtras';
+import { Cover, MangaCard, MangaGrid } from '../components/manga';
+import { NextEpisode, RemindButton, TrailerDialog } from '../components/SeriesExtras';
 import { Dialog, Empty, Icon, IconButton, OverflowMenu, Spinner, TopBar } from '../components/ui';
 import { db } from '../db';
 import { foldTitle, FORMAT, getSeason, inText, moveSeason, seasonName, seasonOf, SEASONS, type Season, type Show } from '../lib/anilist';
 import { animePath } from '../lib/anime';
+import { loadReminders, reminderStore, setReminder } from '../lib/reminders';
 import { errorMessage } from '../lib/store';
 import { useSettings } from '../settings';
 
-type Kind = 'all' | 'tv' | 'movies' | 'library';
+type Kind = 'all' | 'tv' | 'movies' | 'library' | 'reminders';
 type Sort = 'popular' | 'score' | 'next';
-const KINDS: Record<Kind, string> = { all: 'All', tv: 'Series', movies: 'Movies', library: 'In my library' };
+const KINDS: Record<Kind, string> = { all: 'All', tv: 'Series', movies: 'Movies', library: 'In my library', reminders: 'Reminders' };
 const SORTS: Record<Sort, string> = { popular: 'Most popular', score: 'Best rated', next: 'Next episode' };
 
 export default function SeasonScreen() {
@@ -25,7 +26,9 @@ export default function SeasonScreen() {
   const at = SEASONS.includes(s as Season) && Number(y) ? { year: Number(y), season: s as Season } : now;
   const key = `${at.year}-${at.season}`;
   const [loaded, setLoaded] = useState<{ key: string; items?: Show[]; error?: string }>();
-  const [kind, setKind] = useState<Kind>('all');
+  const [kind, setKind] = useState<Kind>(params.get('list') === 'reminders' ? 'reminders' : 'all');
+  const reminders = reminderStore.use();
+  useEffect(() => void loadReminders(), []);
   const [sort, setSort] = useState<Sort>('popular');
   const [open, setOpen] = useState<Show | null>(null);
   const [retry, setRetry] = useState(0);
@@ -71,13 +74,43 @@ export default function SeasonScreen() {
         }
       />
       <div className="chip-row">
-        {(Object.keys(KINDS) as Kind[]).map((k) => (
+        {(Object.keys(KINDS) as Kind[]).filter((k) => k !== 'reminders' || reminders).map((k) => (
           <button key={k} className={`chip${k === kind ? ' selected' : ''}`} aria-pressed={k === kind} onClick={() => setKind(k)}>
             {KINDS[k]}
+            {k === 'reminders' && !!reminders?.length && ` (${reminders.length})`}
           </button>
         ))}
       </div>
-      {!cur ? (
+      {kind === 'reminders' ? (
+        !reminders?.length ? (
+          <Empty message="No reminders yet. Open an anime that's airing or about to, and press Tell me when it airs." />
+        ) : (
+          <div className="list container" style={{ maxWidth: 820 }}>
+            {reminders.map((r) => {
+              const path = r.names.map((n) => mine?.get(n)).find(Boolean);
+              return (
+                <div key={r.id} className="row share-row" role="button" tabIndex={0} onClick={() => nav(path ? animePath(path) : `/anime/search?${new URLSearchParams({ q: r.title })}`)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && e.currentTarget.click()}>
+                  <Cover src={r.cover ?? undefined} className="cover share-cover" />
+                  <div className="body">
+                    <div className="primary-text" style={{ whiteSpace: 'normal' }}>
+                      {r.title}
+                    </div>
+                    <div className="secondary-text small-text wrap">{r.next ? <NextEpisode next={r.next} /> : 'No date yet for the next episode'}</div>
+                  </div>
+                  <IconButton
+                    icon="notifications_off"
+                    label={`No more reminders for ${r.title}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void setReminder(r, false);
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : !cur ? (
         <Spinner />
       ) : cur.error ? (
         <Empty message={cur.error}>
@@ -144,6 +177,7 @@ function ShowDialog({ show, library, onClose, onGo }: { show: Show; library?: st
               <Icon name="smart_display" /> Trailer
             </button>
           )}
+          <RemindButton show={show} />
         </div>
       </div>
       <div className="chips" style={{ margin: '12px 0' }}>

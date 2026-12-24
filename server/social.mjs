@@ -22,15 +22,18 @@
 //                                            has the coming ones as plans: [{ with, message }]
 //   POST   /__social/game                    { to: userId|'everyone' }  Guess the cover (server/covergame.mjs): a message
 //                                            with game: { image, step, hint?, title?, winner?, done? }. The picture gets
-//                                            clearer with every step; the first message with the title wins
+//                                            clearer with every step; the first message with the title wins.
+//                                            kind 'character': one of the main characters of a series, by name
 //   GET    /__social/badges/<userId>         server/badges.mjs
-//   GET    /__social/scores                  covers guessed, best first { scores: [{ id, wins }] }
+//   GET    /__social/scores                  covers and characters guessed, best first { scores: [{ id, wins }], characters }
+//   POST   /__social/forward                 { with, id, to }  a message sent on to another conversation
+//   POST   /__social/status                  { text }  a line about yourself, for everyone (event 'status')
 //   PATCH  /__social/messages/<id>           { with, text }  your own message (it's marked as edited)
 //   (a change to a message's text, pinned, plan or game: event 'message-changed' { with, id, patch })
 //   POST   /__social/groups                  { name, members: [userId] }  a group chat: { group: { id, name, owner, members } }.
 //                                            Its id is used like a person's: with, to
-//   POST   /__social/groups/<id>             { name?, add?: [userId], remove?: [userId] }  anyone in it adds people and
-//                                            leaves; its owner renames it and removes people (event 'groups'). The last
+//   POST   /__social/groups/<id>             { name?, image?, add?: [userId], remove?: [userId] }  anyone in it adds people
+//                                            and leaves; its owner renames it, removes people and sets its picture (event 'groups'). The last
 //                                            one leaving deletes it
 //   POST   /__social/favorites               { series: [series] }  up to 6 on your profile; given with the badges
 //   POST   /__social/announcement            admins: { text }  shown on every page of the website until someone closes it, and
@@ -78,13 +81,13 @@
 // other person's id or 'everyone', and given in /state, so the website and the app share them.
 // Accounts are referred to by their id, which stays the same when an account is renamed.
 // Kept in <SYNC_DATA>/social.json. Needs accounts: without them there's nobody to share with.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { listUsers } from './users.mjs';
 import { onNotification, pushToAccount } from './updater.mjs';
 import { badgesOf } from './badges.mjs';
-import { hintOf, isTitle, pickCover } from './covergame.mjs';
+import { hintOf, isName, isTitle, pickCharacter, pickCover } from './covergame.mjs';
 import { imageType, isAnimated, readBody } from './account.mjs';
 
 const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'social.json');
@@ -110,6 +113,7 @@ const MAX_GROUPS = 50; // per person
 const MAX_GROUP_NAME = 60;
 const MAX_FAVORITES = 6;
 const MAX_ANNOUNCEMENT = 500;
+const MAX_STATUS = 80;
 const MAX_ITEMS = 50;
 const KEEP_SHARES = 300; // per person
 const KEEP_MESSAGES = 500; // per conversation
@@ -169,16 +173,20 @@ function load() {
   data.emojis ??= [];
   /** covers guessed: userId -> how many */
   data.wins ??= {};
+  /** characters guessed, the same way */
+  data.characterWins ??= {};
   /** group chats: id ("g-…", also the key of its messages) -> { id, name, owner, members: [userId], at } */
   data.groups ??= {};
   /** on people's profiles: userId -> [series] */
   data.favorites ??= {};
+  /** a line about themselves, on their profile and in the chat list: userId -> text */
+  data.statuses ??= {};
   /** { id, text, by, at, seen: [userId] } */
   data.announcement ??= null;
-  /** the titles of the cover games still running: message id -> title */
+  /** the answers of the games still running: message id -> title, or { title, from } for a character */
   data.games ??= {};
   // a game cut off by a restart: over
-  for (const m of Object.values(data.messages).flat()) if (m.game && !m.game.done) Object.assign(m.game, { done: true, title: data.games[m.id] });
+  for (const m of Object.values(data.messages).flat()) if (m.game && !m.game.done) Object.assign(m.game, { done: true, ...answerOf(m.id) });
   data.games = {};
   for (const [id, t] of Object.entries(data.lastSeen)) lastSeen.set(id, t);
   return data;
@@ -352,11 +360,17 @@ export function startSocial() {
 const starting = new Set(); // conversations where a cover is being fetched
 const runningGame = (key) => (data.messages[key] ?? []).findLast((m) => m.game && !m.game.done);
 
+function answerOf(id) {
+  const a = data.games[id];
+  return typeof a === 'string' ? { title: a } : { ...a };
+}
+
 function endGame(key, msg, winner) {
-  Object.assign(msg.game, { done: true, title: data.games[msg.id], ...(winner && { winner }) });
+  Object.assign(msg.game, { done: true, ...answerOf(msg.id), ...(winner && { winner }) });
   delete msg.game.hint;
   delete data.games[msg.id];
-  if (winner) data.wins[winner] = (data.wins[winner] ?? 0) + 1;
+  const wins = msg.game.kind === 'character' ? data.characterWins : data.wins;
+  if (winner) wins[winner] = (wins[winner] ?? 0) + 1;
   changed(key, msg, 'game');
 }
 
@@ -365,8 +379,11 @@ function nextStep(key, id) {
   if (!msg || msg.game.done) return void delete data.games[id];
   if (msg.game.step + 1 >= GAME_STEPS) return endGame(key, msg);
   msg.game.step++;
-  // the first letters for the second half
-  if (msg.game.step >= GAME_STEPS / 2) msg.game.hint = hintOf(data.games[id]);
+  // the first letters for the second half, and which series a character is from
+  if (msg.game.step >= GAME_STEPS / 2) {
+    const { title, from } = answerOf(id);
+    Object.assign(msg.game, { hint: hintOf(title), ...(from && { from }) });
+  }
   changed(key, msg, 'game');
   setTimeout(nextStep, GAME_STEP_MS, key, id).unref();
 }
@@ -375,7 +392,7 @@ const emojiView = () => data.emojis.map((e) => ({ name: e.name, image: e.image }
 const online = (id) => (streams.get(id)?.size ?? 0) > 0;
 
 function person(u) {
-  return { id: u.id, name: u.name, displayName: u.displayName || '', avatar: u.avatar || 0, online: online(u.id), lastSeen: lastSeen.get(u.id) ?? 0 };
+  return { id: u.id, name: u.name, displayName: u.displayName || '', avatar: u.avatar || 0, online: online(u.id), lastSeen: lastSeen.get(u.id) ?? 0, status: data.statuses[u.id] ?? '' };
 }
 
 function emit(userId, event) {
@@ -542,7 +559,7 @@ const titleOf = (key) => (key === EVERYONE ? 'Everyone' : data.groups[key]?.name
 const target = (me, id) => (id === EVERYONE || (data.groups[id] && inConv(id, me)) ? id : accounts().find((u) => u.id === id)?.id ?? null);
 
 // ---- group chats ----
-const groupView = ({ id, name, owner, members }) => ({ id, name, owner, members });
+const groupView = ({ id, name, owner, members, image }) => ({ id, name, owner, members, image });
 const groupsOf = (me) => Object.values(data.groups).filter((g) => g.members.includes(me)).map(groupView);
 const tellGroups = (ids) => {
   save();
@@ -574,6 +591,17 @@ function handleGroups(res, me, id, b) {
   if (!name) return send(res, 400, { error: 'Give the group a name' });
   if (g.owner !== me && (name !== g.name || remove.some((x) => x !== me))) return send(res, 403, { error: `Only ${nameOf(g.owner)}, who runs this group, can do that` });
   if (full(add)) return send(res, 400, { error: `${nameOf(full(add))} is in too many groups` });
+  // a picture: one you uploaded and haven't sent; null takes it away
+  if (b.image !== undefined) {
+    if (g.owner !== me) return send(res, 403, { error: `Only ${nameOf(g.owner)}, who runs this group, can do that` });
+    const i = typeof b.image === 'string' ? data.images[b.image] : null;
+    if (b.image !== null && (!i || i.owner !== me || i.used)) return send(res, 400, { error: 'Add the picture again' });
+    dropImage(g.image);
+    if (i) {
+      i.used = id;
+      g.image = b.image;
+    } else delete g.image;
+  }
   const before = g.members;
   g.name = name;
   g.members = [...before.filter((x) => !remove.includes(x)), ...add];
@@ -581,6 +609,7 @@ function handleGroups(res, me, id, b) {
   if (!g.members.includes(g.owner)) g.owner = g.members.find((x) => known.has(x)) ?? g.members[0];
   if (!g.members.some((x) => known.has(x))) {
     for (const m of data.messages[id] ?? []) dropMessageFiles(m);
+    dropImage(g.image);
     delete data.messages[id];
     delete data.groups[id];
     for (const r of Object.values(data.reads)) delete r[id];
@@ -1340,7 +1369,19 @@ export async function handleSocial(req, res, path) {
 
     if (parts[0] === 'scores' && m === 'GET') {
       const known = new Set(accounts().map((u) => u.id));
-      return send(res, 200, { scores: Object.entries(data.wins).filter(([id]) => known.has(id)).map(([id, wins]) => ({ id, wins })).sort((a, b) => b.wins - a.wins) });
+      const best = (all) => Object.entries(all).filter(([id]) => known.has(id)).map(([id, wins]) => ({ id, wins })).sort((a, b) => b.wins - a.wins);
+      return send(res, 200, { scores: best(data.wins), characters: best(data.characterWins) });
+    }
+
+    if (parts[0] === 'status' && m === 'POST') {
+      const b = await readJson(req);
+      const text = typeof b.text === 'string' ? b.text.trim().replace(/\s+/g, ' ') : '';
+      if (text.length > MAX_STATUS) return send(res, 400, { error: `At most ${MAX_STATUS} characters` });
+      if (text) data.statuses[me] = text;
+      else delete data.statuses[me];
+      save();
+      emitAll({ type: 'status', id: me, status: text });
+      return send(res, 200, { status: text });
     }
 
     if (parts[0] === 'favorites' && m === 'POST') {
@@ -1398,18 +1439,19 @@ export async function handleSocial(req, res, path) {
         return send(res, 200, { message });
       }
       const key = convKey(me, to);
-      if (runningGame(key) || starting.has(key)) return send(res, 400, { error: "There's a cover to guess already" });
+      if (runningGame(key) || starting.has(key)) return send(res, 400, { error: "There's something to guess already" });
       if (!maySend(me)) return send(res, 429, { error: 'Slow down a little' });
       starting.add(key);
       try {
-        const c = await pickCover();
-        if (!c) return send(res, 400, { error: 'No cover to guess: nobody here has a series whose cover can be shown' });
+        const character = b.kind === 'character';
+        const c = await (character ? pickCharacter() : pickCover());
+        if (!c) return send(res, 400, { error: character ? 'No character to guess: AniList knows nobody from the series here' : 'No cover to guess: nobody here has a series whose cover can be shown' });
         const image = randomUUID().replaceAll('-', '');
         mkdirSync(IMAGES(), { recursive: true });
         writeFileSync(imageFile(image), c.body);
         data.images[image] = { owner: me, type: c.type, at: Date.now(), size: c.body.length, used: key };
-        data.games[base.id] = c.title;
-        const message = { ...base, text: 'Guess the cover! Write its title here.', at: Date.now(), game: { image, step: 0 } };
+        data.games[base.id] = character ? { title: c.title, from: c.from } : c.title;
+        const message = { ...base, text: character ? 'Who is this? Write their name here.' : 'Guess the cover! Write its title here.', at: Date.now(), game: { image, step: 0, ...(character && { kind: 'character' }) } };
         post(me, to, message);
         setTimeout(nextStep, GAME_STEP_MS, key, base.id).unref();
         return send(res, 200, { message });
@@ -1506,6 +1548,28 @@ export async function handleSocial(req, res, path) {
       }
     }
 
+    // a message sent on to another conversation: its text and a copy of its picture, without who wrote it
+    if (parts[0] === 'forward' && m === 'POST') {
+      const b = await readJson(req);
+      const from = target(me, b.with);
+      const orig = from && (data.messages[convKey(me, from)] ?? []).find((x) => x.id === b.id);
+      if (!orig) return send(res, 404, { error: 'That message is gone' });
+      if (orig.poll || orig.plan || orig.game) return send(res, 400, { error: "This one can't be forwarded" });
+      const to = target(me, b.to);
+      if (!to) return send(res, 404, { error: 'No such account' });
+      if (!maySend(me)) return send(res, 429, { error: 'Slow down a little' });
+      const message = { id: randomUUID(), from: me, text: orig.text, at: Date.now(), forwarded: true };
+      const picture = orig.image && data.images[orig.image];
+      if (picture && existsSync(imageFile(orig.image))) {
+        message.image = randomUUID().replaceAll('-', '');
+        copyFileSync(imageFile(orig.image), imageFile(message.image));
+        data.images[message.image] = { ...picture, owner: me, at: message.at, used: convKey(me, to) };
+      }
+      if (!message.text && !message.image) return send(res, 404, { error: 'That message is gone' });
+      post(me, to, message);
+      return send(res, 200, { message });
+    }
+
     if (parts[0] === 'messages' && m === 'POST') {
       const b = await readJson(req);
       const text = typeof b.text === 'string' ? b.text.trim() : '';
@@ -1545,7 +1609,7 @@ export async function handleSocial(req, res, path) {
       post(me, to, message);
       // the title of the cover on show?
       const game = runningGame(key);
-      if (game && text && isTitle(text, data.games[game.id])) endGame(key, game, me);
+      if (game && text && (game.game.kind === 'character' ? isName : isTitle)(text, answerOf(game.id).title)) endGame(key, game, me);
       return send(res, 200, { message });
     }
 

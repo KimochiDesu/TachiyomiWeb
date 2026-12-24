@@ -1,5 +1,7 @@
 // Guess the cover: a series from the libraries here whose cover everyone in a chat guesses (server/social.mjs runs it).
 // Whose library it came from is never said, and series marked as adult are left out.
+// Guess the character: the same with one of the main characters of such a series, from AniList (it gets the title only).
+import { lookSeries } from './anilist.mjs';
 import { imageType } from './account.mjs';
 import { runnerCover, safeSources } from './runner.mjs';
 import { storeFor } from './sync.mjs';
@@ -35,8 +37,14 @@ export const hintOf = (title) => title.replace(/(?<=[\p{L}\p{N}])[\p{L}\p{N}]/gu
 /** The address on the source's site: the website keeps covers as /ext/…/cover?url=<it>. */
 const coverUrl = (u) => (u.startsWith('/ext/') ? new URL(u, 'http://x').searchParams.get('url') : /^https?:/.test(u) ? u : null);
 
-/** { title, body, type }: a random series and its cover, or null when there's none to show. */
-export async function pickCover() {
+/** Whether a message is a character: the whole name in either order, or one of its names ("Luffy"). */
+export function isName(guess, name) {
+  const parts = fold(name).split(' ');
+  return [name, [...parts].reverse().join(' '), ...parts.filter((p) => p.length >= 3)].some((n) => isTitle(guess, n));
+}
+
+/** what can be shown to everyone, of all libraries: [{ kind, sourceId, title, url }] */
+async function showable() {
   const safe = await safeSources();
   const all = new Map();
   for (const u of listUsers()) {
@@ -49,7 +57,31 @@ export async function pickCover() {
       if (url && title.length <= 70 && /\p{Script=Latin}{2}/u.test(title)) all.set(`${t}:${fold(title)}`, { kind: t, sourceId: d.sourceId, title, url });
     }
   }
-  const pool = [...all.values()];
+  return [...all.values()];
+}
+
+const AVATARS = 's4.anilist.co';
+/** { title, from, body, type }: a main character and the series they're from, or null when there's none to show. */
+export async function pickCharacter() {
+  const pool = await showable();
+  // titles AniList doesn't know, and characters without a picture: a few tries
+  for (let i = 0; i < 8 && pool.length; i++) {
+    const [s] = pool.splice(Math.floor(Math.random() * pool.length), 1);
+    const show = await lookSeries(s.kind, s.title);
+    const main = (show?.characters ?? []).filter((c) => c.main && c.portrait && !c.portrait.endsWith('/default.jpg') && URL.parse(c.portrait)?.host === (process.env.ANILIST_IMAGES ?? AVATARS));
+    if (!main.length || show.genres.some((g) => ADULT.test(g))) continue;
+    const c = main[Math.floor(Math.random() * main.length)];
+    const r = await fetch(c.portrait, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    const body = r?.ok ? Buffer.from(await r.arrayBuffer()) : null;
+    const type = body?.length && imageType(body);
+    if (type) return { title: c.name, from: show.title, body, type };
+  }
+  return null;
+}
+
+/** { title, body, type }: a random series and its cover, or null when there's none to show. */
+export async function pickCover() {
+  const pool = await showable();
   // a site can be down: a few tries
   for (let i = 0; i < 5 && pool.length; i++) {
     const [s] = pool.splice(Math.floor(Math.random() * pool.length), 1);

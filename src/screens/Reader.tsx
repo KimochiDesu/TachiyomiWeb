@@ -16,6 +16,7 @@ import { SwitchSourceDialog } from '../components/SwitchSource';
 import { switchManga } from '../lib/switchSource';
 import { chapterNumberText } from '../lib/format';
 import { addPageMark, cropCopy, cropCss, findBorders } from '../lib/pageImage';
+import { PageGrid } from '../components/PageGrid';
 import { PageSheet } from '../components/PageSheet';
 import './reader.css';
 
@@ -91,6 +92,7 @@ export default function Reader() {
   const [menu, setMenu] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [pageSheet, setPageSheet] = useState(false);
+  const [grid, setGrid] = useState(false);
   const [auto, setAuto] = useState(false); // auto-scroll
   // opened at a bookmarked page (?page=): looking at it doesn't change how far you've read
   const looking = useRef(-1);
@@ -401,6 +403,7 @@ export default function Reader() {
   // ---- this page: bookmark, save, share ----
   const pageNow = Math.min(page, Math.max(0, (pages?.length ?? 0) - 1));
   const marked = useLiveQuery(async () => !!chapter && !!(await db.pageMarks.get(pageId(chapter.id, pageNow))), [chapter?.id, pageNow]);
+  const marks = useLiveQuery(async () => (chapter ? new Set((await db.pageMarks.where('chapterId').equals(chapter.id).primaryKeys()).map((k) => Number(k.split('##').pop()))) : undefined), [chapter?.id]);
   const toggleMark = useCallback(
     async (i: number) => {
       if (!manga || !chapter || !pages?.[i]) return;
@@ -479,6 +482,11 @@ export default function Reader() {
 
   const bg = bgColor(st.readerBg);
   const filter = `brightness(${st.brightness}%)${st.grayscale ? ' grayscale(1)' : ''}${st.invertColors ? ' invert(1)' : ''}`;
+  const warm = st.warmth > 0 && (!st.warmAtNight || new Date().getHours() >= 20 || new Date().getHours() < 6);
+  const jumpTo = (p: number) => {
+    setPage(p);
+    if (!paged && chapter) document.getElementById(`wt-page-${chapter.id}-${p}`)?.scrollIntoView();
+  };
   const title = manga ? displayTitle(manga) : '';
   const total = pages?.length ?? 0;
   const shownPage = Math.min(page, Math.max(0, total - 1));
@@ -488,6 +496,8 @@ export default function Reader() {
 
   return (
     <div className="reader" style={{ background: bg, color: st.readerBg === 'white' ? '#000' : '#fff' }}>
+      {/* multiplied with the pages: white turns to lamplight, black stays black */}
+      {warm && <div className="warm-light" style={{ background: `rgb(255 ${255 - st.warmth * 0.55} ${255 - st.warmth * 1.45})` }} />}
       {error && (
         <div className="reader-center">
           <Icon name="error" style={{ fontSize: 48 }} />
@@ -642,11 +652,7 @@ export default function Reader() {
                   min={0}
                   max={Math.max(0, total - 1)}
                   value={shownPage}
-                  onChange={(e) => {
-                    const p = Number(e.target.value);
-                    setPage(p);
-                    if (!paged && chapter) document.getElementById(`wt-page-${chapter.id}-${p}`)?.scrollIntoView();
-                  }}
+                  onChange={(e) => jumpTo(Number(e.target.value))}
                 />
                 <span>{total}</span>
               </div>
@@ -662,10 +668,24 @@ export default function Reader() {
               <IconButton icon={st.doublePages ? 'auto_stories' : 'menu_book'} label="Double pages" active={st.doublePages} onClick={() => setSettings({ doublePages: !st.doublePages })} />
               <IconButton icon={auto ? 'pause_circle' : 'slow_motion_video'} label={auto ? 'Stop auto-scroll' : 'Auto-scroll'} active={auto} onClick={toggleAuto} />
               <IconButton icon={marked ? 'photo_library' : 'image'} label="This page: bookmark, save, share" active={marked} filled={marked} onClick={() => setPageSheet(true)} />
+              <IconButton icon="grid_view" label="All pages" disabled={!total} onClick={() => setGrid(true)} />
               <IconButton icon="settings" label="Reader settings" onClick={() => setSheet(true)} />
             </div>
           </div>
         </>
+      )}
+      {grid && pages && (
+        <PageGrid
+          pages={pages}
+          page={shownPage}
+          rtl={mode === 'rtl'}
+          marked={marks ?? new Set()}
+          onPick={(p) => {
+            setGrid(false);
+            jumpTo(p);
+          }}
+          onClose={() => setGrid(false)}
+        />
       )}
       {pageSheet && manga && chapter && pages && (
         <PageSheet
@@ -1031,6 +1051,11 @@ function ReaderSheet({ st, mangaMode, onMode, onClose }: { st: Settings; mangaMo
             <div className="field-label">Brightness: {st.brightness}%</div>
             <input type="range" min={20} max={130} value={st.brightness} onChange={(e) => set({ brightness: Number(e.target.value) })} />
           </div>
+          <div className="section">
+            <div className="field-label">Warm light: {st.warmth ? `${st.warmth}%` : 'off'}</div>
+            <input type="range" min={0} max={100} step={5} aria-label="Warm light" value={st.warmth} onChange={(e) => set({ warmth: Number(e.target.value) })} />
+          </div>
+          {st.warmth > 0 && row('Only in the evening and at night (20:00 to 6:00)', st.warmAtNight, 'warmAtNight')}
           {row('Grayscale', st.grayscale, 'grayscale')}
           {row('Inverted colors', st.invertColors, 'invertColors')}
         </>

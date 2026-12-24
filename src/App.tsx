@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { lazy, Suspense, useEffect } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Hotkeys } from './components/Hotkeys';
+import { QuickSearch } from './components/QuickSearch';
 import { Icon, SnackbarHost, Spinner } from './components/ui';
 import { db } from './db';
 import { resumeDownloads } from './lib/downloads';
@@ -186,6 +187,7 @@ export default function App() {
       <ProfileDialog />
       <ReportDialog />
       <Hotkeys />
+      <QuickSearch />
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
 } from '../db';
 import { deleteDownloads, enqueueDownloads } from '../lib/downloads';
 import { chapterNumberText, formatDate } from '../lib/format';
+import { useCoverColor } from '../lib/coverColor';
 import { coverRef, useImageSrc } from '../lib/images';
 import {
   markChapters,
@@ -86,6 +87,7 @@ export default function MangaDetails() {
   const comments = useComments('manga', manga?.title);
   const [commentsOpen, setCommentsOpen] = useCommentsOpen();
   const accounts = accountStore.use();
+  useCoverColor(manga ? coverRef(manga) : undefined);
   const { toggle: toggleFavorite, dialog: favDialog } = useFavoriteToggle();
   const source = manga ? getSource(manga.sourceId) : undefined;
 

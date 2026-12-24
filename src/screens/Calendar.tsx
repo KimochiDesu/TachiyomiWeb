@@ -4,7 +4,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/manga';
 import { Empty, Icon, IconButton, Spinner, TopBar } from '../components/ui';
 import { animePath } from '../lib/anime';
-import { inText } from '../lib/anilist';
+import { CharacterDialog, useInLibrary } from '../components/SeriesExtras';
+import { getBirthdays, inText, type Birthday } from '../lib/anilist';
 import { DAY, intervalText, loadUpcoming, releaseDays, startOfDay, type Upcoming } from '../lib/calendar';
 import { chapterNumberText, formatDate } from '../lib/format';
 import { mangaPath } from '../lib/routes';
@@ -15,6 +16,39 @@ const LIST_DAYS = 14;
 function monthStart(t: number, add = 0) {
   const d = new Date(t);
   return new Date(d.getFullYear(), d.getMonth() + add, 1).getTime();
+}
+
+/** Characters of your series whose birthday it is. */
+function Birthdays() {
+  const nav = useNavigate();
+  const [all, setAll] = useState<Birthday[]>([]);
+  const [open, setOpen] = useState<Birthday | null>(null);
+  const inLibrary = useInLibrary();
+  // nothing to show without AniList
+  useEffect(() => void getBirthdays().then(setAll, () => {}), []);
+  const mine = all.flatMap((b) => {
+    const from = b.in.find((x) => inLibrary(x));
+    return from ? [{ b, from: from.title }] : [];
+  });
+  if (!mine.length) return null;
+  return (
+    <>
+      <div className="list-header muted">Birthdays today</div>
+      <ul className="cast" aria-label="Birthdays today">
+        {mine.map(({ b, from }) => (
+          <li key={b.id}>
+            <button type="button" className="cast-pictures" aria-label={`About ${b.name}`} onClick={() => setOpen(b)}>
+              {b.image ? <img src={b.image} alt="" loading="lazy" /> : <span className="cast-none" />}
+              <Icon name="cake" className="cast-cake" />
+            </button>
+            <b>{b.name}</b>
+            <span className="small-text muted">{from}</span>
+          </li>
+        ))}
+      </ul>
+      {open && <CharacterDialog id={open.id} name={open.name} onClose={() => setOpen(null)} onGo={(to) => nav(to)} />}
+    </>
+  );
 }
 
 export default function Calendar() {
@@ -117,6 +151,7 @@ export default function Calendar() {
             </div>
           </div>
 
+          {picked === null && <Birthdays />}
           {picked === null && late.length > 0 && (
             <>
               <div className="list-header muted">Late</div>

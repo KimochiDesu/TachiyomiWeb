@@ -20,6 +20,7 @@ import { handleAdmin } from './server/admin.mjs';
 import { startExtensionUpdates } from './server/extupdates.mjs';
 import { handleAniList } from './server/anilist.mjs';
 import { handleSequels, startSequels } from './server/sequels.mjs';
+import { handleReminders, startReminders } from './server/reminders.mjs';
 import { startSourceChecks } from './server/sourcecheck.mjs';
 import { handleProblem } from './server/problems.mjs';
 import { handleTracking, startTracking } from './server/tracking.mjs';
@@ -101,6 +102,7 @@ http
     if (path === '/recs') return void handleRecs(req, res);
     if (path.startsWith('/__anilist/')) return void handleAniList(req, res, path);
     if (path === '/__sequels') return void handleSequels(req, res);
+    if (path === '/__reminders') return void handleReminders(req, res);
     if (path === '/skiptimes') return void handleSkipTimes(req, res);
     if (path === '/__social' || path.startsWith('/__social/')) return void handleSocial(req, res, path);
     if (path === '/__track' || path.startsWith('/__track/')) return void handleTracking(req, res, path);
@@ -126,6 +128,7 @@ http
     startExtensionUpdates();
     startSourceChecks();
     startSequels();
+    startReminders();
     startSocial();
     startTracking();
     if (!accountsEnabled())

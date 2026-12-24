@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { recordLocation } from '../lib/navHistory';
+import { quickSearch } from './QuickSearch';
 import { Dialog } from './ui';
 
 // Keyboard shortcuts for the whole site. The reader has its own (listed here too), and dialogs, menus and
@@ -16,6 +17,7 @@ export const HOTKEYS: { group: string; keys: [string, string][] }[] = [
     keys: [
       ['Esc', 'Back (or close a dialog, menu or search)'],
       ['1 – 7', 'Library, Updates, History, Browse, Anime, Social, More'],
+      ['Ctrl + K', 'Search everything: your library, chats, screens and settings'],
       ['/', 'Search'],
       ['Ctrl + / Ctrl −', 'Zoom the page in or out (Ctrl 0 resets)'],
       ['?', 'This list'],
@@ -62,6 +64,12 @@ export function Hotkeys() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault(); // the browser's own search box
+        if (quickSearch.get()) quickSearch.set(false);
+        else if (!overlayOpen()) quickSearch.set(true);
+        return;
+      }
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const path = location.pathname;
       const reader = path.startsWith('/reader/');

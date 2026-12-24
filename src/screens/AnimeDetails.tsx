@@ -35,6 +35,7 @@ import { accountStore } from "../lib/account";
 import { animeSeriesOf } from "../lib/social";
 import { CommentsPanel, useComments, useCommentsOpen } from "../components/Comments";
 import { ShareDialog } from "../components/ShareDialog";
+import { useCoverColor } from "../lib/coverColor";
 import { SeriesExtras } from "../components/SeriesExtras";
 import { WatchingTimeLeft } from "../components/TimeLeft";
 import { TrackingDialog } from "../components/Tracking";
@@ -69,6 +70,7 @@ export default function AnimeDetails() {
   const hasCategories =
     (useLiveQuery(() => db.animeCategories.count(), []) ?? 0) > 0;
   const source = anime ? animeSource(anime.sourceId) : undefined;
+  useCoverColor(anime?.thumbnailUrl);
 
   const refresh = async (a: Anime, quiet = false) => {
     setLoading(true);

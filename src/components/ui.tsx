@@ -199,7 +199,7 @@ export function Menu({ anchor, items, onClose }: { anchor: DOMRect | { x: number
 }
 
 // ---------- Dialog / Sheet ----------
-function useEscape(onClose: () => void) {
+export function useEscape(onClose: () => void) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);

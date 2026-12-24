@@ -1,8 +1,8 @@
 // Group chats: making one, and who's in it (server/social.mjs, /groups).
-import { useState } from 'react';
-import { changeGroup, lastSeenText, makeGroup, personById, personName, useSocial, type Group, type Person } from '../lib/social';
+import { useRef, useState } from 'react';
+import { changeGroup, lastSeenText, makeGroup, personById, personName, uploadImage, useSocial, type Group, type Person } from '../lib/social';
 import { errorMessage, toast } from '../lib/store';
-import { PersonAvatar } from './SocialBits';
+import { GroupIcon, PersonAvatar } from './SocialBits';
 import { CheckRow, ConfirmDialog, Dialog, Icon, IconButton } from './ui';
 
 function People({ people, chosen, onChange }: { people: Person[]; chosen: string[]; onChange: (ids: string[]) => void }) {
@@ -79,6 +79,16 @@ export function GroupDialog({ group, onClose }: { group: Group; onClose: () => v
         onConfirm={() => run({ remove: [asking] }, asking === s.me ? onClose : () => setAsking(null))}
       />
     );
+  const pick = useRef<HTMLInputElement>(null);
+  const setPicture = async (f: File) => {
+    setBusy(true);
+    try {
+      await changeGroup(group.id, { image: await uploadImage(f) });
+    } catch (e) {
+      toast(errorMessage(e));
+    }
+    setBusy(false);
+  };
   const outside = s.people.filter((p) => !group.members.includes(p.id)).sort(byName);
   if (adding)
     return (
@@ -132,6 +142,30 @@ export function GroupDialog({ group, onClose }: { group: Group; onClose: () => v
             Rename
           </button>
         </form>
+      )}
+      {owner && (
+        <div className="group-picture">
+          <GroupIcon group={group} />
+          <button type="button" className="btn text" disabled={busy} onClick={() => pick.current?.click()}>
+            {group.image ? 'Change the picture' : 'Add a picture'}
+          </button>
+          {group.image && (
+            <button type="button" className="btn text" disabled={busy} onClick={() => run({ image: null })}>
+              Remove it
+            </button>
+          )}
+          <input
+            ref={pick}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void setPicture(f);
+            }}
+          />
+        </div>
       )}
       {outside.length > 0 && (
         <div className="row" onClick={() => setAdding([])}>

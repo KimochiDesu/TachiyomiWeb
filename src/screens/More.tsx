@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useNavigate } from 'react-router-dom';
+import { quickSearch } from '../components/QuickSearch';
 import { Icon, Switch } from '../components/ui';
 import { db } from '../db';
 import { setSettings, useSettings } from '../settings';
@@ -60,6 +61,13 @@ export default function More() {
         </a>
       )}
       <div className="divider" />
+      <div className="row" onClick={() => quickSearch.set(true)}>
+        <Icon name="search" className="lead" style={{ color: 'var(--primary)' }} />
+        <div className="body">
+          <div className="primary-text">Search everything</div>
+          <div className="secondary-text wrap">Your library, chats, screens and settings (Ctrl + K)</div>
+        </div>
+      </div>
       <div className="row" onClick={() => setSettings({ downloadedOnly: !st.downloadedOnly })}>
         <Icon name="cloud_off" className="lead" style={{ color: 'var(--primary)' }} />
         <div className="body">

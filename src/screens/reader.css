@@ -239,3 +239,11 @@
   opacity: 0.75;
   text-align: center;
 }
+
+.warm-light {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}

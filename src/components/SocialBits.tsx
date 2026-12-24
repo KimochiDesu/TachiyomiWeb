@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { Dialog, Icon } from './ui';
 import { createStore, errorMessage, toast } from '../lib/store';
 import { avatarUrl } from '../lib/account';
-import { lastSeenText, personById, personName, reportUser, useSocial, type Message, type Person } from '../lib/social';
+import { imageUrl, lastSeenText, personById, personName, reportUser, setStatus, useSocial, type Group, type Message, type Person } from '../lib/social';
 import { Avatar } from '../screens/AccountSettings';
 import { EmojiGlyph } from './EmojiPicker';
 import { rememberEmoji } from '../lib/emoji';
@@ -42,6 +42,40 @@ export function PersonAvatar({ person, size = 36, open = true }: { person?: Pers
       <Avatar user={person} size={size} />
       {person.online && <span className="online-dot" title="Online" />}
     </span>
+  );
+}
+
+/** Everyone's icon, or a group's picture. */
+export function GroupIcon({ group }: { group?: Group }) {
+  if (group?.image) return <img className="everyone-icon" src={imageUrl(group.image)} alt="" />;
+  return (
+    <span className={`everyone-icon${group ? ' group' : ''}`}>
+      <Icon name={group ? 'group' : 'groups'} />
+    </span>
+  );
+}
+
+const MAX_STATUS = 80;
+/** Your line about yourself, for everyone to see. */
+function StatusBox({ saved }: { saved: string }) {
+  const [text, setText] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="status-box"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setBusy(true);
+        setStatus(text)
+          .then(() => toast(text.trim() ? 'Everyone here sees it now' : 'Removed'), (err) => toast(errorMessage(err)))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <input className="textfield" maxLength={MAX_STATUS} placeholder="What are you up to?" aria-label="A line about yourself, for everyone here" value={text} onChange={(e) => setText(e.target.value)} />
+      <button className="btn text" disabled={busy || text.trim() === saved}>
+        Save
+      </button>
+    </form>
   );
 }
 
@@ -101,6 +135,7 @@ export function ProfileDialog() {
         <div className="secondary-text">
           @{p.name} · {lastSeenText(p)}
         </div>
+        {mine ? <StatusBox key={p.status} saved={p.status ?? ''} /> : p.status && <div className="profile-status">{p.status}</div>}
       </div>
       <Badges personId={p.id} mine={mine} favorites={close} />
       {!mine && <PersonNote personId={p.id} />}

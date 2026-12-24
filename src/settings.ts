@@ -20,7 +20,11 @@ export type ReaderBg = 'black' | 'gray' | 'white' | 'auto';
 export interface Settings {
   // Appearance
   themeMode: ThemeMode;
+  /** one of theme.ts, or 'custom' (made from customColor) */
   colorScheme: string;
+  customColor: string;
+  /** a series' page takes the main color of its cover */
+  coverColors: boolean;
   amoled: boolean;
   relativeTime: boolean;
   dateFormat: 'locale' | 'iso' | 'dmy' | 'mdy';
@@ -72,6 +76,10 @@ export interface Settings {
   brightness: number; // 20 - 120
   grayscale: boolean;
   invertColors: boolean;
+  /** 0 - 100: how much of the blue goes out of the pages */
+  warmth: number;
+  /** only from eight in the evening to six in the morning */
+  warmAtNight: boolean;
   preloadPages: number;
   /** cuts plain white or black edges off the pages */
   cropBorders: boolean;
@@ -99,6 +107,8 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   themeMode: 'system',
   colorScheme: 'default',
+  customColor: '#ff8f5a',
+  coverColors: true,
   amoled: false,
   relativeTime: true,
   dateFormat: 'locale',
@@ -148,6 +158,8 @@ export const DEFAULT_SETTINGS: Settings = {
   brightness: 100,
   grayscale: false,
   invertColors: false,
+  warmth: 0,
+  warmAtNight: true,
   preloadPages: 4,
   removeAfterRead: false,
   downloadNewChapters: false,

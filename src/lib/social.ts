@@ -16,6 +16,8 @@ export interface Person {
   avatar: number;
   online: boolean;
   lastSeen: number;
+  /** a line they wrote about themselves */
+  status?: string;
 }
 
 export interface SharedSeries {
@@ -55,11 +57,15 @@ export interface Plan {
 
 /** Guess the cover: it gets clearer with every step; the title and who had it once it's done */
 export interface CoverGame {
+  /** none: guess the series */
+  kind?: 'character';
   image: string;
   step: number;
   hint?: string;
   done?: boolean;
   title?: string;
+  /** the series a character is from */
+  from?: string;
   winner?: string;
 }
 
@@ -94,6 +100,8 @@ export interface Message {
   plan?: Plan;
   game?: CoverGame;
   pinned?: { by: string; at: number } | null;
+  /** sent on from another conversation */
+  forwarded?: boolean;
   /** what it replies to (a short copy) */
   reply?: { id: string; from: string; text: string };
 }
@@ -110,6 +118,7 @@ export interface Group {
   name: string;
   owner: string;
   members: string[];
+  image?: string;
 }
 
 export interface Conversation {
@@ -304,6 +313,9 @@ function onEvent(e: MessageEvent) {
       break;
     case 'presence':
       socialStore.set((p) => ({ ...p, people: p.people.map((x) => (x.id === ev.id ? { ...x, online: ev.online, lastSeen: ev.lastSeen } : x)) }));
+      break;
+    case 'status':
+      socialStore.set((p) => ({ ...p, people: p.people.map((x) => (x.id === ev.id ? { ...x, status: ev.status } : x)) }));
       break;
     case 'share': {
       const same = (x: Share) => x.id === ev.share.id || (x.from === ev.share.from && x.series.sourceId === ev.share.series.sourceId && x.series.url === ev.share.series.url);
@@ -738,6 +750,30 @@ export async function setNote(personId: string, text: string) {
   socialStore.set((p) => ({ ...p, notes: r.notes }));
 }
 
+// ---- what you were writing, kept per conversation in this browser ----
+const DRAFTS = 'tw-drafts';
+function readDrafts(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(DRAFTS) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+/** `account|conversation` -> text */
+export const draftStore = createStore<Record<string, string>>(readDrafts());
+const draftKey = (withId: string) => `${socialStore.get().me}|${withId}`;
+export const draftOf = (withId: string) => draftStore.get()[draftKey(withId)] ?? '';
+export function setDraft(withId: string, text: string) {
+  const key = draftKey(withId);
+  if ((draftStore.get()[key] ?? '') === text.trimStart()) return;
+  draftStore.set((p) => (text.trim() ? { ...p, [key]: text } : withoutKey(p, key)));
+  try {
+    localStorage.setItem(DRAFTS, JSON.stringify(draftStore.get()));
+  } catch {
+    // storage is full or off: it stays until the page is reloaded
+  }
+}
+
 export function closeThread() {
   socialStore.set((p) => ({ ...p, open: null }));
 }
@@ -759,18 +795,21 @@ export const messagePreview = (m: Message) => (m.poll ? `Poll: ${m.text}` : m.te
 export const pinMessage = (withId: string, id: string, pinned: boolean) => call('POST', `/messages/${id}/pin`, { with: withId, pinned });
 export const answerPlan = (withId: string, id: string, going: boolean | null) => call('POST', `/messages/${id}/going`, { with: withId, going });
 export const planParty = (to: string, series: SharedSeries, when: number, note: string) => call('POST', '/plan', { to, series, when, note });
-export const startGame = (to: string) => call('POST', '/game', { to });
+export const startGame = (to: string, kind?: CoverGame['kind']) => call('POST', '/game', { to, kind });
+export const forwardMessage = (withId: string, id: string, to: string) => call('POST', '/forward', { with: withId, id, to });
+export const setStatus = (text: string) => call('POST', '/status', { text });
 export const getBadges = (id: string) => call<{ badges: Badge[]; favorites?: SharedSeries[] }>('GET', `/badges/${encodeURIComponent(id)}`);
 export const setFavorites = (series: SharedSeries[]) => call<{ favorites: SharedSeries[] }>('POST', '/favorites', { series }).then((r) => r.favorites);
-/** covers guessed, best first */
-export const getScores = () => call<{ scores: { id: string; wins: number }[] }>('GET', '/scores').then((r) => r.scores);
+export type Score = { id: string; wins: number };
+/** covers and characters guessed, best first */
+export const getScores = () => call<{ scores: Score[]; characters?: Score[] }>('GET', '/scores');
 export const editMessage = (withId: string, id: string, text: string) => call('PATCH', `/messages/${id}`, { with: withId, text });
 export const makeGroup = async (name: string, members: string[]) => {
   const { group } = await call<{ group: Group }>('POST', '/groups', { name, members });
   socialStore.set((p) => ({ ...p, groups: [...p.groups.filter((g) => g.id !== group.id), group] }));
   return group;
 };
-export const changeGroup = (id: string, change: { name?: string; add?: string[]; remove?: string[] }) => call('POST', `/groups/${id}`, change);
+export const changeGroup = (id: string, change: { name?: string; add?: string[]; remove?: string[]; image?: string | null }) => call('POST', `/groups/${id}`, change);
 export const announce = (text: string) => call('POST', '/announcement', { text });
 export const getAnnouncement = () => call<{ text: string; closed: number; people: number }>('GET', '/announcement');
 export function closeAnnouncement(id: string) {

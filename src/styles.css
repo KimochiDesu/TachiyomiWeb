@@ -3178,3 +3178,209 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* quick search */
+.quick-search {
+  position: fixed;
+  left: 50%;
+  top: max(8vh, env(safe-area-inset-top));
+  transform: translateX(-50%);
+  width: min(620px, calc(100vw - 24px));
+  max-height: 78vh;
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--surface-container-high);
+}
+.quick-search-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 20px;
+  border-bottom: 1px solid var(--divider);
+}
+.quick-search-box input {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+.quick-search-list {
+  overflow-y: auto;
+  padding: 6px 0;
+}
+.quick-search-list .lead {
+  width: 40px;
+  text-align: center;
+}
+
+.color-pick {
+  width: 56px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+/* watch order, a voice actor's roles */
+.entry-row {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.entry-row .body > span {
+  display: block;
+}
+.entry-row:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.entry-mark {
+  color: var(--primary);
+  font-weight: 500;
+}
+.order-number {
+  width: 24px;
+  flex-shrink: 0;
+  text-align: center;
+  font-weight: 600;
+  color: var(--on-surface-variant);
+}
+.cast-name {
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--outline-variant);
+}
+
+/* chat */
+img.everyone-icon {
+  object-fit: cover;
+}
+.group-picture {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 24px 8px;
+}
+.person-line {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--on-surface-variant);
+}
+.profile-status {
+  margin-top: 6px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.status-box {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+  margin-top: 10px;
+}
+.status-box input {
+  flex: 1;
+  min-width: 0;
+}
+.draft-mark {
+  color: var(--primary);
+  font-weight: 500;
+}
+.day-sep.new-line {
+  color: var(--primary);
+}
+.day-sep.new-line::before,
+.day-sep.new-line::after {
+  background: var(--primary);
+  opacity: 0.5;
+}
+.bubble-forwarded {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-style: italic;
+  opacity: 0.75;
+}
+.bubble-forwarded .material-symbols-rounded {
+  font-size: 15px;
+}
+
+/* all pages of a chapter */
+.page-grid-dialog {
+  width: min(960px, calc(100vw - 24px));
+}
+.page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+}
+.page-thumb {
+  position: relative;
+  height: 148px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface-variant);
+}
+.page-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.page-thumb.here {
+  outline: 3px solid var(--primary);
+}
+.page-thumb > span {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  font-size: 12px;
+}
+.page-thumb i {
+  font-size: 13px;
+}
+
+/* characters */
+button.cast-pictures {
+  display: block;
+  width: 92px;
+  text-align: left;
+}
+.cast-cake {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 18px;
+}
+.spoiler-hidden {
+  margin: 2px 4px 2px 0;
+  padding: 1px 10px;
+  border-radius: 8px;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font: inherit;
+  font-size: 13px;
+}

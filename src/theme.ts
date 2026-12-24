@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { paletteFrom } from './lib/palette';
+import { createStore } from './lib/store';
 import { useSettings } from './settings';
 
 // [primary, onPrimary, primaryContainer, secondaryContainer, onSecondaryContainer, tertiary,
@@ -58,6 +60,13 @@ export const COLOR_SCHEMES: Record<string, { name: string; dark: Palette; light:
   },
 };
 
+/** A scheme by its id; 'custom' is made from your own color. */
+export const schemeOf = (id: string, customColor: string) => (id === 'custom' ? { name: 'Your color', ...paletteFrom(customColor) } : (COLOR_SCHEMES[id] ?? COLOR_SCHEMES.default));
+
+/** the main color of the cover on the page (lib/coverColor.ts) */
+export const coverColor = createStore<string | null>(null);
+const ACCENTS = 6; // the first of a palette; the rest are backgrounds and text
+
 const VARS = [
   'primary',
   'on-primary',
@@ -78,12 +87,14 @@ function prefersDark() {
 }
 
 export function useApplyTheme() {
-  const { themeMode, colorScheme, amoled } = useSettings();
+  const { themeMode, colorScheme, customColor, coverColors, amoled } = useSettings();
+  const cover = coverColor.use();
   useEffect(() => {
     const apply = () => {
       const dark = themeMode === 'dark' || (themeMode === 'system' && prefersDark());
-      const scheme = COLOR_SCHEMES[colorScheme] ?? COLOR_SCHEMES.default;
+      const scheme = schemeOf(colorScheme, customColor);
       const p = [...(dark ? scheme.dark : scheme.light)];
+      if (cover && coverColors) p.splice(0, ACCENTS, ...paletteFrom(cover)[dark ? 'dark' : 'light'].slice(0, ACCENTS));
       if (dark && amoled) {
         p[6] = '#000000';
         p[8] = '#0C0C0C';
@@ -99,5 +110,5 @@ export function useApplyTheme() {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
-  }, [themeMode, colorScheme, amoled]);
+  }, [themeMode, colorScheme, customColor, coverColors, cover, amoled]);
 }
