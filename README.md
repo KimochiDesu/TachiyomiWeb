@@ -56,9 +56,9 @@ browser on any computer, on a tablet, or for your family, each with their own li
   and casting to a TV with Chromecast or AirPlay). Updates,
   History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, or move a show to
   another source. On the website they run on the server; in the Android app they run on the phone, with downloads,
-  background checks for new episodes and AniList/MyAnimeList tracking. The app's player has touch controls: swipe up or
-  down on the left for brightness and on the right for volume, double-tap a side to skip 10 seconds, hold for double
-  speed. The anime library syncs between both.
+  background checks for new episodes and AniList/MyAnimeList tracking. Both players have touch controls: swipe up or
+  down on the left for brightness and on the right for volume (on the website in full screen, where brightness darkens
+  the picture), double-tap a side to skip 10 seconds, hold for double speed. The anime library syncs between both.
 - **Social**: share series and anime with other people on your server, see who's online, chat, and watch an episode
   together in a watch party (play, pause and seek reach everyone in it, on the website and in the app).
   Every series and anime page has **Comments** shared by everyone on your server: one thread per series, whichever

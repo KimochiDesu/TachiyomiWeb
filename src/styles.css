@@ -1625,6 +1625,27 @@ kbd {
   }
 }
 
+/* what a touch on the player is doing (lib/touchControls.ts) */
+.touch-hint {
+  inset: 18% 0 auto;
+  margin: 0 auto;
+  width: fit-content;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 20px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+.touch-hint:popover-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.watch-video {
+  -webkit-touch-callout: none;
+}
+
 /* the next episode's countdown, over the player */
 .watch-overlay.watch-next {
   pointer-events: auto;

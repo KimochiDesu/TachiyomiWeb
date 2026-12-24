@@ -38,7 +38,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | New episodes in Updates | Yes | Notification from the background check, and in Updates (Anime side) |
 | Player (servers, qualities, subtitles, AniSkip, autoplay) | Yes | Yes |
 | Your own subtitle file | Yes | No |
-| Touch controls (brightness, volume, skip, hold for 2×) | No (keyboard shortcuts) | Yes |
+| Touch controls (brightness, volume, skip, hold for 2×) | Yes (swipes in full screen only; brightness darkens the picture), and keyboard shortcuts | Yes |
 | Downloads | No | Yes |
 | Tracking (AniList, MAL) | Yes, once set up | Yes |
 | Extensions | Run on the server | Run on the phone |

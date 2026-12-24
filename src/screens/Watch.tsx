@@ -13,6 +13,7 @@ import {
   sortEpisodes,
   watchPath,
 } from "../lib/anime";
+import { touchControls } from "../lib/touchControls";
 import { errorMessage, toast } from "../lib/store";
 import { accountStore } from "../lib/account";
 import {
@@ -694,6 +695,12 @@ export default function Watch() {
     windows.forEach((w) => w.addEventListener("keydown", onKey, true));
     return () => windows.forEach((w) => w.removeEventListener("keydown", onKey, true));
   }, [next, prev, nav, pipWindow]);
+
+  const shown = !!(episode && anime);
+  useEffect(() => {
+    // in a watch party double speed would leave the others behind
+    if (shown && videoRef.current) return touchControls(videoRef.current, () => !partyRef.current);
+  }, [shown]);
 
   // Back returns to the page that opened the player (the anime's page, a history list); opened from a link or a
   // reload, it goes to the anime's page in place of the player
