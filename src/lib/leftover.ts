@@ -1,5 +1,5 @@
 // What's left of the series you've begun: which of them you can finish now, and which you left behind.
-import { db } from '../db';
+import { db, MangaStatus } from '../db';
 import type { Leftover } from './days';
 import { countLeft, paceOf } from './timeLeft';
 
@@ -8,6 +8,8 @@ function add<T>(map: Map<string, T[]>, key: string, value: T) {
   if (list) list.push(value);
   else map.set(key, [value]);
 }
+
+const ENDED = new Set([MangaStatus.Completed, MangaStatus.PublishingFinished, MangaStatus.Cancelled]);
 
 export async function loadLeftovers(): Promise<Leftover[]> {
   const manga = await db.manga.where('favorite').equals(1).toArray();
@@ -22,11 +24,13 @@ export async function loadLeftovers(): Promise<Leftover[]> {
     add(items, id, { number: c.chapterNumber, done: c.read });
     if (c.read) done.add(c.id);
   });
+  const first = new Map<string, number>();
   const last = new Map<string, number>();
   const own = new Map<string, number[]>();
   const all: { at: number; time: number }[] = [];
   await db.history.each((h) => {
     const id = owner.get(h.mangaId) ?? h.mangaId;
+    first.set(id, Math.min(first.get(id) ?? Infinity, h.lastRead));
     last.set(id, Math.max(last.get(id) ?? 0, h.lastRead));
     // under 20 seconds: only opened
     if (h.timeRead <= 20_000 || !done.has(h.chapterId)) return;
@@ -44,12 +48,18 @@ export async function loadLeftovers(): Promise<Leftover[]> {
       cover: m.custom?.cover ? `idb-cover:custom:${m.id}` : m.thumbnailUrl,
       left,
       ms: left * paceOf(own.get(m.id) ?? [], usual),
+      first: first.get(m.id) ?? 0,
       last: last.get(m.id) ?? 0,
       started: list.some((c) => c.done),
+      over: !left && list.length > 0 && ENDED.has(m.custom?.status ?? m.status),
     };
   });
   const seen = new Map<string, number>();
-  await db.animeHistory.each((h) => void seen.set(h.animeId, Math.max(seen.get(h.animeId) ?? 0, h.lastWatched)));
+  const begun = new Map<string, number>();
+  await db.animeHistory.each((h) => {
+    begun.set(h.animeId, Math.min(begun.get(h.animeId) ?? Infinity, h.lastWatched));
+    seen.set(h.animeId, Math.max(seen.get(h.animeId) ?? 0, h.lastWatched));
+  });
   const episodes = new Map<string, { number: number; done: boolean; seconds: number }[]>();
   await db.episodes.each((e) => add(episodes, e.animeId, { number: e.episodeNumber, done: e.seen, seconds: e.totalSeconds }));
   for (const a of await db.anime.where('favorite').equals(1).toArray()) {
@@ -58,7 +68,7 @@ export async function loadLeftovers(): Promise<Leftover[]> {
     const known = list.filter((e) => e.seconds > 0).map((e) => e.seconds);
     // shortcut: a show you never opened counts as 24 minutes an episode (one episode may be a film: left out); ask AniList for the length if that's too rough
     const seconds = paceOf([], known) || (list.length > 1 ? 24 * 60 : 0);
-    out.push({ kind: 'anime', id: a.id, title: a.title, cover: a.thumbnailUrl, left, ms: left * seconds * 1000, last: seen.get(a.id) ?? 0, started: list.some((e) => e.done) });
+    out.push({ kind: 'anime', id: a.id, title: a.title, cover: a.thumbnailUrl, left, ms: left * seconds * 1000, first: begun.get(a.id) ?? 0, last: seen.get(a.id) ?? 0, started: list.some((e) => e.done), over: !left && list.length > 0 && ENDED.has(a.status) });
   }
   return out;
 }

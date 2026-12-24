@@ -30,7 +30,8 @@ import { ShareDialog } from "../components/ShareDialog";
 import { SwitchSourceDialog } from "../components/SwitchSource";
 import { switchAnime } from "../lib/switchSource";
 import { PartyChat } from "../components/PartyChat";
-import { RepeatPanel, SoundPanel, SubtitleLines, type Part } from "../components/PlayerExtras";
+import { PicturePanel, RepeatPanel, SoundPanel, SubtitleLines, type Part } from "../components/PlayerExtras";
+import { isPlain, pictureStyle, savedPicture, type Picture } from "../lib/picture";
 import { CAN_SHAPE, savedSound, shapeSound, type Sound } from "../lib/sound";
 import { readSubtitleFile, type OwnSubtitle } from "../lib/ownSubtitles";
 import { getSettings, useSettings } from "../settings";
@@ -112,7 +113,7 @@ export default function Watch() {
   const [switching, setSwitching] = useState(false);
   const [loading, setLoading] = useState("");
   const [panel, setPanel] = useState<
-    "servers" | "subtitles" | "subStyle" | "audio" | "speed" | "lines" | "repeat" | "sound" | null
+    "servers" | "subtitles" | "subStyle" | "audio" | "speed" | "lines" | "repeat" | "sound" | "picture" | null
   >(null);
   // a server that doesn't play makes the player try the next one, unless you picked that video yourself
   const [note, setNote] = useState("");
@@ -148,6 +149,11 @@ export default function Watch() {
   const [part, setPart] = useState<Part | null>(null);
   useEffect(() => setPart(null), [episodeId]);
   const [sound, setSound] = useState<Sound>(savedSound);
+  const [picture, setPicture] = useState<Picture>(savedPicture);
+  const changePicture = (p: Picture) => {
+    setPicture(p);
+    localStorage.setItem("playerPicture", JSON.stringify(p));
+  };
   const changeSound = (s: Sound) => {
     setSound(s);
     localStorage.setItem("playerSound", JSON.stringify(s));
@@ -816,7 +822,7 @@ export default function Watch() {
       )}
       <div className={`watch-layout${theater ? " theater" : ""}`}>
         <div className="watch-main">
-          <div className="watch-box" ref={boxRef}>
+          <div className="watch-box" ref={boxRef} style={pictureStyle(picture)}>
             <style>{subtitleCss(".watch-video", subStyle)}</style>
             <video
               ref={videoRef}
@@ -1031,6 +1037,11 @@ export default function Watch() {
                 <Icon name="volume_up" /> {sound.boost > 1 ? `${sound.boost * 100}%` : "Sound"}
               </button>
             )}
+            {play && (
+              <button className={`chip${panel === "picture" || !isPlain(picture) ? " selected" : ""}`} onClick={() => setPanel(panel === "picture" ? null : "picture")} title="Brighter, more color, no black bars">
+                <Icon name="tune" /> Picture
+              </button>
+            )}
             {hlsAudio.length > 1 && (
               <button
                 className={`chip${panel === "audio" ? " selected" : ""}`}
@@ -1231,6 +1242,7 @@ export default function Watch() {
           )}
           {panel === "repeat" && !partyId && <RepeatPanel part={part} now={now} onChange={setPart} />}
           {panel === "sound" && <SoundPanel sound={sound} onChange={changeSound} />}
+          {panel === "picture" && <PicturePanel picture={picture} onChange={changePicture} />}
           {panel === "subStyle" && <SubtitleStylePanel />}
           {panel === "speed" && (
             <div className="watch-panel chip-row">

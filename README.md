@@ -46,12 +46,20 @@ browser on any computer, on a tablet, or for your family, each with their own li
   Appearance, on the website).
 - **Find by mood** (Browse, on the website): pick up to five things, such as calm and healing, time travel or found
   family, and get the series that have all of them. Tap an author's or a studio's name for everything else they made.
-- **Charts** (Browse, on the website): what's trending, highest rated, best known and coming soon, for manga and anime. A
-  series' page also has **Reviews** from AniList, with the spoilers their writers marked kept covered.
+- **Charts** (Browse, on the website): what's trending, coming soon, highest rated and best known, also of any year back to
+  1960, **hidden gems** few people know, and what's **short and finished**, for manga and anime. **Made for you** picks
+  from what people recommend for the series you open most, and says which of them led to it.
+- **On a series' page** on the website: **Reviews** from AniList, with the spoilers their writers marked kept covered, and
+  for anime **If you liked this**, what people who liked it recommend.
+- **Today** (More, on the website): where you stopped, what's new since yesterday, what comes out today and whose birthday
+  it is, on one page.
 - **What can I finish?** (More, on the website): say how much time you have and see the series that fit, at your own
-  reading speed. **Left behind** next to it lists what you began and stopped opening.
+  reading speed. **Left behind** next to it lists what you began and stopped opening, and **Pick for me** chooses for you.
+- **Journal** and **Library check-up** (More, on the website): what you began and finished, month by month; and which of
+  your manga miss chapters, went quiet or have nothing to read, with a search on your other sources.
 - **In the player** on the website: **Lines** lists everything that's said, to search and jump to, **Repeat** plays a part
-  or a line again and again, and **Sound** goes up to 300% and makes quiet voices clearer (not in Safari).
+  or a line again and again, **Sound** goes up to 300% and makes quiet voices clearer (not in Safari), and **Picture**
+  changes brightness, contrast and color and cuts off black bars.
 - **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
   you watch update your list (see **Tracking** below).
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will

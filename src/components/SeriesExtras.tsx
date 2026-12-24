@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../db';
-import { foldTitle, FORMAT, getAuthor, getCharacter, getOrder, getReviews, getShow, getStudio, getVoice, inText, type Entry, type SeriesShow, type Show, type Voice } from '../lib/anilist';
+import { foldTitle, FORMAT, getAuthor, getCharacter, getLike, getOrder, getReviews, getShow, getStudio, getVoice, inText, type Entry, type SeriesShow, type Show, type Voice } from '../lib/anilist';
 import { animePath } from '../lib/anime';
 import { loadReminders, reminderStore, setReminder } from '../lib/reminders';
 import { globalSearchPath, mangaPath } from '../lib/routes';
@@ -72,10 +72,11 @@ export function useInLibrary() {
   }, []);
   return (e: Pick<Entry, 'kind' | 'names'>) => e.names.map((n) => mine?.get(`${e.kind}:${n}`)).find(Boolean);
 }
-const findPath = (e: Entry) => `${e.kind === 'anime' ? '/anime/search' : '/browse/global'}?${new URLSearchParams({ q: e.english ?? e.title })}`;
+const findPath = (e: Pick<Entry, 'kind' | 'title' | 'english'>) => `${e.kind === 'anime' ? '/anime/search' : '/browse/global'}?${new URLSearchParams({ q: e.english ?? e.title })}`;
 
 /** Opens an entry: in your library, else a search on your sources. */
-function EntryRow({ entry, lead, sub, here, path, image, onGo }: { entry: Entry; lead?: React.ReactNode; sub: string; here?: boolean; path?: string; image?: string | null; onGo: (to: string) => void }) {
+type Findable = Pick<Entry, 'kind' | 'names' | 'title' | 'english' | 'cover'>;
+function EntryRow({ entry, lead, sub, here, path, image, onGo }: { entry: Findable; lead?: React.ReactNode; sub: string; here?: boolean; path?: string; image?: string | null; onGo: (to: string) => void }) {
   return (
     <button type="button" className={`row share-row entry-row${here ? ' selected' : ''}`} disabled={here} onClick={() => onGo(path ?? findPath(entry))}>
       {lead}
@@ -370,6 +371,42 @@ function ReviewsDialog({ show, onClose }: { show: Show; onClose: () => void }) {
   );
 }
 
+/** What people who liked it recommend. */
+function LikeDialog({ show, kind, onClose, onGo }: { show: Show; kind: 'anime' | 'manga'; onClose: () => void; onGo: (to: string) => void }) {
+  const got = useAsked(() => getLike(kind, show.title));
+  const inLibrary = useInLibrary();
+  return (
+    <Dialog
+      title="If you liked this"
+      flush
+      onClose={onClose}
+      actions={
+        <button className="btn text" onClick={onClose}>
+          Close
+        </button>
+      }
+    >
+      {!got ? (
+        <Spinner />
+      ) : !got.value?.length ? (
+        <p className="muted center" style={{ padding: '0 24px' }}>
+          {got.error ?? 'Nobody recommended anything for it yet'}
+        </p>
+      ) : (
+        <>
+          <p className="muted small-text" style={{ padding: '0 24px 8px' }}>
+            Recommended by people on AniList, the most agreed on first.
+          </p>
+          {got.value.map((s) => {
+            const entry = { ...s, kind };
+            return <EntryRow key={s.id} entry={entry} sub={[FORMAT[s.format ?? ''], s.score && `${s.score}%`, s.genres.slice(0, 3).join(', ')].filter(Boolean).join(' · ')} path={inLibrary(entry)} onGo={onGo} />;
+          })}
+        </>
+      )}
+    </Dialog>
+  );
+}
+
 export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: string }) {
   const nav = useNavigate();
   const [show, setShow] = useState<SeriesShow | null>(null);
@@ -377,11 +414,13 @@ export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: 
   const [order, setOrder] = useState(false);
   const [reviews, setReviews] = useState(false);
   const [studio, setStudio] = useState(false);
+  const [like, setLike] = useState(false);
   const [voice, setVoice] = useState<{ id: number; name: string } | null>(null);
   const [character, setCharacter] = useState<{ id: number; name: string } | null>(null);
   const go = (to: string) => {
     setOrder(false);
     setStudio(false);
+    setLike(false);
     setVoice(null);
     setCharacter(null);
     nav(to);
@@ -415,6 +454,12 @@ export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: 
           <button className="btn small tonal" onClick={() => setReviews(true)}>
             <Icon name="rate_review" /> Reviews
           </button>
+          {/* a manga has See recommendations in its menu */}
+          {kind === 'anime' && (
+            <button className="btn small tonal" onClick={() => setLike(true)}>
+              <Icon name="recommend" /> If you liked this
+            </button>
+          )}
           {show.studio && (
             <button className="btn small tonal" title="What else they made" onClick={() => setStudio(true)}>
               <Icon name="brush" /> {show.studio}
@@ -447,6 +492,7 @@ export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: 
       {trailer && <TrailerDialog id={show.trailer!} title={show.title} onClose={() => setTrailer(false)} />}
       {order && <OrderDialog show={show} kind={kind} onClose={() => setOrder(false)} onGo={go} />}
       {reviews && <ReviewsDialog show={show} onClose={() => setReviews(false)} />}
+      {like && <LikeDialog show={show} kind={kind} onClose={() => setLike(false)} onGo={go} />}
       {studio && <StudioDialog name={show.studio!} title={title} onClose={() => setStudio(false)} onGo={go} />}
       {character && <CharacterDialog id={character.id} name={character.name} here={show.id} onClose={() => setCharacter(null)} onGo={go} />}
       {voice && <VoiceDialog id={voice.id} name={voice.name} here={show.id} onClose={() => setVoice(null)} onGo={go} />}

@@ -22,7 +22,7 @@ function monthStart(t: number, add = 0) {
 }
 
 /** Characters of your series whose birthday it is. */
-function Birthdays() {
+export function Birthdays() {
   const nav = useNavigate();
   const [all, setAll] = useState<Birthday[]>([]);
   const [open, setOpen] = useState<Birthday | null>(null);

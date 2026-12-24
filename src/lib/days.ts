@@ -14,9 +14,12 @@ export interface Leftover {
   left: number;
   /** how long they'd take you; 0 when that isn't known */
   ms: number;
-  /** when you last read or watched it; 0: never */
+  /** when you first and last read or watched it; 0: never */
+  first: number;
   last: number;
   started: boolean;
+  /** it has ended and nothing is left */
+  over: boolean;
 }
 
 /** What fits in the time you have: what you've begun first, then what uses the time best. */
@@ -52,4 +55,40 @@ export function onThisDay<T extends { at: number }>(list: T[], now = Date.now())
   return [12, 24, 36, 48, 60, 6, 3, 1]
     .map((m) => ({ ago: text(m), items: list.filter((x) => startOfDay(x.at) === back(m)).sort((a, b) => b.at - a.at) }))
     .filter((x) => x.items.length);
+}
+
+export interface Chaptered {
+  /** the first and the last time it was opened; 0: never */
+  first: number;
+  last: number;
+  /** it has ended and nothing is left */
+  over: boolean;
+}
+
+/** What you began and what you finished in each month, the newest month first. */
+export function journal<T extends Chaptered>(list: T[]): { month: number; began: T[]; finished: T[] }[] {
+  const months = new Map<number, { month: number; began: T[]; finished: T[] }>();
+  const at = (t: number) => {
+    const month = new Date(new Date(t).getFullYear(), new Date(t).getMonth(), 1).getTime();
+    const m = months.get(month) ?? { month, began: [], finished: [] };
+    months.set(month, m);
+    return m;
+  };
+  for (const x of list) {
+    if (x.first) at(x.first).began.push(x);
+    if (x.over && x.last) at(x.last).finished.push(x);
+  }
+  for (const m of months.values()) {
+    m.began.sort((a, b) => b.first - a.first);
+    m.finished.sort((a, b) => b.last - a.last);
+  }
+  return [...months.values()].sort((a, b) => b.month - a.month);
+}
+
+/** The numbers that aren't there between the first and the last: [[12, 14], [20, 20]]. 10.5 counts as 10. */
+export function gapsOf(numbers: number[]): [number, number][] {
+  const have = [...new Set(numbers.filter((n) => n >= 0).map(Math.floor))].sort((a, b) => a - b);
+  // a source that begins at chapter 40 has the first 39 missing too
+  if (have[0] > 1) have.unshift(0);
+  return have.slice(1).flatMap((n, i): [number, number][] => (n - have[i] > 1 ? [[have[i] + 1, n - 1]] : []));
 }

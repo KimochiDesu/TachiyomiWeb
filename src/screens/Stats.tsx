@@ -237,7 +237,7 @@ function Year({ weeks }: { weeks: { at: number; n: number }[][] }) {
 }
 
 /** What you were reading and watching on this date before. */
-function OnThisDay() {
+export function OnThisDay() {
   const found = useLiveQuery(async () => {
     const all = [
       ...(await db.history.toArray()).map((h) => ({ at: h.lastRead, kind: 'manga' as const, series: h.mangaId, item: h.chapterId })),

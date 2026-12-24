@@ -97,7 +97,7 @@ export function touchControls(el: HTMLVideoElement, canHold: () => boolean) {
     }
     // a page can't change the screen's brightness: it darkens the picture
     brightness = Math.max(0.1, drag.level);
-    el.style.filter = brightness < 1 ? `brightness(${brightness})` : '';
+    el.style.filter = brightness < 1 ? `var(--picture, ) brightness(${brightness})` : '';
     show('brightness_6', `${Math.round(brightness * 100)}%`);
   };
 

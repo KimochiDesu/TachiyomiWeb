@@ -11,7 +11,9 @@
 //                                                   series of theirs, to tell apart people with the same name
 //   GET /__anilist/birthdays                        { items: [{ id, name, image, in: [{ kind, title, names }] }] }  whose
 //                                                   birthday it is today, and the series they're in
-//   GET /__anilist/chart?kind=anime|manga&list=trending|top|popular|soon   { items: [show] }
+//   GET /__anilist/chart?kind=anime|manga&list=trending|top|popular|soon|gems|short&year=<year>   { items: [show] }  year:
+//                                                   for top and popular only
+//   GET /__anilist/like?kind=anime|manga&title=<title>   { items: [show] }  what people who liked it recommend
 //   GET /__anilist/studio?name=<name>               { studio: null | { name, url, works: [entry] } }
 //   GET /__anilist/reviews?id=<id>                  { items: [{ id, by, summary, about, score, helpful, votes, at, url }] }
 //   GET /__anilist/voice?id=<id>                    { voice: { name, image, url, roles } }  who else a voice actor plays
@@ -21,7 +23,7 @@ import { fold } from './covergame.mjs';
 
 const API = process.env.ANILIST_API ?? 'https://graphql.anilist.co';
 const HOUR = 3600e3;
-const KEEP = { season: 6 * HOUR, airing: HOUR, series: 24 * HOUR, order: 24 * HOUR, voice: 24 * HOUR, character: 24 * HOUR, birthdays: HOUR, find: 6 * HOUR, author: 24 * HOUR, chart: 6 * HOUR, studio: 24 * HOUR, reviews: 24 * HOUR };
+const KEEP = { season: 6 * HOUR, airing: HOUR, series: 24 * HOUR, order: 24 * HOUR, voice: 24 * HOUR, character: 24 * HOUR, birthdays: HOUR, find: 6 * HOUR, author: 24 * HOUR, chart: 6 * HOUR, like: 24 * HOUR, studio: 24 * HOUR, reviews: 24 * HOUR };
 const MAX_KEPT = 1000;
 const PER_PAGE = 50;
 export const SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
@@ -36,6 +38,8 @@ const Q_AIRING = `query ($a: Int, $b: Int, $p: Int) { Page(page: $p, perPage: ${
 const Q_SERIES = `query ($q: String, $t: MediaType) { Page(perPage: 5) { media(search: $q, type: $t, format_not: NOVEL) { ${SHOW} isAdult
   characters(sort: [ROLE, RELEVANCE], perPage: 12) { edges { role node { id name { userPreferred } image { medium large } }
     voiceActors(language: JAPANESE) { id name { userPreferred } image { medium } siteUrl } } } relations { edges { relationType node { type } } } } } }`;
+const Q_LIKE = `query ($q: String, $t: MediaType) { Page(perPage: 5) { media(search: $q, type: $t, format_not: NOVEL) { title { userPreferred romaji english native } synonyms
+  recommendations(sort: RATING_DESC, perPage: 25) { nodes { rating mediaRecommendation { ${SHOW} type isAdult } } } } } }`;
 const ENTRY = `id type format status isAdult siteUrl episodes chapters startDate { year month day } title { userPreferred romaji english native } synonyms coverImage { large }`;
 const Q_ORDER = `query ($ids: [Int]) { Page(perPage: ${PER_PAGE}) { media(id_in: $ids) { ${ENTRY} relations { edges { relationType node { id type } } } } } }`;
 const Q_VOICE = `query ($id: Int) { Page(perPage: 1) { staff(id: $id) { siteUrl name { userPreferred } image { large }
@@ -48,10 +52,15 @@ const Q_FIND = `query ($t: MediaType, $g: [String], $w: [String], $p: Int) { Pag
   media(type: $t, genre_in: $g, tag_in: $w, minimumTagRank: 50, isAdult: false, format_not_in: [NOVEL, MUSIC], sort: POPULARITY_DESC) { ${SHOW} tags { name rank } } } }`;
 const Q_AUTHOR = `query ($q: String) { Page(perPage: 8) { staff(search: $q) { siteUrl name { userPreferred full native alternative }
   staffMedia(type: MANGA, sort: POPULARITY_DESC, perPage: ${PER_PAGE}) { edges { staffRole node { ${ENTRY} } } } } } }`;
-const Q_CHART = `query ($t: MediaType, $o: [MediaSort], $s: MediaStatus, $p: Int) { Page(page: $p, perPage: ${PER_PAGE}) { pageInfo { hasNextPage }
-  media(type: $t, sort: $o, status: $s, isAdult: false, format_not_in: [NOVEL, MUSIC]) { ${SHOW} } } }`;
-/** a chart: how AniList sorts it (and what status it's about) */
-export const CHARTS = { trending: { o: ['TRENDING_DESC'] }, top: { o: ['SCORE_DESC'] }, popular: { o: ['POPULARITY_DESC'] }, soon: { o: ['POPULARITY_DESC'], s: 'NOT_YET_RELEASED' } };
+const Q_CHART = `query ($t: MediaType, $o: [MediaSort], $s: MediaStatus, $y: String, $sc: Int, $pg: Int, $pl: Int, $cg: Int, $cl: Int, $eg: Int, $el: Int, $first: Boolean = false, $p: Int) {
+  Page(page: $p, perPage: ${PER_PAGE}) { pageInfo { hasNextPage } media(type: $t, sort: $o, status: $s, startDate_like: $y, averageScore_greater: $sc, popularity_greater: $pg, popularity_lesser: $pl,
+  chapters_greater: $cg, chapters_lesser: $cl, episodes_greater: $eg, episodes_lesser: $el, isAdult: false, format_not_in: [NOVEL, MUSIC]) { ${SHOW} relations @include(if: $first) { edges { relationType } } } } }`;
+/** a chart: how AniList sorts it, and what belongs in it */
+export const CHARTS = { trending: { o: ['TRENDING_DESC'] }, top: { o: ['SCORE_DESC'] }, popular: { o: ['POPULARITY_DESC'] }, soon: { o: ['POPULARITY_DESC'], s: 'NOT_YET_RELEASED' },
+  // well liked by the few who know it, and not the next part of something
+  gems: { o: ['SCORE_DESC'], first: true, manga: { sc: 77, pg: 1500, pl: 12000 }, anime: { sc: 74, pg: 5000, pl: 40000 } },
+  // up to 30 chapters or 13 episodes
+  short: { o: ['POPULARITY_DESC'], s: 'FINISHED', first: true, manga: { cg: 1, cl: 31 }, anime: { eg: 1, el: 14 } } };
 const Q_STUDIO = `query ($q: String) { Page(perPage: 8) { studios(search: $q) { name siteUrl media(sort: POPULARITY_DESC, isMain: true, perPage: ${PER_PAGE}) { nodes { ${ENTRY} } } } } }`;
 const Q_REVIEWS = `query ($id: Int) { Page(perPage: 10) { reviews(mediaId: $id, sort: RATING_DESC) { id summary body(asHtml: false) score rating ratingAmount createdAt siteUrl user { name } } } }`;
 export const GENRES = new Set(['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mahou Shoujo', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller']);
@@ -146,7 +155,16 @@ export const aboutOf = (s) =>
 export const reviewOf = (s) => aboutOf(String(s ?? '').replace(/(?:img\d*%?|youtube|webm)\([^)]*\)/gi, '').replace(/~~~|~~/g, '').replace(/^[ \t]*(?:#{1,6}|>)[ \t]*/gm, '').replace(/^[ \t]*[-*_]{3,}[ \t]*$/gm, ''));
 
 const LOOK = {
-  chart: async ({ kind, list }) => (await pages(Q_CHART, { t: kind === 'anime' ? 'ANIME' : 'MANGA', ...CHARTS[list] }, 'media', 2)).map(showOf),
+  chart: async ({ kind, list, year }) => {
+    const { manga, anime, ...c } = CHARTS[list];
+    const all = await pages(Q_CHART, { t: kind === 'anime' ? 'ANIME' : 'MANGA', ...c, ...(kind === 'anime' ? anime : manga), ...(year && { y: `${year}%` }) }, 'media', 2);
+    return all.filter((m) => !c.first || !m.relations?.edges?.some((e) => e.relationType === 'PREQUEL' || e.relationType === 'PARENT')).map(showOf);
+  },
+  like: async ({ kind, title }) => {
+    const t = kind === 'anime' ? 'ANIME' : 'MANGA';
+    const m = ((await ask(Q_LIKE, { q: title, t })).media ?? []).find((x) => namesOf(x).includes(fold(title)));
+    return (m?.recommendations?.nodes ?? []).filter((n) => n.rating > 0 && n.mediaRecommendation?.type === t && !n.mediaRecommendation.isAdult && n.mediaRecommendation.format !== 'NOVEL').map((n) => showOf(n.mediaRecommendation));
+  },
   studio: async ({ name }) => {
     const s = ((await ask(Q_STUDIO, { q: name })).studios ?? []).find((x) => fold(x.name) === fold(name));
     return s ? { name: s.name, url: s.siteUrl, works: (s.media?.nodes ?? []).filter((m) => !m.isAdult && m.format !== 'MUSIC').map(entryOf) } : null;
@@ -312,10 +330,11 @@ export async function handleAniList(req, res, path) {
       if (!SEASONS.includes(season) || !(Number.isInteger(year) && year >= 1950 && year <= new Date().getFullYear() + 2)) return send(res, 400, { error: 'Which season?' });
       return send(res, 200, { items: await look('season', `${year}-${season}`, { year, season }) });
     }
-    if (path === '/__anilist/series') {
+    if (path === '/__anilist/series' || path === '/__anilist/like') {
       const kind = q.get('kind') === 'manga' ? 'manga' : 'anime';
       const title = bare((q.get('title') ?? '').trim().slice(0, 300));
       if (!fold(title)) return send(res, 400, { error: 'Which series?' });
+      if (path.endsWith('like')) return send(res, 200, { items: await look('like', `${kind}:${fold(title)}`, { kind, title }) });
       return send(res, 200, { show: await lookSeries(kind, title) });
     }
     if (path === '/__anilist/birthdays') return send(res, 200, { items: await look('birthdays', '', {}) });
@@ -335,7 +354,9 @@ export async function handleAniList(req, res, path) {
       const kind = q.get('kind') === 'anime' ? 'anime' : 'manga';
       const list = q.get('list');
       if (!Object.hasOwn(CHARTS, list)) return send(res, 400, { error: 'Which chart?' });
-      return send(res, 200, { items: await look('chart', `${kind}:${list}`, { kind, list }) });
+      const year = q.has('year') ? Number(q.get('year')) : null;
+      if (year !== null && !((list === 'top' || list === 'popular') && Number.isInteger(year) && year >= 1950 && year <= new Date().getFullYear())) return send(res, 400, { error: 'Which year?' });
+      return send(res, 200, { items: await look('chart', `${kind}:${list}:${year ?? ''}`, { kind, list, year }) });
     }
     if (path === '/__anilist/studio') {
       const name = (q.get('name') ?? '').trim().slice(0, 100);

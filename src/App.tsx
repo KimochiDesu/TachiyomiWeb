@@ -60,6 +60,9 @@ const Season = lazy(() => import('./screens/Season'));
 const Moods = lazy(() => import('./screens/Moods'));
 const Charts = lazy(() => import('./screens/Charts'));
 const Leftovers = lazy(() => import('./screens/Leftovers'));
+const Today = lazy(() => import('./screens/Today'));
+const Journal = lazy(() => import('./screens/Journal'));
+const Checkup = lazy(() => import('./screens/Checkup'));
 
 const TABS = [
   { to: '/library', icon: 'collections_bookmark', label: 'Library' },
@@ -177,6 +180,9 @@ export default function App() {
           <Route path="/more/categories" element={<Categories />} />
           <Route path="/more/sequels" element={<Sequels />} />
           <Route path="/more/finish" element={<Leftovers />} />
+          <Route path="/more/today" element={<Today />} />
+          <Route path="/more/journal" element={<Journal />} />
+          <Route path="/more/checkup" element={<Checkup />} />
           <Route path="/more/import-list" element={<ImportList />} />
           <Route path="/more/report" element={<ReportProblem />} />
           <Route path="/more/pages" element={<PageMarks />} />

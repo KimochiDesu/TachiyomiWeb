@@ -1524,6 +1524,9 @@ kbd {
   width: 100%;
   height: 100%;
   display: block;
+  /* the player's Picture settings (lib/picture.ts) */
+  filter: var(--picture, none);
+  object-fit: var(--picture-fit, contain);
   background: #000;
 }
 .watch-overlay {
@@ -3664,4 +3667,109 @@ html[data-tv] :is(.row, .nav-item):focus {
 }
 .year-grid i[data-level='4'] {
   background: var(--primary);
+}
+
+/* ---------- made for you, today, journal, check-up ---------- */
+.chart-year {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 8px;
+}
+.chart-year select {
+  width: auto;
+  padding: 6px 10px;
+}
+.chart-note {
+  margin: 0;
+  padding: 0 16px 8px;
+}
+.show-note {
+  margin: 4px 0;
+  color: var(--primary);
+}
+.picture-row {
+  display: grid;
+  grid-template-columns: 90px 1fr 48px;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 16px;
+}
+.journal-month {
+  padding: 8px 16px 20px;
+}
+.journal-month h2 {
+  margin: 8px 0 4px;
+  font-size: 18px;
+  font-weight: 500;
+}
+.journal-label {
+  margin: 8px 0 6px;
+}
+.journal-covers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 8px;
+}
+.journal-covers .cover {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.journal-covers img,
+.pick-cover .cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  padding-right: 16px;
+}
+.check-row .row {
+  flex: 1;
+  min-width: 0;
+}
+.pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 16px 40px;
+  text-align: center;
+}
+.pick h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+}
+.pick p {
+  margin: 4px 0 0;
+}
+.pick-cover {
+  display: grid;
+  place-items: center;
+  width: 200px;
+  aspect-ratio: 2 / 3;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface-container);
+  color: var(--primary);
+}
+.pick-cover .cover {
+  width: 100%;
+  height: 100%;
+}
+.pick-cover.spinning {
+  opacity: 0.8;
+}
+.pick-cover .material-symbols-rounded {
+  font-size: 64px;
+}
+.pick-buttons {
+  display: flex;
+  gap: 12px;
 }

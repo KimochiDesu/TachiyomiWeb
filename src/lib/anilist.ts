@@ -78,8 +78,12 @@ export const getShow = (kind: 'anime' | 'manga', title: string) =>
 
 /** Series that have all of these genres and tags, the best known first */
 export const findShows = (kind: 'anime' | 'manga', tags: string[]) => get<{ items: Show[] }>(`find?${new URLSearchParams({ kind, tags: tags.join(',') })}`).then((r) => r.items);
-export type Chart = 'trending' | 'top' | 'popular' | 'soon';
-export const getChart = (kind: 'anime' | 'manga', list: Chart) => get<{ items: Show[] }>(`chart?${new URLSearchParams({ kind, list })}`).then((r) => r.items);
+export type Chart = 'trending' | 'top' | 'popular' | 'soon' | 'gems' | 'short';
+/** year: for 'top' and 'popular' only */
+export const getChart = (kind: 'anime' | 'manga', list: Chart, year?: string) =>
+  get<{ items: Show[] }>(`chart?${new URLSearchParams({ kind, list, ...(year && { year }) })}`).then((r) => r.items);
+/** What people who liked it recommend, the most agreed on first */
+export const getLike = (kind: 'anime' | 'manga', title: string) => get<{ items: Show[] }>(`like?${new URLSearchParams({ kind, title })}`).then((r) => r.items);
 export const getStudio = (name: string) => get<{ studio: { name: string; url: string; works: Entry[] } | null }>(`studio?${new URLSearchParams({ name })}`).then((r) => r.studio);
 export interface Review {
   id: number;

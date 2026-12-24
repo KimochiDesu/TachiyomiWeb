@@ -7,7 +7,7 @@ import { NextEpisode, RemindButton, TrailerDialog, useInLibrary } from './Series
 import { Dialog, Icon } from './ui';
 
 /** What AniList says about a series; path: its page, when it's in your library. */
-export function ShowDialog({ show, kind, path, onClose, onGo }: { show: Show; kind: 'anime' | 'manga'; path?: string; onClose: () => void; onGo: (to: string) => void }) {
+export function ShowDialog({ show, kind, path, note, onClose, onGo }: { show: Show; kind: 'anime' | 'manga'; path?: string; note?: string; onClose: () => void; onGo: (to: string) => void }) {
   const [trailer, setTrailer] = useState(false);
   if (trailer) return <TrailerDialog id={show.trailer!} title={show.title} onClose={() => setTrailer(false)} />;
   return (
@@ -32,6 +32,7 @@ export function ShowDialog({ show, kind, path, onClose, onGo }: { show: Show; ki
         {show.cover && <img src={show.cover} alt="" />}
         <div>
           {show.english && <div className="muted">{show.english}</div>}
+          {note && <div className="small-text show-note">{note}</div>}
           <div className="muted small-text">
             {[FORMAT[show.format ?? ''], show.episodes && `${show.episodes} episode${show.episodes === 1 ? '' : 's'}`, show.studio, show.score && `${show.score}% on AniList`].filter(Boolean).join(' · ')}
           </div>
@@ -57,7 +58,7 @@ export function ShowDialog({ show, kind, path, onClose, onGo }: { show: Show; ki
 }
 
 /** Series from AniList as covers; one opens what AniList says about it. */
-export function ShowGrid({ items, kind, ranked }: { items: Show[]; kind: 'anime' | 'manga'; ranked?: boolean }) {
+export function ShowGrid({ items, kind, ranked, note }: { items: Show[]; kind: 'anime' | 'manga'; ranked?: boolean; note?: (x: Show) => string | undefined }) {
   const nav = useNavigate();
   const st = useSettings();
   const inLibrary = useInLibrary();
@@ -72,13 +73,13 @@ export function ShowGrid({ items, kind, ranked }: { items: Show[]; kind: 'anime'
             title={x.title}
             cover={x.cover ?? undefined}
             mode={st.displayMode}
-            subtitle={[ranked && `${i + 1}`, FORMAT[x.format ?? ''], x.score && `${x.score}%`].filter(Boolean).join(' · ')}
+            subtitle={note?.(x) ?? [ranked && `${i + 1}`, FORMAT[x.format ?? ''], x.score && `${x.score}%`].filter(Boolean).join(' · ')}
             badges={pathOf(x) ? [{ text: 'In library', kind: 'lib' }] : []}
             onClick={() => setOpen(x)}
           />
         ))}
       </MangaGrid>
-      {open && <ShowDialog show={open} kind={kind} path={pathOf(open)} onClose={() => setOpen(null)} onGo={(to) => nav(to)} />}
+      {open && <ShowDialog show={open} kind={kind} path={pathOf(open)} note={note?.(open)} onClose={() => setOpen(null)} onGo={(to) => nav(to)} />}
     </>
   );
 }

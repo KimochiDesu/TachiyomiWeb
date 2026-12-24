@@ -1,7 +1,8 @@
-// The player's panels: every line of the subtitles, a part that repeats, and the sound.
+// The player's panels: every line of the subtitles, a part that repeats, the sound and the picture.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { foldTitle } from '../lib/anilist';
 import { formatSeconds } from '../lib/anime';
+import { isPlain, PLAIN_PICTURE, type Picture } from '../lib/picture';
 import { BOOSTS, type Sound } from '../lib/sound';
 import { Icon, IconButton } from './ui';
 
@@ -95,6 +96,31 @@ export function SoundPanel({ sound, onChange }: { sound: Sound; onChange: (s: So
       <button className={`chip${sound.even ? ' selected' : ''}`} aria-pressed={sound.even} onClick={() => onChange({ ...sound, even: !sound.even })} title="Quiet voices louder, loud music quieter">
         <Icon name="record_voice_over" /> Clear voices
       </button>
+    </div>
+  );
+}
+
+export function PicturePanel({ picture, onChange }: { picture: Picture; onChange: (p: Picture) => void }) {
+  const slider = (key: 'brightness' | 'contrast' | 'color', label: string) => (
+    <label className="picture-row">
+      <span>{label}</span>
+      <input type="range" min={50} max={200} step={5} value={picture[key]} onChange={(e) => onChange({ ...picture, [key]: Number(e.target.value) })} />
+      <span className="muted small-text">{picture[key]}%</span>
+    </label>
+  );
+  return (
+    <div className="watch-panel">
+      {slider('brightness', 'Brightness')}
+      {slider('contrast', 'Contrast')}
+      {slider('color', 'Color')}
+      <div className="chip-row">
+        <button className={`chip${picture.fill ? ' selected' : ''}`} aria-pressed={picture.fill} onClick={() => onChange({ ...picture, fill: !picture.fill })} title="Cuts off what sticks out">
+          <Icon name="aspect_ratio" /> No black bars
+        </button>
+        <button className="chip" disabled={isPlain(picture)} onClick={() => onChange(PLAIN_PICTURE)}>
+          <Icon name="restart_alt" /> Reset
+        </button>
+      </div>
     </div>
   );
 }

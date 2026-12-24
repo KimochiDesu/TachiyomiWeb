@@ -85,11 +85,14 @@ export default function More() {
         <Switch label="Incognito mode" checked={st.incognito} onChange={(v) => setSettings({ incognito: v })} />
       </div>
       <div className="divider" />
+      {item('wb_sunny', 'Today', '/more/today', 'Where you stopped, what’s new and what comes out')}
       {item('download', 'Download queue', '/more/downloads', queued ? `${queued} remaining` : undefined)}
       {item('label', 'Categories', '/more/categories')}
       {item('photo_library', 'Page bookmarks', '/more/pages')}
       {item('query_stats', 'Statistics', '/more/stats')}
-      {item('hourglass_bottom', 'What can I finish?', '/more/finish', 'What fits in the time you have, and series you left behind')}
+      {item('hourglass_bottom', 'What can I finish?', '/more/finish', 'What fits in the time you have, series you left behind, or one picked for you')}
+      {item('auto_stories', 'Journal', '/more/journal', 'What you began and finished, month by month')}
+      {item('fact_check', 'Library check-up', '/more/checkup', 'Missing chapters, and series that went quiet')}
       {me && item('next_plan', 'Sequels and anime', '/more/sequels', 'What follows what you finished, and the anime of your manga')}
       {item('settings_backup_restore', 'Data and storage', '/more/settings/data')}
       {me && admin && item('admin_panel_settings', 'Admin', '/more/admin', 'Server, accounts, invite links, extension updates')}
