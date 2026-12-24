@@ -181,6 +181,11 @@
   pointer-events: none;
   z-index: 5;
 }
+.reader-clock {
+  right: 12px;
+  left: auto;
+  transform: none;
+}
 .reader-top,
 .reader-bottom {
   position: fixed;

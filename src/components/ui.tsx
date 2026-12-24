@@ -5,6 +5,9 @@ import type { TriState } from '../db';
 import { randomFace } from '../lib/format';
 import { toasts } from '../lib/store';
 
+/** How much TV mode enlarges the page: places on the screen are divided by it to get places on the page. */
+export const pageZoom = () => Number(getComputedStyle(document.documentElement).zoom) || 1;
+
 export function Icon({ name, filled, className, style }: { name: string; filled?: boolean; className?: string; style?: React.CSSProperties }) {
   return (
     <span className={`material-symbols-rounded${filled ? ' filled' : ''}${className ? ` ${className}` : ''}`} style={style} aria-hidden>
@@ -153,16 +156,17 @@ export function Menu({ anchor, items, onClose }: { anchor: DOMRect | { x: number
     const el = ref.current!;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
+    const z = pageZoom();
     let left: number, top: number;
     if ('width' in anchor) {
-      left = anchor.right - w;
-      top = anchor.bottom - 8;
+      left = anchor.right / z - w;
+      top = anchor.bottom / z - 8;
     } else {
-      left = anchor.x;
-      top = anchor.y;
+      left = anchor.x / z;
+      top = anchor.y / z;
     }
-    left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
-    top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
+    left = Math.max(8, Math.min(left, window.innerWidth / z - w - 8));
+    top = Math.max(8, Math.min(top, window.innerHeight / z - h - 8));
     setPos({ left, top });
   }, [anchor]);
   useEffect(() => {

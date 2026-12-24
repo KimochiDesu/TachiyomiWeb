@@ -642,6 +642,24 @@ export async function postComment(kind: 'manga' | 'anime', title: string, series
   return r.comment;
 }
 
+// ---- cover of the day ----
+export interface Daily {
+  day: string;
+  next: number;
+  max: number;
+  image: string;
+  tries: string[];
+  done: boolean;
+  won: boolean;
+  title?: string;
+  hint?: string;
+  streak: number;
+  best: number;
+  players: { id: string; tries: number; won: boolean }[];
+}
+export const getDaily = () => call<Daily>('GET', '/daily');
+export const guessDaily = (guess: string) => call<Daily>('POST', '/daily', { guess });
+
 export async function editComment(key: string, id: string, text: string, spoiler: boolean) {
   const r = await call<{ comment: Comment }>('PATCH', `/comments/${encodeURIComponent(id)}`, { key, text, spoiler });
   upsertComment(key, r.comment);

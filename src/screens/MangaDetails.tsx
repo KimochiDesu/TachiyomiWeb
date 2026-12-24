@@ -34,7 +34,7 @@ import { errorMessage, toast } from '../lib/store';
 import { accountStore } from '../lib/account';
 import { seriesOf } from '../lib/social';
 import { CommentsPanel, useComments, useCommentsOpen } from '../components/Comments';
-import { SeriesExtras } from '../components/SeriesExtras';
+import { AuthorDialog, SeriesExtras } from '../components/SeriesExtras';
 import { ReadingTimeLeft } from '../components/TimeLeft';
 import { TrackingDialog } from '../components/Tracking';
 import { ShareDialog } from '../components/ShareDialog';
@@ -394,6 +394,8 @@ export default function MangaDetails() {
 
 function Header({ manga, info, onCover }: { manga: Manga; info: ReturnType<typeof displayInfo>; onCover: () => void }) {
   const src = useImageSrc(coverRef(manga));
+  const nav = useNavigate();
+  const [author, setAuthor] = useState<string | null>(null);
   return (
     <div style={{ position: 'relative', overflow: 'hidden', marginTop: -64, paddingTop: 64 }}>
       {src && (
@@ -429,19 +431,14 @@ function Header({ manga, info, onCover }: { manga: Manga; info: ReturnType<typeo
           {(info.author || info.artist) && (
             <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Icon name="person" style={{ fontSize: 16 }} />
-              {/* each name searches all sources, as in the app */}
+              {/* what else they made; the app searches all sources, which the dialog does too */}
               <span style={{ userSelect: 'text' }}>
                 {[...new Set([info.author, info.artist].flatMap((a) => (a ?? '').split(/\s*,\s*/)).filter(Boolean))].map((name, i) => (
                   <span key={name}>
                     {i > 0 && ', '}
-                    <Link
-                      to={globalSearchPath(name)}
-                      className="source-link"
-                      title={`Search all sources for ${name}`}
-                      onClick={(e) => window.getSelection()?.toString() && e.preventDefault()}
-                    >
+                    <button type="button" className="source-link author-link" title={`More by ${name}`} onClick={() => !window.getSelection()?.toString() && setAuthor(name)}>
                       {name}
-                    </Link>
+                    </button>
                   </span>
                 ))}
               </span>
@@ -462,6 +459,7 @@ function Header({ manga, info, onCover }: { manga: Manga; info: ReturnType<typeo
           </div>
         </div>
       </div>
+      {author && <AuthorDialog name={author} title={manga.title} onClose={() => setAuthor(null)} onGo={(to) => (setAuthor(null), nav(to))} />}
     </div>
   );
 }

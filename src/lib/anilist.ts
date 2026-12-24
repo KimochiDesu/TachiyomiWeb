@@ -76,6 +76,16 @@ export const getAiring = () => get<{ items: Airing[] }>('airing').then((r) => r.
 export const getShow = (kind: 'anime' | 'manga', title: string) =>
   get<{ show: SeriesShow | null }>(`series?${new URLSearchParams({ kind, title })}`).then((r) => r.show);
 
+/** Series that have all of these genres and tags, the best known first */
+export const findShows = (kind: 'anime' | 'manga', tags: string[]) => get<{ items: Show[] }>(`find?${new URLSearchParams({ kind, tags: tags.join(',') })}`).then((r) => r.items);
+export interface Author {
+  name: string;
+  url: string;
+  works: (Entry & { role: string })[];
+}
+/** title: of something they made, to tell apart people with the same name */
+export const getAuthor = (name: string, title: string) => get<{ author: Author | null }>(`author?${new URLSearchParams({ name, title })}`).then((r) => r.author);
+
 export interface CharacterCard {
   name: string;
   native: string | null;

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { recordLocation } from '../lib/navHistory';
+import type { KeyScope } from '../lib/keys';
 import { quickSearch } from './QuickSearch';
+import { KeyList } from './Shortcuts';
 import { Dialog } from './ui';
 
 // Keyboard shortcuts for the whole site. The reader has its own (listed here too), and dialogs, menus and
@@ -11,7 +13,7 @@ import { Dialog } from './ui';
 const TOP_LEVEL = ['/library', '/updates', '/history', '/browse', '/anime', '/social', '/more'];
 const TAB_KEYS: Record<string, string> = Object.fromEntries(TOP_LEVEL.map((p, i) => [String(i + 1), p]));
 
-export const HOTKEYS: { group: string; keys: [string, string][] }[] = [
+export const HOTKEYS: { group: string; own?: KeyScope; keys: [string, string][] }[] = [
   {
     group: 'Everywhere',
     keys: [
@@ -25,16 +27,21 @@ export const HOTKEYS: { group: string; keys: [string, string][] }[] = [
   },
   {
     group: 'Reader',
+    own: 'reader',
     keys: [
       ['← → ↑ ↓, Space, PgUp/PgDn', 'Turn the page or scroll'],
-      ['+ / − or Ctrl + wheel', 'Zoom the pages in or out'],
-      ['0', 'Reset the zoom'],
+      ['Ctrl + wheel', 'Zoom the pages in or out'],
       ['Double-click', 'Zoom in or out (paged modes)'],
-      ['N / P', 'Next or previous chapter'],
-      ['M or Enter', 'Show or hide the menu'],
-      ['F', 'Full screen'],
       ['Home / End', 'First or last page'],
       ['Esc', 'Back to the series'],
+    ],
+  },
+  {
+    group: 'Player',
+    own: 'player',
+    keys: [
+      ['← →', 'Back or forward 5 seconds'],
+      ['Space', 'Play or pause'],
     ],
   },
 ];
@@ -117,6 +124,7 @@ export function Hotkeys() {
               <span style={{ opacity: 0.8 }}>{what}</span>
             </div>
           ))}
+          {g.own && <KeyList scope={g.own} />}
         </div>
       ))}
     </Dialog>

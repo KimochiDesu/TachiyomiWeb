@@ -17,6 +17,10 @@ import javax.imageio.ImageWriteParam
  */
 object Thumbnails {
     const val WIDTH = 400
+
+    /** pages with data saver on: still sharp on a phone */
+    const val PAGE_WIDTH = 1000
+    const val PAGE_QUALITY = 0.65f
     private const val SMALL_ENOUGH = 120_000 // bytes: a cover this small is sent as it is
     private const val QUALITY = 0.85f
 
@@ -24,13 +28,24 @@ object Thumbnails {
     private val slots = Semaphore(4)
 
     /** The cover shrunk, or null to send the original (already small, not an image Java reads, or no smaller). */
-    fun shrink(bytes: ByteArray): ByteArray? {
-        if (bytes.size < SMALL_ENOUGH) return null
+    fun shrink(bytes: ByteArray): ByteArray? = if (bytes.size < SMALL_ENOUGH) null else lighter(bytes, WIDTH, QUALITY, false)
+
+    /** A page in fewer bytes, or null to send the original. */
+    fun page(bytes: ByteArray): ByteArray? = lighter(bytes, PAGE_WIDTH, PAGE_QUALITY, true)
+
+    /** [always]: also when it's narrow enough (long strips are). */
+    private fun lighter(
+        bytes: ByteArray,
+        maxWidth: Int,
+        quality: Float,
+        always: Boolean,
+    ): ByteArray? {
         slots.acquire()
         try {
             val img = ImageIO.read(ByteArrayInputStream(bytes)) ?: return null
-            if (img.width <= WIDTH) return null
-            val small = scale(img, WIDTH, maxOf(1, (img.height.toLong() * WIDTH / img.width).toInt()))
+            if (img.width <= maxWidth && !always) return null
+            val width = minOf(img.width, maxWidth)
+            val small = scale(img, width, maxOf(1, (img.height.toLong() * width / img.width).toInt()))
             val out = ByteArrayOutputStream()
             val writer = ImageIO.getImageWritersByFormatName("jpeg").next()
             try {
@@ -38,7 +53,7 @@ object Thumbnails {
                     writer.output = ios
                     val param = writer.defaultWriteParam.apply {
                         compressionMode = ImageWriteParam.MODE_EXPLICIT
-                        compressionQuality = QUALITY
+                        compressionQuality = quality
                     }
                     writer.write(null, IIOImage(small, null, null), param)
                 }

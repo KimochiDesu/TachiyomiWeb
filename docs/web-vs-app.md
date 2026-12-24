@@ -14,6 +14,8 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Reader | Paged and long strip, per-series settings, crop borders, auto-scroll | TachiyomiSY's reader: more modes, filters, double pages |
 | Page bookmarks (More → Page bookmarks) | Yes, on all your browsers | No |
 | All pages of a chapter at once, warm light at night | Yes | The reader's own color filter |
+| Time and battery in the reader, your own shortcuts | Yes | No |
+| Data saver for manga pages | Yes | The app's own (Settings) |
 | Quick search (library, pages, settings, people) | Yes (Ctrl+K) | No |
 | Theme from your own color, series pages colored by their cover | Yes | No |
 | Save or share a page, send it in a chat | Yes | Save and share (the phone's share menu) |
@@ -34,6 +36,9 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Trailers, characters and voice actors | Yes | Yes |
 | Character cards, a voice actor's other roles, birthdays today | Yes | No |
 | Watch and reading order, reminders when an episode airs | Yes | No |
+| Find by mood, everything else an author made, news when your manga gets an anime | Yes | The news, as a notification |
+| TV mode (remote or gamepad), a speed kept for each show | Yes | No |
+| Cover of the day, quiet hours for notifications | Yes | Quiet hours count for the app too |
 | Categories that fill themselves | Yes | Shows them; make and change them on the website |
 | Time left on a series | Yes | No |
 | Backups (.tachibk) | Server makes them nightly (to a second disk too, if set); import/export | Yes |

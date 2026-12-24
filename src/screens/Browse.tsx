@@ -83,6 +83,7 @@ export default function Browse() {
                   onClick={() => (anime && tab === 'sources' ? nav('/anime/search') : setSearching(true))}
                 />
               )}
+              {tab === 'sources' && <IconButton icon="mood" label="Find by mood" onClick={() => nav(`/browse/mood${anime ? '?kind=anime' : ''}`)} />}
               {(tab === 'sources' || tab === 'extensions') && <IconButton icon="translate" label="Languages" onClick={() => setLangDialog(true)} />}
             </>
           }

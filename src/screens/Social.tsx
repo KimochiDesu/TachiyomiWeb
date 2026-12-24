@@ -38,13 +38,14 @@ import { EmojiGlyph, EmojiPicker } from '../components/EmojiPicker';
 import { loadEmoji, onlyEmoji, rememberEmoji, replaceShortcodes, searchEmoji, useEmojiData } from '../lib/emoji';
 import { deleteMessage, draftOf, draftStore, editMessage, imageUrl, pinMessage, reactToMessage, setDraft, startGame, uploadImage, type Message } from '../lib/social';
 import { GroupDialog, NewGroupDialog } from '../components/Groups';
+import { CoverOfTheDay } from '../components/Games';
 import { GameView, MessagesDialog, PinnedBar, PlanDialog, PlanView, ScoresDialog } from '../components/ChatExtras';
 import { PollDialog, PollView } from '../components/Poll';
 import { CommentFeed } from '../components/CommentFeed';
 import { ForwardDialog } from '../components/ForwardDialog';
 import { GroupIcon, PersonAvatar, Reactions, reportStore, RichText, showProfile } from '../components/SocialBits';
 
-type Tab = 'foryou' | 'chat' | 'comments' | 'sent';
+type Tab = 'foryou' | 'chat' | 'comments' | 'games' | 'sent';
 
 function timeText(at: number) {
   const d = new Date(at);
@@ -80,6 +81,7 @@ export default function Social() {
           { value: 'foryou', label: 'For you', count: unseen || undefined },
           { value: 'chat', label: 'Chat', count: unread || undefined },
           { value: 'comments', label: 'Comments' },
+          { value: 'games', label: 'Games' },
           { value: 'sent', label: 'Sent' },
         ]}
       />
@@ -112,6 +114,8 @@ export default function Social() {
         <ShareList shares={s.sent} />
       ) : tab === 'comments' ? (
         <CommentFeed />
+      ) : tab === 'games' ? (
+        <CoverOfTheDay />
       ) : (
         <Chat />
       )}

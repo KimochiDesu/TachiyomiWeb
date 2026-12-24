@@ -219,7 +219,13 @@ private fun sourceRoute(
             val page = json.decodeFromString(PageDto.serializer(), d).toPage()
             runBlocking(Dispatchers.IO) {
                 if (page.imageUrl.isNullOrEmpty()) page.imageUrl = http.getImageUrl(page)
-                http.getImage(page).use { res -> stream(ex, res) }
+                http.getImage(page).use { res ->
+                    // small=1: data saver
+                    if (query["small"] != "1" || !res.isSuccessful) return@use stream(ex, res)
+                    val original = res.body.bytes()
+                    val small = Thumbnails.page(original)
+                    sendBytes(ex, if (small != null) "image/jpeg" else res.header("Content-Type") ?: "application/octet-stream", small ?: original)
+                }
             }
         }
         "preferences" -> {

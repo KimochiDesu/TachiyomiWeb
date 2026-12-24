@@ -26,6 +26,8 @@ export interface Settings {
   /** a series' page takes the main color of its cover */
   coverColors: boolean;
   amoled: boolean;
+  /** bigger, and moved around with arrows or a gamepad (components/TvMode.tsx) */
+  tvMode: boolean;
   relativeTime: boolean;
   dateFormat: 'locale' | 'iso' | 'dmy' | 'mdy';
   // Library
@@ -63,6 +65,12 @@ export interface Settings {
   scaleType: ScaleType;
   readerBg: ReaderBg;
   showPageNumber: boolean;
+  /** the time and the battery, where the page number is */
+  readerClock: boolean;
+  /** pages in fewer bytes: never, on mobile data (or when the browser asks to save), always */
+  dataSaver: 'off' | 'mobile' | 'always';
+  /** your own keys: 'reader.n' -> key (lib/keys.ts) */
+  keys: Record<string, string>;
   fullscreen: boolean;
   keepScreenOn: boolean;
   doublePages: boolean;
@@ -110,6 +118,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customColor: '#ff8f5a',
   coverColors: true,
   amoled: false,
+  tvMode: false,
   relativeTime: true,
   dateFormat: 'locale',
   displayMode: 'compact',
@@ -144,6 +153,9 @@ export const DEFAULT_SETTINGS: Settings = {
   scaleType: 'fitScreen',
   readerBg: 'black',
   showPageNumber: true,
+  readerClock: false,
+  dataSaver: 'off',
+  keys: {},
   fullscreen: true,
   keepScreenOn: true,
   doublePages: false,

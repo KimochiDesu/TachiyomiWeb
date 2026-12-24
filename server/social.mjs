@@ -12,6 +12,7 @@
 //                                            someone; replyTo: a message of the conversation (copied in as reply)
 //                                            poll: ['option', …] (2 to 10) makes it a poll, with text as the question;
 //                                            it's kept as poll: { options: [{ text, votes: [userId] }], closed? }
+//   GET, POST /__social/daily                 cover of the day (server/games.mjs)
 //   POST   /__social/messages/<id>/vote      { with, option: number|null }  one vote each (event 'message-poll')
 //   POST   /__social/messages/<id>/close     { with }  ends your own poll (or any, for admins)
 //   POST   /__social/messages/<id>/pin       { with, pinned }  anyone in the conversation; pinned messages are kept
@@ -88,6 +89,7 @@ import { listUsers } from './users.mjs';
 import { onNotification, pushToAccount } from './updater.mjs';
 import { badgesOf } from './badges.mjs';
 import { hintOf, isName, isTitle, pickCharacter, pickCover } from './covergame.mjs';
+import { handleDaily } from './games.mjs';
 import { imageType, isAnimated, readBody } from './account.mjs';
 
 const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'social.json');
@@ -183,6 +185,10 @@ function load() {
   data.statuses ??= {};
   /** { id, text, by, at, seen: [userId] } */
   data.announcement ??= null;
+  /** server/games.mjs: today's cover, the ones before it, and streaks */
+  data.daily ??= null;
+  data.dailyPast ??= [];
+  data.dailyStreaks ??= {};
   /** the answers of the games still running: message id -> title, or { title, from } for a character */
   data.games ??= {};
   // a game cut off by a restart: over
@@ -237,6 +243,15 @@ const accounts = () => listUsers();
 
 const imageFile = (id) => join(IMAGES(), id);
 const uploads = new Map(); // userId -> recent upload times
+
+/** Keeps a picture the server chose itself; its id. */
+function keepImage({ body, type }, owner, used) {
+  const id = randomUUID().replaceAll('-', '');
+  mkdirSync(IMAGES(), { recursive: true });
+  writeFileSync(imageFile(id), body);
+  data.images[id] = { owner, type, at: Date.now(), size: body.length, used };
+  return id;
+}
 
 function dropImage(id) {
   if (!id || !data.images[id]) return;
@@ -1331,6 +1346,8 @@ export async function handleSocial(req, res, path) {
       return res.end(readFileSync(imageFile(parts[1])));
     }
 
+    if (parts[0] === 'daily' && (m === 'GET' || m === 'POST')) return send(res, 200, await handleDaily({ data, save, dropImage, keepImage: (c) => keepImage(c, null, EVERYONE) }, me, m === 'POST' ? await readJson(req) : null));
+
     if (parts[0] === 'emojis' && parts.length === 1 && m === 'GET') return send(res, 200, { emojis: emojiView() });
 
     if (parts[0] === 'emojis' && parts.length === 1 && m === 'POST') {
@@ -1446,10 +1463,7 @@ export async function handleSocial(req, res, path) {
         const character = b.kind === 'character';
         const c = await (character ? pickCharacter() : pickCover());
         if (!c) return send(res, 400, { error: character ? 'No character to guess: AniList knows nobody from the series here' : 'No cover to guess: nobody here has a series whose cover can be shown' });
-        const image = randomUUID().replaceAll('-', '');
-        mkdirSync(IMAGES(), { recursive: true });
-        writeFileSync(imageFile(image), c.body);
-        data.images[image] = { owner: me, type: c.type, at: Date.now(), size: c.body.length, used: key };
+        const image = keepImage(c, me, key);
         data.games[base.id] = character ? { title: c.title, from: c.from } : c.title;
         const message = { ...base, text: character ? 'Who is this? Write their name here.' : 'Guess the cover! Write its title here.', at: Date.now(), game: { image, step: 0, ...(character && { kind: 'character' }) } };
         post(me, to, message);

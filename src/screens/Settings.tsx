@@ -17,6 +17,7 @@ import { runnerStore } from '../sources/runner';
 import { COLOR_SCHEMES, schemeOf } from '../theme';
 import { LanguagesDialog } from './Browse';
 import { SwitchRow } from './Library';
+import { ShortcutsDialog } from '../components/Shortcuts';
 
 const SECTIONS = [
   { id: 'account', icon: 'account_circle', title: 'Account', sub: 'Picture, name, password, accounts' },
@@ -190,6 +191,7 @@ function Appearance() {
         </label>
       )}
       <SwitchRow label="Pure black dark mode" value={st.amoled} onChange={(v) => setSettings({ amoled: v })} />
+      <SwitchRow label="TV mode" sub="Everything bigger, and moved around with a remote's arrows, the arrow keys or a gamepad. Back is Esc or the gamepad's B" value={st.tvMode} onChange={(v) => setSettings({ tvMode: v })} />
       <SwitchRow label="Color series pages by their cover" value={st.coverColors} onChange={(v) => setSettings({ coverColors: v })} />
       <Header>Timestamps</Header>
       <SwitchRow label="Relative timestamps" sub='"Yesterday" instead of the date' value={st.relativeTime} onChange={(v) => setSettings({ relativeTime: v })} />
@@ -296,6 +298,31 @@ function ServerUpdatePrefs() {
               onChange={(social) => change({ social })}
             />
           )}
+          {s.quiet !== undefined && (
+            <SwitchRow
+              label="Quiet hours"
+              sub="Nothing is sent to your devices in that time; one summary comes when it's over"
+              value={!!s.quiet}
+              onChange={(on) => change({ quiet: on ? { from: '22:00', to: '07:00', zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : null })}
+            />
+          )}
+          {s.quiet && (
+            <div className="row" style={{ cursor: 'default', gap: 12, flexWrap: 'wrap' }}>
+              {(['from', 'to'] as const).map((k) => (
+                <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {k === 'from' ? 'From' : 'to'}
+                  <input
+                    type="time"
+                    className="textfield"
+                    style={{ width: 'auto' }}
+                    value={s.quiet![k]}
+                    onChange={(e) => e.target.value && change({ quiet: { ...s.quiet!, [k]: e.target.value, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } })}
+                  />
+                </label>
+              ))}
+              <span className="muted small-text">{s.quiet.zone.replaceAll('_', ' ')} time</span>
+            </div>
+          )}
           {pushHere && <Pref title="Send a test notification" onClick={() => testPush().then((r) => toast(r.sent ? 'Sent' : 'No device got it'), (e) => toast(errorMessage(e)))} />}
         </>
       ) : (
@@ -391,6 +418,7 @@ function LibrarySettings() {
 
 function ReaderSettings() {
   const st = useSettings();
+  const [keys, setKeys] = useState(false);
   const sw = (label: string, key: keyof S, sub?: string) => (
     <SwitchRow label={label} sub={sub} value={st[key] as boolean} onChange={(v) => setSettings({ [key]: v } as Partial<S>)} />
   );
@@ -410,6 +438,17 @@ function ReaderSettings() {
         ]}
       />
       {sw('Show page number', 'showPageNumber')}
+      {sw('Show the time and the battery', 'readerClock', "In the corner while you read. Some browsers don't tell the battery")}
+      <ListPref
+        title="Data saver: smaller pages"
+        value={st.dataSaver}
+        onChange={(v) => setSettings({ dataSaver: v })}
+        options={[
+          ['off', 'Off'],
+          ['mobile', 'On mobile data (Chrome and Edge on Android)'],
+          ['always', 'Always'],
+        ]}
+      />
       {sw('Keep screen on', 'keepScreenOn')}
       <ListPref
         title="Background color"
@@ -467,15 +506,8 @@ function ReaderSettings() {
         onChange={(v) => setSettings({ preloadPages: v })}
         options={[0, 2, 4, 6, 8, 10].map((n) => [n, String(n)] as [number, string])}
       />
-      <Pref
-        title="Keyboard shortcuts"
-        sub={
-          <>
-            <kbd>←</kbd> <kbd>→</kbd> <kbd>Space</kbd> turn pages · <kbd>N</kbd>/<kbd>P</kbd> next/previous chapter · <kbd>M</kbd> menu · <kbd>S</kbd> auto-scroll · <kbd>B</kbd> bookmark the page · <kbd>Esc</kbd> exit · double
-            click to zoom
-          </>
-        }
-      />
+      <Pref title="Your own shortcuts" sub="Choose the keys of the reader and the player" icon="keyboard" onClick={() => setKeys(true)} />
+      {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
     </>
   );
 }

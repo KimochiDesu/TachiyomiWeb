@@ -2,7 +2,7 @@
 // tone. Opens next to the button that opened it.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Icon, Spinner } from './ui';
+import { Icon, pageZoom, Spinner } from './ui';
 import { getSkin, recentEmoji, rememberEmoji, searchEmoji, setSkin, useEmojiData, withSkin } from '../lib/emoji';
 import { addEmoji, emojiUrl, useSocial, type CustomEmoji } from '../lib/social';
 import { errorMessage, toast } from '../lib/store';
@@ -54,9 +54,10 @@ export function EmojiPicker({ anchor, onPick, onClose, keepOpen }: { anchor: DOM
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     // above the button when there's room, else below
-    let top = anchor.top - h - 6;
-    if (top < 8) top = Math.min(anchor.bottom + 6, window.innerHeight - h - 8);
-    const left = Math.max(8, Math.min(anchor.right - w, window.innerWidth - w - 8));
+    const z = pageZoom();
+    let top = anchor.top / z - h - 6;
+    if (top < 8) top = Math.min(anchor.bottom / z + 6, window.innerHeight / z - h - 8);
+    const left = Math.max(8, Math.min(anchor.right / z - w, window.innerWidth / z - w - 8));
     setPos({ left, top: Math.max(8, top) });
   }, [anchor]);
   useEffect(() => {

@@ -10,7 +10,9 @@
 // The server's VAPID keys (for web push) are made once in SYNC_DATA/vapid.json.
 //
 //   GET  /__account/updates            { enabled, hours, months, skipCompleted, social, lastRun, lastResult, running, pushKey, pushCount }
-//   POST /__account/updates            { enabled?, hours?, months?, skipCompleted?, social? }   change them
+//   POST /__account/updates            { enabled?, hours?, months?, skipCompleted?, social?, quiet? }   change them
+//                                      quiet: { from: '22:00', to: '07:00', zone } or null: nothing is sent in those hours;
+//                                      one summary goes out when they end (kept meanwhile as held)
 //   POST /__account/updates/run        check now
 //   POST /__account/push               { subscription }   this browser wants notifications
 //   POST /__account/push/remove        { endpoint }
@@ -263,9 +265,7 @@ async function notify(name, prefs, r) {
     .slice(0, 4)
     .map((s) => `${s.title}${s.count > 1 ? ` (${s.count})` : ''}`)
     .join(', ') + (top.length > 4 ? ` and ${top.length - 4} more` : '');
-  const message = { title: `${r.newChapters} new chapter${r.newChapters === 1 ? '' : 's'}`, body, url: '/updates', tag: 'library-update' };
-  tellLive(name, message);
-  await pushAll(name, prefs, message);
+  await tell(name, prefs, { title: `${r.newChapters} new chapter${r.newChapters === 1 ? '' : 's'}`, body, url: '/updates', tag: 'library-update' });
 }
 
 // ---------- web push (RFC 8291 encryption, RFC 8292 VAPID), with node's crypto ----------
@@ -342,13 +342,58 @@ async function pushAll(name, prefs, message) {
   return sent;
 }
 
+// ---------- quiet hours ----------
+const MAX_HELD = 50;
+const minutes = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+/** Whether it's between the two times where this person lives. */
+export function isQuiet(q, now = new Date()) {
+  if (!q) return false;
+  const at = minutes(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: q.zone }).format(now));
+  const from = minutes(q.from);
+  const to = minutes(q.to);
+  return from <= to ? at >= from && at < to : at >= from || at < to;
+}
+function cleanQuiet(q) {
+  const time = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+  if (!time(q?.from) || !time(q?.to) || q.from === q.to) throw new Error('Choose when it starts and when it ends');
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: q.zone });
+  } catch {
+    throw new Error('Unknown time zone');
+  }
+  return { from: q.from, to: q.to, zone: q.zone };
+}
+/** One notification for all that came in during quiet hours. */
+export function summaryOf(held) {
+  if (held.length === 1) return held[0];
+  const titles = held.map((m) => m.title);
+  const same = held.every((m) => m.url === held[0].url);
+  return { title: `${held.length} notifications while it was quiet`, body: titles.slice(-4).reverse().join(' · ') + (titles.length > 4 ? ` · and ${titles.length - 4} more` : ''), url: same ? held[0].url : '/', tag: 'quiet' };
+}
+/** Sends it now, or keeps it for when their quiet hours end. */
+async function tell(name, prefs, message) {
+  if (isQuiet(prefs.quiet)) {
+    // a newer one about the same thing replaces it, as it would on the screen
+    const { title, body, url, tag } = message;
+    updatePrefs(name, { held: [...(readPrefs(name).held ?? []).filter((m) => !tag || m.tag !== tag), { title, body, url, tag }].slice(-MAX_HELD) });
+    return 0;
+  }
+  tellLive(name, message);
+  return prefs.push?.length ? pushAll(name, prefs, message) : 0;
+}
+export async function releaseHeld() {
+  for (const name of existsSync(join(ROOT, 'users')) ? readdirSync(join(ROOT, 'users')) : []) {
+    const prefs = readPrefs(name);
+    if (!prefs.held?.length || isQuiet(prefs.quiet)) continue;
+    updatePrefs(name, { held: [] });
+    await tell(name, prefs, summaryOf(prefs.held)).catch((e) => console.warn('push:', e.message));
+  }
+}
+
 /** A notification to every device of an account that signed up for them (Social's, in server/social.mjs). */
 export async function pushToAccount(name, message, pref = 'social') {
   const prefs = readPrefs(name);
-  if (prefs[pref] === false) return 0;
-  tellLive(name, message);
-  if (!prefs.push?.length) return 0;
-  return pushAll(name, prefs, message);
+  return prefs[pref] === false ? 0 : tell(name, prefs, message);
 }
 
 // ---------- HTTP ----------
@@ -379,6 +424,7 @@ function status(name) {
     months: p.months,
     skipCompleted: p.skipCompleted,
     social: p.social !== false,
+    quiet: p.quiet ?? null,
     lastRun: p.lastRun ?? 0,
     lastResult: p.lastResult ?? null,
     running: !!running,
@@ -408,6 +454,7 @@ export async function handleUpdates(req, res, path) {
       if (MONTHS.includes(body.months)) patch.months = body.months;
       if (typeof body.skipCompleted === 'boolean') patch.skipCompleted = body.skipCompleted;
       if (typeof body.social === 'boolean') patch.social = body.social;
+      if (body.quiet !== undefined) patch.quiet = body.quiet && cleanQuiet(body.quiet);
       updatePrefs(name, patch);
       return send(res, 200, status(name)), true;
     }
@@ -439,6 +486,7 @@ export async function handleUpdates(req, res, path) {
 
 /** Starts the schedule: a look every 10 minutes for accounts that are due. */
 export function startUpdater() {
+  setInterval(() => void releaseHeld(), 60e3).unref();
   if (process.env.SERVER_UPDATES === '0') return;
   vapidKeys();
   const tick = () => runUpdates().catch((e) => console.error('Library update failed:', e));

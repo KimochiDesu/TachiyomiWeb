@@ -79,9 +79,11 @@ export async function pickCharacter() {
   return null;
 }
 
-/** { title, body, type }: a random series and its cover, or null when there's none to show. */
-export async function pickCover() {
-  const pool = await showable();
+/** { title, body, type }: a random series and its cover, or null when there's none to show. `not`: titles to leave out. */
+export async function pickCover(not = []) {
+  const all = await showable();
+  const fresh = all.filter((s) => !not.includes(s.title));
+  const pool = fresh.length ? fresh : all;
   // a site can be down: a few tries
   for (let i = 0; i < 5 && pool.length; i++) {
     const [s] = pool.splice(Math.floor(Math.random() * pool.length), 1);

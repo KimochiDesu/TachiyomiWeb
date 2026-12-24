@@ -5,6 +5,10 @@
 //   GET /__anilist/series?kind=anime|manga&title=<title>   { show: null | { …show, characters, related } }
 //   GET /__anilist/order?id=<id>                    { items: [entry] }  it and what belongs with it, oldest first
 //   GET /__anilist/character?id=<id>                { character: { name, native, image, facts, about, url, shows } }
+//   GET /__anilist/find?kind=anime|manga&tags=<a,b>   { items: [show] }  series that have all of these genres and tags,
+//                                                   the best known first
+//   GET /__anilist/author?name=<name>&title=<title> { author: null | { name, url, works: [{ role, …entry }] } }  title: of a
+//                                                   series of theirs, to tell apart people with the same name
 //   GET /__anilist/birthdays                        { items: [{ id, name, image, in: [{ kind, title, names }] }] }  whose
 //                                                   birthday it is today, and the series they're in
 //   GET /__anilist/voice?id=<id>                    { voice: { name, image, url, roles } }  who else a voice actor plays
@@ -14,7 +18,7 @@ import { fold } from './covergame.mjs';
 
 const API = process.env.ANILIST_API ?? 'https://graphql.anilist.co';
 const HOUR = 3600e3;
-const KEEP = { season: 6 * HOUR, airing: HOUR, series: 24 * HOUR, order: 24 * HOUR, voice: 24 * HOUR, character: 24 * HOUR, birthdays: HOUR };
+const KEEP = { season: 6 * HOUR, airing: HOUR, series: 24 * HOUR, order: 24 * HOUR, voice: 24 * HOUR, character: 24 * HOUR, birthdays: HOUR, find: 6 * HOUR, author: 24 * HOUR };
 const MAX_KEPT = 1000;
 const PER_PAGE = 50;
 export const SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
@@ -37,6 +41,11 @@ const Q_CHARACTER = `query ($id: Int) { Page(perPage: 1) { characters(id: $id) {
   dateOfBirth { month day } media(sort: POPULARITY_DESC, perPage: 25) { edges { characterRole node { ${ENTRY} } } } } } }`;
 const Q_BIRTHDAYS = `query ($p: Int) { Page(page: $p, perPage: ${PER_PAGE}) { pageInfo { hasNextPage } characters(isBirthday: true, sort: FAVOURITES_DESC) {
   id name { userPreferred } image { medium } media(sort: POPULARITY_DESC, perPage: 10) { nodes { type isAdult title { userPreferred romaji english native } synonyms } } } } }`;
+const Q_FIND = `query ($t: MediaType, $g: [String], $w: [String], $p: Int) { Page(page: $p, perPage: ${PER_PAGE}) { pageInfo { hasNextPage }
+  media(type: $t, genre_in: $g, tag_in: $w, minimumTagRank: 50, isAdult: false, format_not_in: [NOVEL, MUSIC], sort: POPULARITY_DESC) { ${SHOW} tags { name rank } } } }`;
+const Q_AUTHOR = `query ($q: String) { Page(perPage: 8) { staff(search: $q) { siteUrl name { userPreferred full native alternative }
+  staffMedia(type: MANGA, sort: POPULARITY_DESC, perPage: ${PER_PAGE}) { edges { staffRole node { ${ENTRY} } } } } } }`;
+export const GENRES = new Set(['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mahou Shoujo', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller']);
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const Q_NEXT = `query ($ids: [Int], $p: Int) { Page(page: $p, perPage: ${PER_PAGE}) { pageInfo { hasNextPage } media(id_in: $ids) { id siteUrl status isAdult title { userPreferred romaji english native } synonyms coverImage { large } nextAiringEpisode { airingAt episode } } } }`;
 /** what belongs to the same story (adaptations and guest appearances don't) */
@@ -185,6 +194,26 @@ const LOOK = {
       in: (c.media?.nodes ?? []).filter((m) => !m.isAdult).map((m) => ({ kind: m.type === 'MANGA' ? 'manga' : 'anime', title: m.title.userPreferred, names: namesOf(m) })),
     }));
   },
+  find: async ({ kind, tags }) => {
+    const genres = tags.filter((t) => GENRES.has(t));
+    const words = tags.filter((t) => !GENRES.has(t));
+    const list = await pages(Q_FIND, { t: kind === 'anime' ? 'ANIME' : 'MANGA', ...(genres.length && { g: genres }), ...(words.length && { w: words }) }, 'media', 2);
+    // AniList may answer with what has only some of them
+    const has = (m, t) => (GENRES.has(t) ? m.genres?.includes(t) : m.tags?.some((x) => x.name === t && x.rank >= 50));
+    return list.filter((m) => tags.every((t) => has(m, t))).map(showOf);
+  },
+  author: async ({ name, title }) => {
+    const wanted = fold(name);
+    const named = ((await ask(Q_AUTHOR, { q: name })).staff ?? []).filter((s) =>
+      [s.name.full, s.name.userPreferred, s.name.native, ...(s.name.alternative ?? [])].filter(Boolean).map(fold).some((n) => n === wanted || n.split(' ').reverse().join(' ') === wanted),
+    );
+    const worksOf = (s) => (s.staffMedia?.edges ?? []).filter((e) => e.node && !e.node.isAdult && e.node.format !== 'NOVEL' && !/assist|translat|letter|touch-up|editing/i.test(e.staffRole ?? ''));
+    const s = named.find((x) => worksOf(x).some((e) => namesOf(e.node).includes(fold(title)))) ?? named[0];
+    if (!s) return null;
+    const works = new Map();
+    for (const e of worksOf(s)) if (!works.has(e.node.id)) works.set(e.node.id, { role: e.staffRole, ...entryOf(e.node) });
+    return { name: s.name.userPreferred, url: s.siteUrl, works: [...works.values()] };
+  },
   voice: async ({ id }) => {
     const v = (await ask(Q_VOICE, { id })).staff?.[0];
     if (!v) return null;
@@ -261,6 +290,18 @@ export async function handleAniList(req, res, path) {
       return send(res, 200, { show: await lookSeries(kind, title) });
     }
     if (path === '/__anilist/birthdays') return send(res, 200, { items: await look('birthdays', '', {}) });
+    if (path === '/__anilist/find') {
+      const kind = q.get('kind') === 'anime' ? 'anime' : 'manga';
+      const tags = [...new Set((q.get('tags') ?? '').split(',').map((t) => t.trim()).filter(Boolean))].sort();
+      if (!tags.length || tags.length > 5 || tags.some((t) => !/^[A-Za-z0-9 '+-]{2,40}$/.test(t))) return send(res, 400, { error: 'Choose one to five' });
+      return send(res, 200, { items: await look('find', `${kind}:${tags}`, { kind, tags }) });
+    }
+    if (path === '/__anilist/author') {
+      const name = (q.get('name') ?? '').trim().slice(0, 100);
+      const title = bare((q.get('title') ?? '').trim().slice(0, 300));
+      if (!fold(name)) return send(res, 400, { error: 'Which author?' });
+      return send(res, 200, { author: await look('author', `${fold(name)}|${fold(title)}`, { name, title }) });
+    }
     if (path === '/__anilist/order' || path === '/__anilist/voice' || path === '/__anilist/character') {
       const id = Number(q.get('id'));
       if (!Number.isInteger(id) || id < 1 || id > 2 ** 31) return send(res, 400, { error: 'Which one?' });

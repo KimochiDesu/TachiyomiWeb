@@ -1,3 +1,4 @@
+import { usualKey } from "../lib/keys";
 import { useLiveQuery } from "dexie-react-hooks";
 import type Hls from "hls.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -30,7 +31,7 @@ import { SwitchSourceDialog } from "../components/SwitchSource";
 import { switchAnime } from "../lib/switchSource";
 import { PartyChat } from "../components/PartyChat";
 import { readSubtitleFile, type OwnSubtitle } from "../lib/ownSubtitles";
-import { useSettings } from "../settings";
+import { getSettings, useSettings } from "../settings";
 import {
   adjustCues,
   setSubtitleStyle,
@@ -128,10 +129,8 @@ export default function Watch() {
   hostersRef.current = hosters;
   const choiceRef = useRef<Choice | null>(null);
   choiceRef.current = choice;
-  // playback speed, for every show (this browser)
-  const [speed, setSpeed] = useState(
-    () => Number(localStorage.getItem("watchSpeed")) || 1,
-  );
+  // playback speed, remembered for each show (this browser)
+  const [speed, setSpeed] = useState(1);
   // theater mode: the video as wide as the window, the episodes under it (remembered in this browser)
   const [theater, setTheater] = useState(
     () => localStorage.getItem("watchTheater") === "1",
@@ -458,8 +457,11 @@ export default function Watch() {
   speedRef.current = speed;
   useEffect(() => {
     if (videoRef.current) videoRef.current.playbackRate = speed;
-    localStorage.setItem("watchSpeed", String(speed));
   }, [speed]);
+  const showId = episode?.animeId;
+  useEffect(() => {
+    if (showId) setSpeed(rememberedPick(showId)?.speed ?? 1);
+  }, [showId]);
 
   /** Remembers this show's working server and quality (and subtitle language), to start with them next time. */
   const rememberWorking = () => {
@@ -674,19 +676,20 @@ export default function Watch() {
       // browser shortcuts (Ctrl+F, Ctrl+L, ...) stay the browser's
       if (!el || e.ctrlKey || e.metaKey || e.altKey || t?.closest?.("input, textarea, select") || t?.isContentEditable)
         return;
-      if (e.key === " " || e.key === "k")
+      const key = usualKey("player", e.key, getSettings().keys);
+      if (key === " " || key === "k")
         (el.paused ? el.play().catch(() => {}) : el.pause(), e.preventDefault());
-      else if (e.key === "ArrowRight" || e.key === "l")
-        el.currentTime += e.key === "l" ? 10 : 5;
-      else if (e.key === "ArrowLeft" || e.key === "j")
-        el.currentTime -= e.key === "j" ? 10 : 5;
-      else if (e.key === "f") toggleFullscreen();
-      else if (e.key === "m") el.muted = !el.muted;
-      else if (e.key === "t") toggleTheater();
-      else if (e.key === "i" && PIP) togglePip();
-      else if (e.key === "N" && next)
+      else if (key === "ArrowRight" || key === "l")
+        el.currentTime += key === "l" ? 10 : 5;
+      else if (key === "ArrowLeft" || key === "j")
+        el.currentTime -= key === "j" ? 10 : 5;
+      else if (key === "f") toggleFullscreen();
+      else if (key === "m") el.muted = !el.muted;
+      else if (key === "t") toggleTheater();
+      else if (key === "i" && PIP) togglePip();
+      else if (key === "N" && next)
         goEpisode(next.id);
-      else if (e.key === "P" && prev)
+      else if (key === "P" && prev)
         goEpisode(prev.id);
       else return;
       // handled here only: a focused <video> would otherwise toggle or seek a second time with its own controls
@@ -1190,7 +1193,11 @@ export default function Watch() {
                 <button
                   key={s}
                   className={`chip${speed === s ? " selected" : ""}`}
-                  onClick={() => (setSpeed(s), setPanel(null))}
+                  onClick={() => {
+                    setSpeed(s);
+                    savePick(episode.animeId, { speed: s });
+                    setPanel(null);
+                  }}
                 >
                   {s}×
                 </button>
@@ -1281,6 +1288,7 @@ interface Pick {
   quality?: string;
   subtitle?: string;
   audio?: string;
+  speed?: number;
 }
 function rememberedPick(animeId: string): Pick | null {
   try {

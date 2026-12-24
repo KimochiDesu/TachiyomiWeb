@@ -1,4 +1,7 @@
 :root {
+  /* the screen's height (TV mode has its own) */
+  --vh: 100vh;
+  --dvh: 100dvh;
   --primary: #b0c6ff;
   --on-primary: #002d6e;
   --primary-container: #00429b;
@@ -93,11 +96,11 @@ img {
 
 /* ---------- App shell ---------- */
 .app {
-  min-height: 100vh;
+  min-height: var(--vh);
 }
 .main {
   padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
-  min-height: 100vh;
+  min-height: var(--vh);
 }
 .main.no-nav {
   padding-bottom: 0;
@@ -184,7 +187,7 @@ img {
     top: 0;
     right: auto;
     width: var(--rail-w);
-    height: 100vh;
+    height: var(--vh);
     flex-direction: column;
     justify-content: flex-start;
     padding-top: 12px;
@@ -873,7 +876,7 @@ select.textfield option {
   top: 50%;
   transform: translate(-50%, -50%);
   width: min(560px, calc(100vw - 48px));
-  max-height: calc(100vh - 96px);
+  max-height: calc(var(--vh) - 96px);
   z-index: 51;
   background: var(--surface-container-high);
   border-radius: 28px;
@@ -1218,7 +1221,7 @@ kbd {
 .chat-layout {
   display: grid;
   grid-template-columns: minmax(240px, 320px) 1fr;
-  height: calc(100dvh - 64px - 48px);
+  height: calc(var(--dvh) - 64px - 48px);
 }
 .chat-people {
   overflow-y: auto;
@@ -1434,7 +1437,7 @@ kbd {
 @media (max-width: 760px) {
   .chat-layout {
     grid-template-columns: 1fr;
-    height: calc(100dvh - 64px - 48px - 80px);
+    height: calc(var(--dvh) - 64px - 48px - 80px);
   }
   .chat-layout .chat-placeholder {
     display: none;
@@ -1457,7 +1460,7 @@ kbd {
     left: 0;
     right: 0;
     top: var(--chat-top, 0px);
-    height: var(--chat-h, 100dvh);
+    height: var(--chat-h, var(--dvh));
     z-index: 45;
     background: var(--background);
     padding-top: env(safe-area-inset-top);
@@ -1493,7 +1496,7 @@ kbd {
   bottom: calc(16px + env(safe-area-inset-bottom));
 }
 .watch-page {
-  min-height: 100vh;
+  min-height: var(--vh);
 }
 .watch-layout {
   display: flex;
@@ -1510,7 +1513,7 @@ kbd {
   position: relative;
   background: #000;
   aspect-ratio: 16 / 9;
-  max-height: calc(100vh - 140px);
+  max-height: calc(var(--vh) - 140px);
   width: 100%;
 }
 .watch-box:fullscreen {
@@ -1575,7 +1578,7 @@ kbd {
 .watch-episodes {
   width: 340px;
   flex-shrink: 0;
-  max-height: calc(100vh - 80px);
+  max-height: calc(var(--vh) - 80px);
   overflow-y: auto;
   position: sticky;
   top: 64px;
@@ -1595,7 +1598,7 @@ kbd {
   max-width: none;
 }
 .watch-layout.theater .watch-box {
-  max-height: calc(100vh - 128px);
+  max-height: calc(var(--vh) - 128px);
 }
 .watch-layout.theater .watch-episodes {
   width: auto;
@@ -2026,7 +2029,7 @@ kbd {
   position: fixed;
   z-index: 60;
   width: min(380px, calc(100vw - 16px));
-  height: min(440px, calc(100vh - 16px));
+  height: min(440px, calc(var(--vh) - 16px));
   display: flex;
   flex-direction: column;
   border-radius: 16px;
@@ -2333,7 +2336,7 @@ kbd {
 /* comments on a series */
 .dialog.comments-dialog {
   width: min(720px, calc(100vw - 32px));
-  height: min(860px, calc(100vh - 48px));
+  height: min(860px, calc(var(--vh) - 48px));
   max-height: none;
 }
 .dialog.comments-dialog h2 {
@@ -2513,7 +2516,7 @@ kbd {
 @media (max-width: 760px) {
   .dialog.comments-dialog {
     width: 100vw;
-    height: 100dvh;
+    height: var(--dvh);
     border-radius: 0;
   }
   .comment {
@@ -3383,4 +3386,170 @@ button.cast-pictures {
   color: var(--on-secondary-container);
   font: inherit;
   font-size: 13px;
+}
+
+/* the author's name opens what else they made */
+.author-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+/* your own shortcuts */
+.key-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 0;
+}
+.key-cap {
+  min-width: 96px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--outline);
+  border-bottom-width: 3px;
+  border-radius: 8px;
+  background: var(--surface-container-high);
+  font-weight: 600;
+}
+.key-cap.asking {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+/* find by mood */
+.moods {
+  display: grid;
+  gap: 12px;
+  padding: 4px 16px 16px;
+}
+.moods .chips {
+  margin-top: 6px;
+}
+.moods .chip:disabled {
+  opacity: 0.4;
+}
+/* TV mode: seen from the sofa */
+@media (min-width: 1200px) {
+  html[data-tv-big] {
+    zoom: 1.4;
+    /* zoom makes vh bigger as well */
+    --vh: calc(100vh / 1.4);
+    --dvh: calc(100dvh / 1.4);
+  }
+  html[data-tv-big] .bottom-nav {
+    gap: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+}
+html[data-tv] :focus,
+html[data-tv] .card:focus {
+  outline: 4px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: 10px;
+}
+html[data-tv] :is(.row, .nav-item):focus {
+  outline-offset: -4px;
+}
+/* Social → Games */
+.games {
+  display: grid;
+  gap: 16px;
+  max-width: 820px;
+  padding: 16px;
+}
+.game-card {
+  padding: 16px 20px 20px;
+  border-radius: 20px;
+  background: var(--surface-container);
+}
+.game-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+.game-card h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+.streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--primary);
+  font-weight: 500;
+}
+.daily {
+  display: flex;
+  gap: 20px;
+}
+.daily .game-cover {
+  flex: 0 0 200px;
+  align-self: flex-start;
+}
+.daily-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.daily-answer {
+  font-size: 20px;
+  font-weight: 500;
+}
+.tries {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tries li {
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--surface-container-high);
+  overflow-wrap: anywhere;
+}
+.tries .wrong {
+  color: var(--on-surface-variant);
+  text-decoration: line-through;
+}
+.tries .right {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.daily-guess {
+  display: flex;
+  gap: 8px;
+}
+.daily-guess .textfield {
+  flex: 1;
+  min-width: 0;
+}
+.daily-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.daily-people > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 560px) {
+  .daily {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .daily .game-cover {
+    flex: none;
+    align-self: center;
+  }
 }

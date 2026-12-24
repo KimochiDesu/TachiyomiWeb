@@ -1,3 +1,4 @@
+import { usualKey } from '../lib/keys';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -9,7 +10,7 @@ import { useImageSrc } from '../lib/images';
 import { getMangaChapters, markChapters, readingOrder, refreshManga } from '../lib/library';
 import { mangaPath, readerPath } from '../lib/routes';
 import { errorMessage, toast } from '../lib/store';
-import { setSettings, useSettings, type ReaderBg, type ScaleType, type Settings, type TapLayout } from '../settings';
+import { getSettings, setSettings, useSettings, type ReaderBg, type ScaleType, type Settings, type TapLayout } from '../settings';
 import { getSource } from '../sources';
 import { backTo } from '../lib/navHistory';
 import { SwitchSourceDialog } from '../components/SwitchSource';
@@ -424,7 +425,7 @@ export default function Reader() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (sheet || pageSheet || (e.target as HTMLElement)?.tagName === 'INPUT' || document.querySelector('.scrim')) return;
-      const k = e.key;
+      const k = usualKey('reader', e.key, getSettings().keys);
       if (k === 'Escape' && auto) return setAuto(false);
       if (k === 'Escape') return menu ? setMenu(false) : backTo(nav, manga ? mangaPath(manga.id) : '/library');
       // browser shortcuts (Ctrl+P prints, Ctrl+N opens a window) stay the browser's
@@ -615,6 +616,7 @@ export default function Reader() {
           {shownPage + 1} / {total}
         </div>
       )}
+      {st.readerClock && !menu && <ReaderClock />}
 
       {menu && (
         <>
@@ -698,6 +700,35 @@ export default function Reader() {
         />
       )}
       {sheet && <ReaderSheet st={st} mangaMode={manga?.readingMode ?? 'default'} onMode={setMode} onClose={() => setSheet(false)} />}
+    </div>
+  );
+}
+
+/** The time and, where the browser says (Chrome, Edge, Android), the battery. */
+function ReaderClock() {
+  const [now, setNow] = useState(() => new Date());
+  const [battery, setBattery] = useState<{ level: number; charging: boolean } | null>(null);
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 5000);
+    let b: (EventTarget & { level: number; charging: boolean }) | undefined;
+    const read = () => b && setBattery({ level: b.level, charging: b.charging });
+    let live = true;
+    (navigator as { getBattery?: () => Promise<NonNullable<typeof b>> }).getBattery?.().then((x) => {
+      if (!live) return;
+      b = x;
+      read();
+      for (const e of ['levelchange', 'chargingchange']) x.addEventListener(e, read);
+    }, () => {});
+    return () => {
+      live = false;
+      clearInterval(t);
+      for (const e of ['levelchange', 'chargingchange']) b?.removeEventListener(e, read);
+    };
+  }, []);
+  return (
+    <div className="page-number reader-clock">
+      {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+      {battery && ` · ${Math.round(battery.level * 100)}%${battery.charging ? ' charging' : ''}`}
     </div>
   );
 }

@@ -35,11 +35,17 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Reader tools** on the website: crop the empty borders of pages, auto-scroll (or auto page turn) at your own speed,
   and tap **This page** to bookmark it, save or share the picture, or send it straight to a Social chat. Bookmarked
   pages are kept together under More → Page bookmarks, on all your devices. **All pages** shows the whole chapter as small
-  pictures to jump by, and **Warm light** (Custom filter) is easier on the eyes at night.
+  pictures to jump by, and **Warm light** (Custom filter) is easier on the eyes at night. On the website the time and
+  your battery can stay in the corner, **Data saver** sends smaller pages (always, or only on mobile data), and you can
+  choose **your own shortcuts** for the reader and the player (all in Settings → Reader).
 - **Quick search** on the website (Ctrl+K, or More → Search everything): your library, pages, settings and people from one
   box, or your sources for what you typed.
 - **Your own color**: make a whole theme from any color, and series pages take the color of their cover (Settings →
   Appearance, on the website).
+- **TV mode** for the sofa: everything bigger, moved around with a remote, the arrow keys or a gamepad (Settings →
+  Appearance, on the website).
+- **Find by mood** (Browse, on the website): pick up to five things, such as calm and healing, time travel or found
+  family, and get the series that have all of them. Tap an author's name for everything else they made.
 - **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
   you watch update your list (see **Tracking** below).
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
@@ -50,7 +56,8 @@ browser on any computer, on a tablet, or for your family, each with their own li
   search in your sources. A series' own page shows its trailer, its characters and who voices them, and when the next
   episode airs. On the website, tap a character to read about them (spoilers stay covered) or a voice for their other
   roles, see the **watch or reading order** of a series with its sequels and films, and ask to be **told when an
-  episode airs**, also for anime that isn't in your library. The server asks AniList for the title only; a trailer loads from YouTube once you open it.
+  episode airs**, also for anime that isn't in your library. When a manga you read **gets an anime**, you hear about that too. The player
+  remembers the speed of each show. The server asks AniList for the title only; a trailer loads from YouTube once you open it.
 - **Categories that fill themselves** (Edit categories → Fills itself, on the website): by genre and status, such as
   every finished comedy without horror. Series join and leave on their own, and the app sees the same categories.
 - **Find on another source**: when a chapter or episode won't load, look for the same series on your other sources,
@@ -99,7 +106,8 @@ browser on any computer, on a tablet, or for your family, each with their own li
   left out) that gets clearer until someone writes its title, with a scoreboard. Profiles show **badges**, such as 1,000 chapters read or 30
   days in a row, and up to six favorite series. Admins can put an announcement on every page until each person closes it.
   The app has all of this too; only writing an announcement is done on the website. On the website you can also play
-  **Guess the character**, forward a message, write a line about yourself, give a group a picture, and find your
+  **Guess the character** and the **Cover of the day** (Social → Games: the same cover for everyone, six tries, a streak
+  to keep), forward a message, write a line about yourself, give a group a picture, and find your
   unsent drafts and where you stopped reading in each chat. Conversations show a line between days, and the time under the
   last of a run of messages (the others on hover).
 - **An Android app** (Tachiyomi with your server as its sync): offline
@@ -116,7 +124,8 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Your data stays with you**: everything lives in one folder on your server, backed up every night, to a second
   disk too if you give it one.
 - Backups are compatible with Mihon and Tachiyomi (`.tachibk`), so you can bring your library along.
-- **New chapters, found for you**: the server checks everyone's library on its own and can send notifications.
+- **New chapters, found for you**: the server checks everyone's library on its own and can send notifications. Set
+  **quiet hours** and nothing comes at night, then one summary (Settings → Library, on the website; the app follows them).
 
 It doesn't include or host any manga: it reads what the extensions you choose find on the sites they're made for.
 Not affiliated with Mihon, Tachiyomi or any of those sites.

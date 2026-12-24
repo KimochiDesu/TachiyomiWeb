@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Hotkeys } from './components/Hotkeys';
 import { QuickSearch } from './components/QuickSearch';
+import { TvMode } from './components/TvMode';
 import { Icon, SnackbarHost, Spinner } from './components/ui';
 import { db } from './db';
 import { resumeDownloads } from './lib/downloads';
@@ -56,6 +57,7 @@ const Wrapped = lazy(() => import('./screens/Wrapped'));
 const Admin = lazy(() => import('./screens/Admin'));
 const Calendar = lazy(() => import('./screens/Calendar'));
 const Season = lazy(() => import('./screens/Season'));
+const Moods = lazy(() => import('./screens/Moods'));
 
 const TABS = [
   { to: '/library', icon: 'collections_bookmark', label: 'Library' },
@@ -145,6 +147,7 @@ export default function App() {
           <Route path="/browse/tab/:tab" element={<Browse />} />
           <Route path="/browse/source/:sourceId" element={<SourceBrowse />} />
           <Route path="/browse/global" element={<GlobalSearch />} />
+          <Route path="/browse/mood" element={<Moods />} />
           <Route path="/browse/repos" element={<ExtensionRepos kind="manga" />} />
           <Route path="/browse/migrate-broken" element={<MigrateBroken />} />
           <Route path="/browse/duplicates" element={<Duplicates />} />
@@ -187,6 +190,7 @@ export default function App() {
       <ProfileDialog />
       <ReportDialog />
       <Hotkeys />
+      <TvMode />
       <QuickSearch />
     </div>
   );

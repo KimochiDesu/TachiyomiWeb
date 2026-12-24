@@ -4,10 +4,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../db';
-import { foldTitle, FORMAT, getCharacter, getOrder, getShow, getVoice, inText, type Entry, type SeriesShow, type Show, type Voice } from '../lib/anilist';
+import { foldTitle, FORMAT, getAuthor, getCharacter, getOrder, getShow, getVoice, inText, type Entry, type SeriesShow, type Show, type Voice } from '../lib/anilist';
 import { animePath } from '../lib/anime';
 import { loadReminders, reminderStore, setReminder } from '../lib/reminders';
-import { mangaPath } from '../lib/routes';
+import { globalSearchPath, mangaPath } from '../lib/routes';
 import { errorMessage } from '../lib/store';
 import { Cover } from './manga';
 import { Dialog, Icon, Spinner } from './ui';
@@ -243,6 +243,54 @@ function VoiceDialog({ id, name, here, onClose, onGo }: { id: number; name: stri
           </p>
           {roles.map((r, i) => (
             <EntryRow key={i} entry={r.show} image={r.image} sub={`as ${r.character}${r.show.year ? ` · ${r.show.year}` : ''}`} here={r.show.id === here} path={r.path} onGo={onGo} />
+          ))}
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+/** What else someone wrote or drew, with what you have first. */
+export function AuthorDialog({ name, title, onClose, onGo }: { name: string; title: string; onClose: () => void; onGo: (to: string) => void }) {
+  const got = useAsked(() => getAuthor(name, title));
+  const inLibrary = useInLibrary();
+  const a = got?.value;
+  const works = (a?.works ?? []).map((w) => ({ ...w, path: inLibrary(w) })).sort((x, y) => Number(!!y.path) - Number(!!x.path));
+  const have = works.filter((w) => w.path).length;
+  return (
+    <Dialog
+      title={a?.name ?? name}
+      flush
+      onClose={onClose}
+      actions={
+        <>
+          {a && (
+            <a className="btn text" style={{ marginRight: 'auto' }} href={a.url} target="_blank" rel="noopener noreferrer">
+              AniList
+            </a>
+          )}
+          <button className="btn text" onClick={onClose}>
+            Close
+          </button>
+          <button className="btn tonal" onClick={() => onGo(globalSearchPath(name))}>
+            Search my sources
+          </button>
+        </>
+      }
+    >
+      {!got ? (
+        <Spinner />
+      ) : !works.length ? (
+        <p className="muted center" style={{ padding: '0 24px' }}>
+          {got.error ?? 'AniList knows no manga of theirs'}
+        </p>
+      ) : (
+        <>
+          <p className="muted small-text" style={{ padding: '0 24px 8px' }}>
+            {have ? `You have ${have} of ${works.length}.` : `${works.length} series, the best known first.`}
+          </p>
+          {works.map((w) => (
+            <EntryRow key={w.id} entry={w} sub={[w.role, FORMAT[w.format ?? ''], w.year].filter(Boolean).join(' · ')} here={foldTitle(w.title) === foldTitle(title)} path={w.path} onGo={onGo} />
           ))}
         </>
       )}
