@@ -61,7 +61,7 @@ export const foldTitle = (t: string) =>
 /** "in 3 hours", "in 2 days", "3 hours ago" */
 export function inText(at: number, now = Date.now()) {
   const min = Math.round(Math.abs(at - now) / 60e3);
-  const [n, unit] = min < 60 ? [min, 'minute'] : min < 36 * 60 ? [Math.round(min / 60), 'hour'] : [Math.round(min / 1440), 'day'];
+  const [n, unit] = min < 60 ? [min, 'minute'] : min < 48 * 60 ? [Math.round(min / 60), 'hour'] : [Math.floor(min / 1440), 'day'];
   if (!n) return 'now';
   const text = `${n} ${unit}${n === 1 ? '' : 's'}`;
   return at > now ? `in ${text}` : `${text} ago`;

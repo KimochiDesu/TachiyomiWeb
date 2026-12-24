@@ -63,6 +63,8 @@ test('titles fold the same on the website and the server; times read well', () =
   assert.equal(inText(3 * 3600e3, 0), 'in 3 hours');
   assert.equal(inText(0, 60e3), '1 minute ago');
   assert.equal(inText(2 * 864e5, 0), 'in 2 days');
+  assert.equal(inText(39 * 3600e3, 0), 'in 39 hours');
+  assert.equal(inText(61 * 3600e3, 0), 'in 2 days');
 });
 
 test('a category that fills itself: any wanted genre, none left out, your own details first', () => {
