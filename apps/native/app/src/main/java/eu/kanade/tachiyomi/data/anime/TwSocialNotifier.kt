@@ -86,7 +86,7 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                 if (c.last.from == me || c.last.at <= maxOf(since, prefs.getLong(key, 0L))) continue
                 edit.putLong(key, c.last.at)
                 if (TwSocial.openThread == c.with) continue
-                // an @mention of you in Everyone is said even with Everyone muted
+                // an @mention of you in Everyone or a group is said even with it muted
                 if (c.with in s.mutes && c.mentions == 0) continue
                 notifyChat(context, c)
             }
@@ -99,6 +99,35 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                 if (at in 1..now) {
                     edit.remove("remind:${p.id}")
                     notifyInvite(context, p, reminder = true)
+                }
+            }
+            // groups someone added you to
+            s.groups?.let { groups ->
+                val had = prefs.getStringSet("groups:$me", null)
+                if (had != null) {
+                    groups.filter { it.id !in had && it.owner != me && TwSocial.openThread != it.id }.forEach { g ->
+                        show(context, "chat:${g.id}", g.id) {
+                            setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                            setContentTitle("You were added to a group")
+                            setContentText(g.name)
+                        }
+                    }
+                }
+                edit.putStringSet("groups:$me", groups.map { it.id }.toSet())
+            }
+            val a = s.announcement
+            if (a == null) {
+                cancelAnnouncement(context)
+            } else if (prefs.getString("announcement:$me", null) != a.id) {
+                edit.putString("announcement:$me", a.id)
+                if (a.by != me) {
+                    show(context, "announcement", null) {
+                        setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                        setContentTitle("Announcement from ${TwSocial.name(a.by)}")
+                        setContentText(a.text)
+                        setStyle(NotificationCompat.BigTextStyle().bigText(a.text))
+                        setOnlyAlertOnce(false)
+                    }
                 }
             }
             // planned watch parties you're going to. While the app is open the server says when (notifyPlan); in the
@@ -182,6 +211,8 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
         /** The conversation was read or muted: its notification goes. */
         fun cancel(context: Context, with: String) = cancelTag(context, "chat:$with")
 
+        fun cancelAnnouncement(context: Context) = cancelTag(context, "announcement")
+
         private fun cancelTag(context: Context, tag: String) = NotificationManagerCompat.from(context).cancel(TAG + tag, ID)
 
         private fun openUpdates(context: Context): PendingIntent {
@@ -223,19 +254,19 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
         }
 
         private fun notifyChat(context: Context, c: TwSocial.Conversation) {
-            val everyone = c.with == TwSocial.EVERYONE
+            val shared = TwSocial.shared(c.with)
+            val called = TwSocial.title(c.with)
             val many = c.unread > 1
             var title = when {
-                !everyone -> TwSocial.name(c.with)
-                many -> "Everyone"
-                else -> "${TwSocial.name(c.last.from)} · Everyone"
+                !shared || many -> called
+                else -> "${TwSocial.name(c.last.from)} · $called"
             }
             var text = if (many) "${c.unread} new messages" else c.last.preview
-            if (everyone && c.mentions > 0) {
+            if (shared && c.mentions > 0) {
                 // mentioned: who, and what they said
                 val me = TwSocial.state.value.me
                 val last = TwSocial.state.value.threads[c.with]?.lastOrNull { me in it.mentions } ?: c.last.takeIf { me in it.mentions }
-                title = if (c.mentions > 1) "${c.mentions} mentions in Everyone" else "${TwSocial.name((last ?: c.last).from)} mentioned you"
+                title = if (c.mentions > 1) "${c.mentions} mentions in $called" else "${TwSocial.name((last ?: c.last).from)} mentioned you"
                 text = last?.preview ?: text
             }
             show(context, "chat:${c.with}", c.with) {

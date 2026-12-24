@@ -111,6 +111,7 @@ object TwSocial {
         /** when it was pinned (0: it isn't), and by whom */
         val pinnedAt: Long = 0,
         val pinnedBy: String = "",
+        val edited: Boolean = false,
     ) {
         /** what it says in a list or a notification */
         val preview: String get() = when {
@@ -139,7 +140,13 @@ object TwSocial {
     /** One of the server's own emojis, used as :name: */
     data class CustomEmoji(val name: String, val image: String)
 
-    /** [with] is a person's id, or [EVERYONE] */
+    /** A group chat; [owner] runs it: renames it and removes people */
+    data class Group(val id: String, val name: String, val owner: String, val members: List<String>)
+
+    /** What an admin has to say to everyone, until it's closed */
+    data class Announcement(val id: String, val text: String, val by: String)
+
+    /** [with] is a person's id, a group's or [EVERYONE] */
     /** [theirRead]: when the other person last read it (read receipts; 0 for everyone) */
     data class Conversation(val with: String, val last: Message, val unread: Int, val theirRead: Long = 0, val mentions: Int = 0)
 
@@ -184,6 +191,9 @@ object TwSocial {
         val emojis: List<CustomEmoji> = emptyList(),
         /** your own notes about people (person's id to text), seen only by you; null when the server has none of it */
         val notes: Map<String, String>? = null,
+        /** the group chats you're in; null when the server is too old for them */
+        val groups: List<Group>? = null,
+        val announcement: Announcement? = null,
     )
 
     /** A report to the admins: about [user], or one of their messages ([message]: id, text, where). */
@@ -224,7 +234,12 @@ object TwSocial {
 
     fun name(id: String) = _state.value.people.find { it.id == id }?.name ?: "Someone"
 
-    fun title(with: String) = if (with == EVERYONE) "Everyone" else name(with)
+    fun group(id: String) = _state.value.groups?.find { it.id == id }
+
+    /** more than two people: everyone, or a group */
+    fun shared(with: String) = with == EVERYONE || group(with) != null
+
+    fun title(with: String) = if (with == EVERYONE) "Everyone" else group(with)?.name ?: name(with)
 
     private fun call(method: String, path: String, body: JSONObject? = null): JSONObject {
         val req = AnimeSync.signedRequest("/__social$path")
@@ -290,7 +305,16 @@ object TwSocial {
         game = o.optJSONObject("game")?.let(::game),
         pinnedAt = o.optJSONObject("pinned")?.optLong("at") ?: 0,
         pinnedBy = o.optJSONObject("pinned")?.optString("by").orEmpty(),
+        edited = o.optLong("edited") > 0,
     )
+
+    private fun group(o: JSONObject) = Group(o.getString("id"), o.optString("name"), o.optString("owner"), strings(o.optJSONArray("members")))
+
+    private fun groups(a: JSONArray?) = a?.let { List(it.length()) { i -> group(it.getJSONObject(i)) } }
+
+    private fun announcement(o: JSONObject?) = o?.let { Announcement(it.getString("id"), it.optString("text"), it.optString("by")) }
+
+    private fun seriesList(a: JSONArray?) = a?.let { List(it.length()) { i -> Series.from(it.getJSONObject(i)) } }
 
     private fun plan(o: JSONObject): Plan {
         val going = o.optJSONObject("going")
@@ -302,12 +326,13 @@ object TwSocial {
         o.optString("title").ifBlank { null }, o.optString("winner").ifBlank { null },
     )
 
-    /** what changed about a message: pinned, plan or game */
+    /** what changed about a message: its text, pinned, plan or game */
     private fun patched(m: Message, p: JSONObject): Message {
         var r = m
         if (p.has("pinned")) p.optJSONObject("pinned").let { r = r.copy(pinnedAt = it?.optLong("at") ?: 0, pinnedBy = it?.optString("by").orEmpty()) }
         p.optJSONObject("plan")?.let { r = r.copy(plan = plan(it)) }
         p.optJSONObject("game")?.let { r = r.copy(game = game(it)) }
+        if (p.has("text")) r = r.copy(text = p.optString("text"), edited = p.optLong("edited") > 0, mentions = strings(p.optJSONArray("mentions")))
         return r
     }
 
@@ -377,6 +402,8 @@ object TwSocial {
                 openExtensionRequests = o.optInt("openExtensionRequests"),
                 mutes = strings(o.optJSONArray("mutes")).toSet(),
                 notes = notes(o.optJSONObject("notes")),
+                groups = groups(o.optJSONArray("groups")),
+                announcement = announcement(o.optJSONObject("announcement")),
             )
         }.onFailure { _state.value = _state.value.copy(available = false) }
     }
@@ -429,6 +456,15 @@ object TwSocial {
                 runCatching { TwSocialNotifier.check(app) }
             }
             "seen" -> scope.launch { load() }
+            // added to one, renamed, or out of it: its conversation comes or goes too
+            "groups" -> scope.launch {
+                load()
+                runCatching { TwSocialNotifier.check(app) }
+            }
+            "announcement" -> {
+                _state.value = _state.value.copy(announcement = announcement(ev.optJSONObject("announcement")))
+                notifyNew()
+            }
             "notes" -> _state.value = _state.value.copy(notes = notes(ev.optJSONObject("notes")))
             "mutes" -> _state.value = _state.value.copy(mutes = strings(ev.optJSONArray("mutes")).toSet())
             "extension-request" -> {
@@ -484,6 +520,7 @@ object TwSocial {
                 _state.value = s.copy(
                     threads = s.threads[with]?.let { t -> s.threads + (with to t.map(::change)) } ?: s.threads,
                     plans = s.plans.map { (w, m) -> w to change(m) },
+                    conversations = s.conversations.map { if (it.with == with) it.copy(last = change(it.last)) else it },
                 )
             }
             "plan-remind" -> TwSocialNotifier.notifyPlan(app, ev.optString("with"), message(ev.getJSONObject("message")))
@@ -687,6 +724,45 @@ object TwSocial {
             val shapes = List(art.length()) { art.getJSONArray(it).let { s -> BadgeShape(s.getString(0), s.getString(1), s.getDouble(2).toFloat()) } }
             Badge(shapes, o.optString("name"), o.optString("what"), o.optLong("have"), level, o.getJSONArray("levels").optLong((level - 1).coerceAtLeast(0)), o.optLong("next"))
         }
+    }
+
+    /** Changes the text of one of your messages; everyone sees that it was edited. */
+    suspend fun editMessage(with: String, id: String, text: String) {
+        withContext(Dispatchers.IO) { call("PATCH", "/messages/$id", JSONObject().put("with", with).put("text", text)) }
+    }
+
+    /** A new group chat with these people: its id. */
+    suspend fun makeGroup(name: String, members: List<String>): String = withContext(Dispatchers.IO) {
+        val id = call("POST", "/groups", JSONObject().put("name", name).put("members", JSONArray(members))).getJSONObject("group").getString("id")
+        load()
+        id
+    }
+
+    suspend fun changeGroup(id: String, name: String? = null, add: List<String>? = null, remove: List<String>? = null) = withContext(Dispatchers.IO) {
+        call("POST", "/groups/${q(id)}", JSONObject().put("name", name).put("add", add?.let { JSONArray(it) }).put("remove", remove?.let { JSONArray(it) }))
+        load()
+    }
+
+    /** Covers guessed, best first: who and how many. */
+    suspend fun scores(): List<Pair<String, Int>> = withContext(Dispatchers.IO) {
+        val a = call("GET", "/scores").optJSONArray("scores") ?: JSONArray()
+        List(a.length()) { i -> a.getJSONObject(i).let { it.getString("id") to it.optInt("wins") } }
+    }
+
+    /** What someone shows on their profile; null from an older server. */
+    suspend fun favorites(id: String): List<Series>? = withContext(Dispatchers.IO) {
+        runCatching { seriesList(call("GET", "/badges/$id").optJSONArray("favorites")) }.getOrNull()
+    }
+
+    suspend fun setFavorites(list: List<Series>): List<Series> = withContext(Dispatchers.IO) {
+        seriesList(call("POST", "/favorites", JSONObject().put("series", JSONArray().apply { list.forEach { put(it.toJson()) } })).optJSONArray("favorites")).orEmpty()
+    }
+
+    /** Closed here is closed on all your devices. */
+    fun closeAnnouncement(id: String) {
+        _state.value = _state.value.copy(announcement = null)
+        TwSocialNotifier.cancelAnnouncement(app)
+        scope.launch { runCatching { call("POST", "/announcement/seen", JSONObject().put("id", id)) } }
     }
 
     /** Deletes one of your messages, for everyone. */

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.Column
@@ -216,6 +217,11 @@ object AnimeTab {
                                     Unit
                             }
                             if (current == UPDATES) {
+                                if (AnimeSync.enabled) {
+                                    IconButton(onClick = { navigator.push(SeasonScreen()) }) {
+                                        Icon(Icons.Outlined.NewReleases, contentDescription = "This season's anime")
+                                    }
+                                }
                                 IconButton(onClick = { navigator.push(mihon.feature.upcoming.UpcomingScreen()) }) {
                                     Icon(Icons.Outlined.CalendarMonth, contentDescription = "Upcoming releases")
                                 }
@@ -251,6 +257,7 @@ object AnimeTab {
                                         Icon(Icons.Outlined.MoreVert, contentDescription = "More options")
                                     }
                                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                        if (AnimeSync.enabled) DropdownMenuItem(text = { Text("This season's anime") }, onClick = { menu = false; navigator.push(SeasonScreen()) })
                                         DropdownMenuItem(text = { Text("Edit categories") }, onClick = { menu = false; navigator.push(AnimeCategoriesScreen()) })
                                         DropdownMenuItem(text = { Text("Anime settings") }, onClick = { menu = false; navigator.push(AnimeSettingsScreen()) })
                                         if (AnimeSync.enabled) DropdownMenuItem(text = { Text("Sync with the website") }, onClick = { menu = false; syncNow() })

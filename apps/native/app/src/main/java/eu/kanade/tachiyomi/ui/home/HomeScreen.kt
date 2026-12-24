@@ -7,6 +7,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -141,12 +142,13 @@ object HomeScreen : Screen() {
                     },
                     contentWindowInsets = WindowInsets(0),
                 ) { contentPadding ->
-                    Box(
+                    Column(
                         modifier = Modifier
                             .padding(contentPadding)
                             .consumeWindowInsets(contentPadding),
                     ) {
                         AnimatedContent(
+                            modifier = Modifier.weight(1f),
                             targetState = tabNavigator.current,
                             transitionSpec = {
                                 materialFadeThroughIn(initialScale = 1f, durationMillis = TabFadeDuration) togetherWith
@@ -158,6 +160,8 @@ object HomeScreen : Screen() {
                                 it.Content()
                             }
                         }
+                        // Tachiyomi Web: what the server's admins have to say
+                        eu.kanade.tachiyomi.ui.anime.AnnouncementBar()
                     }
                 }
             }

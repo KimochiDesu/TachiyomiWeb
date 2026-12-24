@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.tachiyomi.data.anime.AnimeCalendar
+import eu.kanade.tachiyomi.data.anime.TwAniList
 import eu.kanade.tachiyomi.ui.anime.AnimeCover
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
@@ -84,7 +85,8 @@ fun UpcomingAnimeItem(
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                text = "Anime · usually ${AnimeCalendar.intervalText(upcoming.interval)}",
+                text = upcoming.airs?.let { "Episode ${it.episode} · ${TwAniList.airsText(it.at)}" }
+                    ?: "Anime · usually ${AnimeCalendar.intervalText(upcoming.interval)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

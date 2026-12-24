@@ -313,6 +313,7 @@ class AnimeDetailsScreen(private val animeId: String) : Screen() {
                             }
                         }
                     }
+                    item(key = "extras") { SeriesExtras(anime = true, anime.title) }
                     error?.let { e ->
                         item(key = "error") {
                             Row(

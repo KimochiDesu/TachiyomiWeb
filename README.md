@@ -40,7 +40,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
   likely have its next chapter or episode, guessed from how often it has come out. On the website, anime show the exact day
   and time they air, from AniList.
-- **This season's anime** (Anime → calendar button, on the website): everything airing this season, or any other, with
+- **This season's anime** (Anime → calendar button; in the app, also under ⋮ in the anime library): everything airing this season, or any other, with
   scores, studios, trailers and the next episode's time. What's in your library is marked, and the rest is one tap from a
   search in your sources. A series' own page shows its trailer, its characters and who voices them, and when the next
   episode airs. The server asks AniList for the title only; a trailer loads from YouTube once you open it.
@@ -91,7 +91,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
   are reminded. Play **Guess the cover**: a blurred cover from someone's library (never saying whose; adult series are
   left out) that gets clearer until someone writes its title, with a scoreboard. Profiles show **badges**, such as 1,000 chapters read or 30
   days in a row, and up to six favorite series. Admins can put an announcement on every page until each person closes it.
-  (Groups, edited messages, favorites, the scoreboard and announcements are on the website for now.) Conversations show a line between days, and the time under the
+  The app has all of this too; only writing an announcement is done on the website. Conversations show a line between days, and the time under the
   last of a run of messages (the others on hover).
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the

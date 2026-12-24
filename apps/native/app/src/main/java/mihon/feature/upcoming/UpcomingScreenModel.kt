@@ -8,12 +8,13 @@ import eu.kanade.core.util.insertSeparatorsReversed
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.data.anime.AnimeCalendar
 import eu.kanade.tachiyomi.data.anime.AnimeLibrary
+import eu.kanade.tachiyomi.data.anime.TwAniList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.domain.upcoming.interactor.GetUpcomingManga
@@ -32,7 +33,14 @@ class UpcomingScreenModel(
             // Tachiyomi Web: the anime library's next episodes among the manga
             combine(
                 getUpcomingManga.subscribe(),
-                AnimeLibrary.db.changes.map { runCatching { AnimeCalendar.load() }.getOrDefault(emptyList()) }
+                // the guess first, then the times AniList knows (through your server)
+                combine(
+                    AnimeLibrary.db.changes,
+                    flow {
+                        emit(emptyList())
+                        emit(runCatching { TwAniList.airing() }.getOrDefault(emptyList()))
+                    },
+                ) { _, airing -> runCatching { AnimeCalendar.load(airing) }.getOrDefault(emptyList()) }
                     .distinctUntilChanged().flowOn(Dispatchers.IO),
                 ::Pair,
             ).collectLatest { (manga, anime) ->

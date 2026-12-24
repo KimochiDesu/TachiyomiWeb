@@ -27,8 +27,8 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Merged entries, custom covers and info | Yes | Yes |
 | Stats | Reading and watching, streaks, the last 12 weeks | The same, with Mihon's tracker stats |
 | Sequels of what you finished | Yes, with notifications | No |
-| Anime by season, exact air times | Yes | No |
-| Trailers, characters and voice actors | Yes | No |
+| Anime by season, exact air times | Yes | Yes |
+| Trailers, characters and voice actors | Yes | Yes |
 | Categories that fill themselves | Yes | Shows them; make and change them on the website |
 | Time left on a series | Yes | No |
 | Backups (.tachibk) | Server makes them nightly (to a second disk too, if set); import/export | Yes |
@@ -72,9 +72,9 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Planned watch parties | Yes | Yes |
 | Guess the cover | Yes | Yes |
 | Badges on profiles | Yes (yours also under Statistics) | Yes |
-| Group chats, editing a sent message | Yes | No |
-| Cover scoreboard, favorites on profiles | Yes | No |
-| Announcements from admins | Yes | No |
+| Group chats, editing a sent message | Yes | Yes |
+| Cover scoreboard, favorites on profiles | Yes | Yes |
+| Announcements from admins | Yes | Shows them; write them on the website |
 | @mentions in Everyone | Yes | Yes |
 | Delete your own message | Yes | Yes |
 | Report a message or a person to the admins | Yes (admins see reports in Settings → Account) | Yes (admins: the flag at the top of Social) |

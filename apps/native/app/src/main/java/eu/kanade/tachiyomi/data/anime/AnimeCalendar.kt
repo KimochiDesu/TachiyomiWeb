@@ -8,7 +8,8 @@ import java.time.temporal.ChronoUnit
 /**
  * Tachiyomi Web: when each show in the library is likely to have its next episode, from how often it has come out so
  * far (as the website's src/lib/calendar.ts). Only a guess: shows that ended or are on hiatus, haven't come out for a
- * long while or have too few dated episodes are left out.
+ * long while or have too few dated episodes are left out. What airs within a week, AniList knows exactly ([TwAniList]):
+ * that replaces the guess.
  */
 object AnimeCalendar {
 
@@ -19,6 +20,8 @@ object AnimeCalendar {
         val interval: Int,
         /** the latest episode's number, below 0 when unknown */
         val lastNumber: Double,
+        /** when it airs, if AniList knows */
+        val airs: TwAniList.Airing? = null,
     )
 
     /** release days used for the gap */
@@ -29,15 +32,24 @@ object AnimeCalendar {
     /** completed, licensed, finished airing, cancelled, on hiatus */
     private val ended = setOf(2, 3, 4, 5, 6)
 
-    fun load(today: LocalDate = LocalDate.now()): List<Upcoming> {
+    fun load(airing: List<TwAniList.Airing> = emptyList(), today: LocalDate = LocalDate.now()): List<Upcoming> {
         val db = AnimeLibrary.db
-        return db.library().filter { it.fetchType != "seasons" && it.status !in ended }.mapNotNull { a ->
-            val episodes = db.episodes(a.id)
-            val (interval, last) = pattern(episodes.map { if (it.dateUpload > 0) it.dateUpload else it.dateFetch }) ?: return@mapNotNull null
-            // more than three episodes and three weeks late: probably over
-            if (ChronoUnit.DAYS.between(last, today) > maxOf(3 * interval, 21)) return@mapNotNull null
-            Upcoming(a, next(last, interval, today), interval, episodes.maxOf { it.episodeNumber })
-        }.sortedWith(compareBy({ it.date }, { it.anime.title.lowercase() }))
+        val byName = HashMap<String, MutableList<TwAniList.Airing>>()
+        airing.filter { dayOf(it.at) >= today }.forEach { x -> x.names.forEach { byName.getOrPut(it) { mutableListOf() } += x } }
+        val (exact, guessed) = db.library().filter { it.fetchType != "seasons" }.map { it to byName[TwAniList.fold(it.title)] }.partition { it.second != null }
+        return (
+            exact.flatMap { (a, list) -> list!!.map { Upcoming(a, dayOf(it.at), 7, -1.0, it) } } +
+                guessed.map { it.first }.filter { it.status !in ended }.mapNotNull { a -> guess(a, db.episodes(a.id), today) }
+            ).sortedWith(compareBy({ it.date }, { it.airs?.at ?: Long.MAX_VALUE }, { it.anime.title.lowercase() }))
+    }
+
+    private fun dayOf(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+
+    private fun guess(a: AnimeRec, episodes: List<EpisodeRec>, today: LocalDate): Upcoming? {
+        val (interval, last) = pattern(episodes.map { if (it.dateUpload > 0) it.dateUpload else it.dateFetch }) ?: return null
+        // more than three episodes and three weeks late: probably over
+        if (ChronoUnit.DAYS.between(last, today) > maxOf(3 * interval, 21)) return null
+        return Upcoming(a, next(last, interval, today), interval, episodes.maxOf { it.episodeNumber })
     }
 
     /** The typical gap in days between release days, and the last of them; null when there's too little to go on. */
