@@ -1,3 +1,4 @@
+import { hasRule } from '../lib/categoryRules';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -181,8 +182,9 @@ export function CategoryPickerDialog({
         <CheckRow
           key={c.id}
           label={c.name}
+          sub={hasRule(c.rule) ? 'Fills itself' : undefined}
           checked={sel.includes(c.id!)}
-          onChange={(v) => setSel(v ? [...sel, c.id!] : sel.filter((x) => x !== c.id))}
+          onChange={(v) => !hasRule(c.rule) && setSel(v ? [...sel, c.id!] : sel.filter((x) => x !== c.id))}
         />
       ))}
     </Dialog>

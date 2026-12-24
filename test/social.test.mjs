@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const dir = mkdtempSync(join(tmpdir(), 'tw-social-'));
-const users = { ann: { id: 'a1', name: 'ann', admin: true }, bo: { id: 'b1', name: 'bo' } };
+const users = { ann: { id: 'a1', name: 'ann', admin: true }, bo: { id: 'b1', name: 'bo' }, cy: { id: 'c1', name: 'cy' } };
 const al = { status: 'NOT_YET_RELEASED', extra: false, asked: 0 };
 const node = (id, title, status) => ({ id, type: 'ANIME', format: 'TV', status, isAdult: false, siteUrl: `https://anilist.co/anime/${id}`, startDate: { year: 2026 }, title: { userPreferred: title, romaji: title, english: null, native: null }, coverImage: { medium: null } });
 const anilist = http.createServer((req, res) => {
@@ -144,4 +144,83 @@ test('sequels: learned quietly, told when new or started, not what is in the lib
   await again();
   assert.deepEqual(told, ['bo: Show Two is out', 'bo: Show OVA is out']);
   assert.equal((await call('bo', 'POST', '/__sequels', { alerts: false })).alerts, false);
+});
+
+test('editing a message: your own, marked, and not a poll', async () => {
+  const { message } = await post('bo', '/messages', { to: 'everyone', text: 'Helo' });
+  const edit = (as, id, text) => call(as, 'PATCH', `/__social/messages/${id}`, { with: 'everyone', text });
+  assert.equal((await edit('ann', message.id, 'Mine now')).status, 403);
+  assert.equal((await edit('bo', message.id, '  ')).status, 400);
+  assert.equal((await edit('bo', message.id, 'Hello @ann')).status, 200);
+  const m = (await thread('ann', 'everyone')).find((x) => x.id === message.id);
+  assert.equal(m.text, 'Hello @ann');
+  assert.ok(m.edited);
+  assert.deepEqual(m.mentions, ['a1']);
+  const poll = (await post('bo', '/messages', { to: 'everyone', text: 'Which?', poll: ['a', 'b'] })).message;
+  assert.equal((await edit('bo', poll.id, 'Other')).status, 400);
+});
+
+test('groups: only the people in it read, write and see its pictures; the owner removes; the last one leaving deletes it', async () => {
+  assert.equal((await post('ann', '/groups', { name: ' ', members: ['b1'] })).status, 400);
+  assert.equal((await post('ann', '/groups', { name: 'Alone', members: [] })).status, 400);
+  const { group } = await post('ann', '/groups', { name: 'Movie night', members: ['b1', 'nobody'] });
+  assert.deepEqual(group.members, ['a1', 'b1']);
+  const up = await fetch(`http://127.0.0.1:${srv.address().port}/__social/images`, { method: 'POST', headers: { 'x-as': 'ann', 'Content-Type': 'application/octet-stream' }, body: Buffer.from(png, 'base64') }).then((r) => r.json());
+  told.length = 0;
+  const { message } = await post('ann', '/messages', { to: group.id, text: 'Hi @bo and @cy', image: up.id });
+  assert.deepEqual(message.mentions, ['b1']);
+  assert.deepEqual(told, ['bo: ann mentioned you']);
+  const picture = (as) => fetch(`http://127.0.0.1:${srv.address().port}/__social/images/${up.id}`, { headers: { 'x-as': as } }).then((r) => r.status);
+  assert.equal(await picture('bo'), 200);
+  assert.equal((await thread('bo', group.id)).length, 1);
+  assert.equal((await call('bo', 'GET', '/__social/state')).conversations.find((c) => c.with === group.id).last.id, message.id);
+  // Cy isn't in it: nothing works
+  assert.equal(await picture('cy'), 404);
+  assert.equal((await call('cy', 'GET', `/__social/messages?with=${group.id}`)).status, 404);
+  assert.equal((await post('cy', '/messages', { to: group.id, text: 'x' })).status, 404);
+  assert.equal((await post('cy', `/messages/${message.id}/pin`, { with: group.id, pinned: true })).status, 404);
+  assert.equal((await post('cy', `/groups/${group.id}`, { add: ['c1'] })).status, 404);
+  const state = await call('cy', 'GET', '/__social/state');
+  assert.ok(!state.groups.length && !state.conversations.some((c) => c.with === group.id));
+  // Bo adds Cy, but only Ann renames and removes
+  assert.deepEqual((await post('bo', `/groups/${group.id}`, { add: ['c1'] })).group.members, ['a1', 'b1', 'c1']);
+  assert.equal((await thread('cy', group.id)).length, 1);
+  assert.equal((await post('bo', `/groups/${group.id}`, { remove: ['c1'] })).status, 403);
+  assert.equal((await post('bo', `/groups/${group.id}`, { name: 'Mine' })).status, 403);
+  assert.deepEqual((await post('ann', `/groups/${group.id}`, { remove: ['c1'], name: 'Films' })).group, { ...group, name: 'Films' });
+  assert.equal((await call('cy', 'GET', `/__social/messages?with=${group.id}`)).status, 404);
+  // Ann leaves: Bo runs it, then leaves too
+  assert.equal((await post('ann', `/groups/${group.id}`, { remove: ['a1'] })).group.owner, 'b1');
+  assert.equal((await post('bo', `/groups/${group.id}`, { remove: ['b1'] })).group, null);
+  assert.equal((await call('bo', 'GET', `/__social/messages?with=${group.id}`)).status, 404);
+  assert.equal(existsSync(join(dir, 'sync', 'social-images', up.id)), false);
+});
+
+test('favorites on a profile: six at most, only real series', async () => {
+  const s = (n) => ({ sourceId: '1', url: `/${n}`, title: `S${n}`, kind: 'manga' });
+  assert.equal((await post('bo', '/favorites', { series: [{ title: 'no source' }, ...[1, 2, 3, 4, 5, 6, 7].map(s)] })).favorites.length, 5);
+  assert.equal((await call('ann', 'GET', '/__social/badges/b1')).favorites[0].title, 'S1');
+  await post('bo', '/favorites', { series: [] });
+  assert.deepEqual((await call('ann', 'GET', '/__social/badges/b1')).favorites, []);
+});
+
+test('scoreboard: best first', async () => {
+  const { scores } = await call('cy', 'GET', '/__social/scores');
+  assert.ok(scores.length && scores.every((x, i) => !i || scores[i - 1].wins >= x.wins));
+});
+
+test('announcements: from admins, until each person closes it', async () => {
+  assert.equal((await post('bo', '/announcement', { text: 'Hi' })).status, 403);
+  told.length = 0;
+  await post('ann', '/announcement', { text: 'Restart at ten' });
+  assert.deepEqual(told.sort(), ['bo: Announcement from ann', 'cy: Announcement from ann']);
+  const { announcement } = await call('bo', 'GET', '/__social/state');
+  assert.equal(announcement.text, 'Restart at ten');
+  assert.equal(announcement.seen, undefined);
+  await post('bo', '/announcement/seen', { id: announcement.id });
+  assert.equal((await call('bo', 'GET', '/__social/state')).announcement, null);
+  assert.ok((await call('cy', 'GET', '/__social/state')).announcement);
+  assert.deepEqual(await call('ann', 'GET', '/__social/announcement'), { status: 200, text: 'Restart at ten', closed: 1, people: 3 });
+  await post('ann', '/announcement', { text: '' });
+  assert.equal((await call('cy', 'GET', '/__social/state')).announcement, null);
 });

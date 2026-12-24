@@ -213,6 +213,11 @@ export default function Anime() {
                 onClick={() => setSearching(true)}
               />
               <IconButton
+                icon="calendar_view_month"
+                label="Anime by season"
+                onClick={() => nav("/anime/season")}
+              />
+              <IconButton
                 icon="refresh"
                 label="Check for new episodes"
                 disabled={!!updating}

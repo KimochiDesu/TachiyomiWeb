@@ -24,7 +24,19 @@
 //                                            with game: { image, step, hint?, title?, winner?, done? }. The picture gets
 //                                            clearer with every step; the first message with the title wins
 //   GET    /__social/badges/<userId>         server/badges.mjs
-//   (a change to a message's pinned, plan or game: event 'message-changed' { with, id, patch })
+//   GET    /__social/scores                  covers guessed, best first { scores: [{ id, wins }] }
+//   PATCH  /__social/messages/<id>           { with, text }  your own message (it's marked as edited)
+//   (a change to a message's text, pinned, plan or game: event 'message-changed' { with, id, patch })
+//   POST   /__social/groups                  { name, members: [userId] }  a group chat: { group: { id, name, owner, members } }.
+//                                            Its id is used like a person's: with, to
+//   POST   /__social/groups/<id>             { name?, add?: [userId], remove?: [userId] }  anyone in it adds people and
+//                                            leaves; its owner renames it and removes people (event 'groups'). The last
+//                                            one leaving deletes it
+//   POST   /__social/favorites               { series: [series] }  up to 6 on your profile; given with the badges
+//   POST   /__social/announcement            admins: { text }  shown on every page of the website until someone closes it, and
+//                                            sent as a notification; empty takes it down (event 'announcement')
+//   GET    /__social/announcement            admins: { text, closed, people }
+//   POST   /__social/announcement/seen       { id }  closed, on all your devices
 //   DELETE /__social/messages/<id>?with=<userId|everyone>   your own message (event 'message-deleted')
 //   POST   /__social/messages/<id>/react     { with, emoji }  add or take back a reaction (event 'message-reaction')
 //   POST   /__social/images                  a picture (PNG, JPEG, WebP or GIF) to send: { id }; then send it in a message
@@ -94,6 +106,10 @@ const PLAN_SHOWN_MS = 3 * 3600e3; // a planned party stays listed this long afte
 const GAME_STEP_MS = Number(process.env.GAME_STEP_MS ?? 25_000);
 const GAME_STEPS = 4;
 const MAX_NOTE = 500;
+const MAX_GROUPS = 50; // per person
+const MAX_GROUP_NAME = 60;
+const MAX_FAVORITES = 6;
+const MAX_ANNOUNCEMENT = 500;
 const MAX_ITEMS = 50;
 const KEEP_SHARES = 300; // per person
 const KEEP_MESSAGES = 500; // per conversation
@@ -153,6 +169,12 @@ function load() {
   data.emojis ??= [];
   /** covers guessed: userId -> how many */
   data.wins ??= {};
+  /** group chats: id ("g-…", also the key of its messages) -> { id, name, owner, members: [userId], at } */
+  data.groups ??= {};
+  /** on people's profiles: userId -> [series] */
+  data.favorites ??= {};
+  /** { id, text, by, at, seen: [userId] } */
+  data.announcement ??= null;
   /** the titles of the cover games still running: message id -> title */
   data.games ??= {};
   // a game cut off by a restart: over
@@ -223,7 +245,7 @@ function sweepImages() {
 /** who may see a picture: the people of its conversation (everyone for Everyone and emojis), or who uploaded it */
 function canSee(me, i) {
   if (i.owner === me || i.used === EVERYONE || i.used === 'emoji') return true;
-  return !!i.used && i.used.split(':').includes(me);
+  return !!i.used && inConv(i.used, me);
 }
 
 /** a reaction: one emoji (a few code points: skin tones, flags, families) or one of the server's :name: */
@@ -237,16 +259,17 @@ function cleanEmoji(e) {
 
 /** the people a conversation's events go to, with what they call it */
 function convPeople(key) {
-  return key === EVERYONE ? [...streams.keys()].map((id) => [id, EVERYONE]) : key.split(':').map((id) => [id, otherOf(key, id)]);
+  return peopleOf(key).map((id) => [id, otherOf(key, id)]);
 }
 
 /** what a message looks like in a list or a notification */
 const messageText = (m) => (m.poll ? `Poll: ${m.text}` : m.text || (m.image ? 'Picture' : ''));
 
 /** tells everyone in a conversation what changed about a message (pinned, plan, game) */
-function changed(key, msg, field) {
+function changed(key, msg, ...fields) {
   save();
-  for (const [id, w] of convPeople(key)) emit(id, { type: 'message-changed', with: w, id: msg.id, patch: { [field]: msg[field] ?? null } });
+  const patch = Object.fromEntries(fields.map((f) => [f, msg[f] ?? null]));
+  for (const [id, w] of convPeople(key)) emit(id, { type: 'message-changed', with: w, id: msg.id, patch });
 }
 
 /** Whether `me` may send another message now. */
@@ -271,18 +294,12 @@ function post(me, to, message) {
   (data.reads[me] ??= {})[key] = message.at;
   save();
   const mentions = message.mentions ?? [];
-  if (to === EVERYONE) {
-    for (const id of streams.keys()) emit(id, { type: 'message', with: EVERYONE, message });
-    for (const u of accounts()) {
-      if (u.id === me) continue;
-      // someone mentioned is told so (muted or not), instead of the usual "new message"
-      if (mentions.includes(u.id)) notifyMention(u.id, message);
-      else notifyMessage(u.id, EVERYONE, key, message);
-    }
-  } else {
-    emit(to, { type: 'message', with: me, message });
-    emit(me, { type: 'message', with: to, message });
-    notifyMessage(to, me, key, message);
+  for (const [id, w] of convPeople(key)) {
+    emit(id, { type: 'message', with: w, message });
+    if (id === me) continue;
+    // someone mentioned is told so (muted or not), instead of the usual "new message"
+    if (mentions.includes(id)) notifyMention(id, key, message);
+    else notifyMessage(id, w, key, message);
   }
 }
 function dropMessageFiles(m) {
@@ -295,7 +312,7 @@ function dropMessageFiles(m) {
 /** the coming plans in someone's conversations (and those that just started), soonest first */
 const plansOf = (me) =>
   Object.entries(data.messages)
-    .filter(([key]) => key === EVERYONE || key.split(':').includes(me))
+    .filter(([key]) => inConv(key, me))
     .flatMap(([key, list]) => list.filter((m) => m.plan && m.plan.when > Date.now() - PLAN_SHOWN_MS).map((message) => ({ with: otherOf(key, me), message })))
     .sort((a, b) => a.message.plan.when - b.message.plan.when);
 
@@ -311,7 +328,7 @@ function remindPlans() {
       save();
       if (left < -30 * 60_000) continue; // the server was off
       for (const [id, going] of Object.entries(m.plan.going)) {
-        if (!going) continue;
+        if (!going || !inConv(key, id)) continue;
         const w = otherOf(key, id);
         emit(id, { type: 'plan-remind', with: w, message: m, started: stage === 2 });
         deliver(id, {
@@ -439,7 +456,7 @@ function unreadOf(me, key) {
 
 function notifyMessage(to, other, key, message) {
   if (isMuted(to, other)) return;
-  const everyone = other === EVERYONE;
+  const shared = isShared(key);
   notify(
     to,
     `m:${key}`,
@@ -447,7 +464,7 @@ function notifyMessage(to, other, key, message) {
       const n = unreadOf(to, key);
       const last = (data.messages[key] ?? []).filter((m) => m.from !== to).at(-1) ?? message;
       return {
-        title: everyone ? (n > 1 ? 'Everyone' : `${nameOf(last.from)} · Everyone`) : nameOf(other),
+        title: shared ? (n > 1 ? titleOf(key) : `${nameOf(last.from)} · ${titleOf(key)}`) : nameOf(other),
         body: n > 1 ? `${n} new messages` : messageText(last).slice(0, 200),
         url: `/social?tab=chat&with=${encodeURIComponent(other)}`,
         tag: `chat-${other}`,
@@ -458,36 +475,36 @@ function notifyMessage(to, other, key, message) {
 }
 
 /**
- * The accounts a message in Everyone mentions: @name, by sign-in name (the one in the address, a–z 0–9 - _). They're
- * told even with Everyone muted.
+ * The accounts a message in Everyone or a group mentions: @name, by sign-in name (the one in the address, a–z 0–9 - _).
+ * They're told even with it muted.
  */
-function mentionsIn(text, me) {
+function mentionsIn(text, me, among = null) {
   const names = new Set([...text.matchAll(/(?:^|[^\w@])@([a-z0-9][a-z0-9_-]{0,31})(?![\w-])/gi)].map((x) => x[1].toLowerCase()));
   if (!names.size) return [];
-  return accounts().filter((u) => names.has(u.name) && u.id !== me).map((u) => u.id).slice(0, 20);
+  return accounts().filter((u) => names.has(u.name) && u.id !== me && (!among || among.includes(u.id))).map((u) => u.id).slice(0, 20);
 }
 
-/** unread messages in Everyone that mention `me` */
-const unreadMentions = (me) => {
-  const read = data.reads[me]?.[EVERYONE] ?? 0;
-  return (data.messages[EVERYONE] ?? []).filter((m) => m.at > read && m.mentions?.includes(me)).length;
+/** unread messages of a conversation that mention `me` */
+const unreadMentions = (me, key) => {
+  const read = data.reads[me]?.[key] ?? 0;
+  return (data.messages[key] ?? []).filter((m) => m.at > read && m.mentions?.includes(me)).length;
 };
 
-function notifyMention(to, message) {
+function notifyMention(to, key, message) {
   notify(
     to,
-    'mention',
+    `mention:${key}`,
     () => {
-      const n = unreadMentions(to);
-      const last = (data.messages[EVERYONE] ?? []).filter((m) => m.mentions?.includes(to)).at(-1) ?? message;
+      const n = unreadMentions(to, key);
+      const last = (data.messages[key] ?? []).filter((m) => m.mentions?.includes(to)).at(-1) ?? message;
       return {
-        title: n > 1 ? `${n} mentions in Everyone` : `${nameOf(last.from)} mentioned you`,
+        title: n > 1 ? `${n} mentions in ${titleOf(key)}` : `${nameOf(last.from)} mentioned you`,
         body: messageText(last).slice(0, 200),
-        url: `/social?tab=chat&with=${EVERYONE}`,
-        tag: 'mention',
+        url: `/social?tab=chat&with=${encodeURIComponent(key)}`,
+        tag: key === EVERYONE ? 'mention' : `mention-${key}`,
       };
     },
-    () => unreadMentions(to) > 0,
+    () => unreadMentions(to, key) > 0,
   );
 }
 
@@ -510,9 +527,71 @@ function notifyShares(to, from) {
   );
 }
 
-const convKey = (a, b) => (b === EVERYONE ? EVERYONE : [a, b].sort().join(':'));
-/** the other person of a conversation, as the given account sees it */
-const otherOf = (key, me) => (key === EVERYONE ? EVERYONE : key.split(':').find((x) => x !== me) ?? me);
+/** Everyone or a group: more than two people, and called the same by all of them */
+const isShared = (key) => key === EVERYONE || !!data.groups[key];
+const convKey = (a, b) => (isShared(b) ? b : [a, b].sort().join(':'));
+/** what a conversation is called by one of its people: the other person's id, or its own (Everyone, a group) */
+const otherOf = (key, me) => (isShared(key) ? key : key.split(':').find((x) => x !== me) ?? me);
+const inConv = (key, me) => key === EVERYONE || (data.groups[key]?.members ?? key.split(':')).includes(me);
+const peopleOf = (key) => {
+  if (key === EVERYONE) return accounts().map((u) => u.id);
+  return data.groups[key]?.members ?? key.split(':');
+};
+const titleOf = (key) => (key === EVERYONE ? 'Everyone' : data.groups[key]?.name ?? '');
+/** who `me` writes to by this id: Everyone, a group they're in or an account; null when there's none */
+const target = (me, id) => (id === EVERYONE || (data.groups[id] && inConv(id, me)) ? id : accounts().find((u) => u.id === id)?.id ?? null);
+
+// ---- group chats ----
+const groupView = ({ id, name, owner, members }) => ({ id, name, owner, members });
+const groupsOf = (me) => Object.values(data.groups).filter((g) => g.members.includes(me)).map(groupView);
+const tellGroups = (ids) => {
+  save();
+  for (const id of new Set(ids)) emit(id, { type: 'groups', groups: groupsOf(id) });
+};
+const cleanName = (n) => (typeof n === 'string' ? n.trim().replace(/\s+/g, ' ').slice(0, MAX_GROUP_NAME) : '');
+
+function handleGroups(res, me, id, b) {
+  const known = new Set(accounts().map((u) => u.id));
+  const people = (list) => [...new Set(Array.isArray(list) ? list : [])].filter((x) => known.has(x));
+  const full = (who) => who.find((x) => groupsOf(x).length >= MAX_GROUPS);
+  if (!id) {
+    const name = cleanName(b.name);
+    const members = [...new Set([me, ...people(b.members)])];
+    if (!name) return send(res, 400, { error: 'Give the group a name' });
+    if (members.length < 2) return send(res, 400, { error: 'Choose who to add' });
+    if (full(members)) return send(res, 400, { error: `${nameOf(full(members))} is in too many groups` });
+    const g = { id: `g-${randomUUID()}`, name, owner: me, members, at: nowMs() };
+    data.groups[g.id] = g;
+    tellGroups(members);
+    for (const x of members) if (x !== me) notify(x, `group:${g.id}`, () => ({ title: `${nameOf(me)} added you to a group`, body: g.name, url: `/social?tab=chat&with=${encodeURIComponent(g.id)}`, tag: `group-${g.id}` }));
+    return send(res, 200, { group: groupView(g) });
+  }
+  const g = data.groups[id];
+  if (!g?.members.includes(me)) return send(res, 404, { error: 'No such group' });
+  const remove = people(b.remove).filter((x) => g.members.includes(x));
+  const add = people(b.add).filter((x) => !g.members.includes(x));
+  const name = b.name === undefined ? g.name : cleanName(b.name);
+  if (!name) return send(res, 400, { error: 'Give the group a name' });
+  if (g.owner !== me && (name !== g.name || remove.some((x) => x !== me))) return send(res, 403, { error: `Only ${nameOf(g.owner)}, who runs this group, can do that` });
+  if (full(add)) return send(res, 400, { error: `${nameOf(full(add))} is in too many groups` });
+  const before = g.members;
+  g.name = name;
+  g.members = [...before.filter((x) => !remove.includes(x)), ...add];
+  // whoever has been in it longest runs it next
+  if (!g.members.includes(g.owner)) g.owner = g.members.find((x) => known.has(x)) ?? g.members[0];
+  if (!g.members.some((x) => known.has(x))) {
+    for (const m of data.messages[id] ?? []) dropMessageFiles(m);
+    delete data.messages[id];
+    delete data.groups[id];
+    for (const r of Object.values(data.reads)) delete r[id];
+    for (const [who, list] of Object.entries(data.mutes)) data.mutes[who] = list.filter((x) => x !== id);
+  }
+  tellGroups([...before, ...add]);
+  for (const x of add) notify(x, `group:${id}`, () => ({ title: `${nameOf(me)} added you to a group`, body: g.name, url: `/social?tab=chat&with=${encodeURIComponent(id)}`, tag: `group-${id}` }));
+  return send(res, 200, { group: data.groups[id] ? groupView(g) : null });
+}
+
+const announcementFor = (me) => (data.announcement && !data.announcement.seen.includes(me) ? { id: data.announcement.id, text: data.announcement.text, by: data.announcement.by, at: data.announcement.at } : null);
 
 function cleanSeries(s) {
   const str = (v, max) => (typeof v === 'string' && v.length <= max ? v : undefined);
@@ -694,15 +773,15 @@ function conversations(me) {
   const out = [];
   const reads = data.reads[me] ?? {};
   for (const [key, list] of Object.entries(data.messages)) {
-    if (key !== EVERYONE && !key.split(':').includes(me)) continue;
+    if (!inConv(key, me)) continue;
     const last = list.at(-1);
     if (!last) continue;
     const read = reads[key] ?? 0;
     const other = otherOf(key, me);
-    // read receipts: when the other person last read it (not for everyone)
-    const theirRead = other === EVERYONE ? 0 : (data.reads[other]?.[key] ?? 0);
+    // read receipts: when the other person last read it (not for everyone or a group)
+    const theirRead = isShared(key) ? 0 : (data.reads[other]?.[key] ?? 0);
     const unread = list.filter((m) => m.at > read && m.from !== me);
-    // unread messages that mention me (Everyone only)
+    // unread messages that mention me (Everyone and groups)
     const mentions = unread.filter((m) => m.mentions?.includes(me)).length;
     out.push({ with: other, last, unread: unread.length, mentions, theirRead });
   }
@@ -855,6 +934,8 @@ export async function handleSocial(req, res, path) {
         shares: data.shares.filter((s) => s.to === me).sort((a, b) => b.at - a.at),
         sent: data.shares.filter((s) => s.from === me).sort((a, b) => b.at - a.at).slice(0, 100),
         conversations: conversations(me),
+        groups: groupsOf(me),
+        announcement: announcementFor(me),
         mutes: data.mutes[me] ?? [],
         notes: data.notes[me] ?? {},
         // admins see the reports (and how many are open)
@@ -918,15 +999,14 @@ export async function handleSocial(req, res, path) {
 
     if (parts[0] === 'typing' && m === 'POST') {
       const b = await readJson(req);
-      const to = b.to === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.to && u.id !== me)?.id;
-      if (!to) return send(res, 404, { error: 'No such account' });
+      const to = target(me, b.to);
+      if (!to || to === me) return send(res, 404, { error: 'No such account' });
       const k = `${me}|${to}`;
       const now = Date.now();
       if (now - (typingAt.get(k) ?? 0) < 2000) return send(res, 200, { ok: true });
       typingAt.set(k, now);
       if (typingAt.size > 5000) typingAt.clear();
-      if (to === EVERYONE) emitAll({ type: 'typing', with: EVERYONE, from: me }, me);
-      else emit(to, { type: 'typing', with: me, from: me });
+      for (const [id, w] of convPeople(convKey(me, to))) if (id !== me) emit(id, { type: 'typing', with: w, from: me });
       return send(res, 200, { ok: true });
     }
 
@@ -939,9 +1019,9 @@ export async function handleSocial(req, res, path) {
       let message = null;
       if (typeof b.message === 'string') {
         for (const [key, list] of Object.entries(data.messages)) {
-          if (key !== EVERYONE && !key.split(':').includes(me)) continue;
+          if (!inConv(key, me)) continue;
           const found = list.find((x) => x.id === b.message && x.from === user.id);
-          if (found) message = { id: found.id, text: messageText(found), at: found.at, conversation: key === EVERYONE ? EVERYONE : 'direct' };
+          if (found) message = { id: found.id, text: messageText(found), at: found.at, conversation: key === EVERYONE ? EVERYONE : data.groups[key] ? 'group' : 'direct' };
         }
         if (!message) return send(res, 404, { error: 'No such message' });
       } else if (typeof b.comment === 'string' && typeof b.commentKey === 'string') {
@@ -1059,8 +1139,7 @@ export async function handleSocial(req, res, path) {
           const i = list.findIndex((x) => x.id === r.message.id);
           if (i < 0) continue;
           dropImage(list.splice(i, 1)[0].image);
-          const people = key === EVERYONE ? [...streams.keys()] : key.split(':');
-          for (const id of people) emit(id, { type: 'message-deleted', with: key === EVERYONE ? EVERYONE : otherOf(key, id), id: r.message.id });
+          for (const [id, w] of convPeople(key)) emit(id, { type: 'message-deleted', with: w, id: r.message.id });
         }
         r.status = 'resolved';
       } else if (b.action === 'resolve' || b.action === 'dismiss') {
@@ -1074,8 +1153,8 @@ export async function handleSocial(req, res, path) {
 
     if (parts[0] === 'mute' && m === 'POST') {
       const b = await readJson(req);
-      const other = b.with === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.with && u.id !== me)?.id;
-      if (!other) return send(res, 404, { error: 'No such account' });
+      const other = target(me, b.with);
+      if (!other || other === me) return send(res, 404, { error: 'No such account' });
       const list = (data.mutes[me] ?? []).filter((x) => x !== other);
       if (b.muted) list.push(other);
       if (list.length) data.mutes[me] = list;
@@ -1186,7 +1265,7 @@ export async function handleSocial(req, res, path) {
 
     if (parts[0] === 'messages' && m === 'GET') {
       const other = url.searchParams.get('with') ?? EVERYONE;
-      if (other !== EVERYONE && !accounts().some((u) => u.id === other)) return send(res, 404, { error: 'No such account' });
+      if (!target(me, other)) return send(res, 404, { error: 'No such conversation' });
       const key = convKey(me, other);
       const list = data.messages[key] ?? [];
       const at = Date.now();
@@ -1194,8 +1273,8 @@ export async function handleSocial(req, res, path) {
       save();
       emit(me, { type: 'read', with: other });
       // read receipts: the other person sees their messages were read
-      if (other !== EVERYONE) emit(other, { type: 'seen-by', with: me, at });
-      return send(res, 200, { messages: list.slice(-200), read: other === EVERYONE ? 0 : (data.reads[other]?.[key] ?? 0) });
+      if (!isShared(key)) emit(other, { type: 'seen-by', with: me, at });
+      return send(res, 200, { messages: list.slice(-200), read: isShared(key) ? 0 : (data.reads[other]?.[key] ?? 0) });
     }
 
     if (parts[0] === 'images' && parts.length === 1 && m === 'POST') {
@@ -1256,12 +1335,55 @@ export async function handleSocial(req, res, path) {
     if (parts[0] === 'badges' && m === 'GET') {
       const u = accounts().find((x) => x.id === parts[1]);
       if (!u) return send(res, 404, { error: 'No such account' });
-      return send(res, 200, { badges: badgesOf(u.name, data.wins[u.id]) });
+      return send(res, 200, { badges: badgesOf(u.name, data.wins[u.id]), favorites: data.favorites[u.id] ?? [] });
+    }
+
+    if (parts[0] === 'scores' && m === 'GET') {
+      const known = new Set(accounts().map((u) => u.id));
+      return send(res, 200, { scores: Object.entries(data.wins).filter(([id]) => known.has(id)).map(([id, wins]) => ({ id, wins })).sort((a, b) => b.wins - a.wins) });
+    }
+
+    if (parts[0] === 'favorites' && m === 'POST') {
+      const b = await readJson(req);
+      const list = (Array.isArray(b.series) ? b.series : []).slice(0, MAX_FAVORITES).map(cleanSeries).filter(Boolean);
+      if (list.length) data.favorites[me] = list;
+      else delete data.favorites[me];
+      save();
+      return send(res, 200, { favorites: list });
+    }
+
+    if (parts[0] === 'groups' && parts.length <= 2 && m === 'POST') return handleGroups(res, me, parts[1], await readJson(req));
+
+    if (parts[0] === 'announcement' && m === 'GET') {
+      if (!req.user?.admin) return send(res, 403, { error: 'Only admins see this' });
+      const known = accounts().map((u) => u.id);
+      return send(res, 200, { text: data.announcement?.text ?? '', closed: (data.announcement?.seen ?? []).filter((x) => known.includes(x)).length, people: known.length });
+    }
+
+    if (parts[0] === 'announcement' && m === 'POST') {
+      const b = await readJson(req);
+      if (parts[1] === 'seen') {
+        const a = data.announcement;
+        if (a && a.id === b.id && !a.seen.includes(me)) a.seen.push(me);
+        save();
+        emit(me, { type: 'announcement', announcement: announcementFor(me) });
+        return send(res, 200, { ok: true });
+      }
+      if (!req.user?.admin) return send(res, 403, { error: 'Only admins write announcements' });
+      const text = typeof b.text === 'string' ? b.text.trim() : '';
+      if (text.length > MAX_ANNOUNCEMENT) return send(res, 400, { error: `Announcements are at most ${MAX_ANNOUNCEMENT} characters` });
+      data.announcement = text ? { id: randomUUID(), text, by: me, at: nowMs(), seen: [] } : null;
+      save();
+      for (const u of accounts()) {
+        emit(u.id, { type: 'announcement', announcement: announcementFor(u.id) });
+        if (text && u.id !== me) deliver(u.id, { title: `Announcement from ${nameOf(me)}`, body: text.slice(0, 200), url: '/', tag: 'announcement' });
+      }
+      return send(res, 200, { announcement: announcementFor(me) });
     }
 
     if ((parts[0] === 'plan' || parts[0] === 'game') && parts.length === 1 && m === 'POST') {
       const b = await readJson(req);
-      const to = b.to === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.to)?.id;
+      const to = target(me, b.to);
       if (!to) return send(res, 404, { error: 'No such account' });
       const base = { id: randomUUID(), from: me };
       if (parts[0] === 'plan') {
@@ -1298,9 +1420,9 @@ export async function handleSocial(req, res, path) {
 
     // a message of yours, or a reaction to one
     if (parts[0] === 'messages' && parts.length >= 2) {
-      const raw = parts[2] && m === 'POST' ? await readJson(req) : {};
-      const withId = parts[2] ? raw.with : url.searchParams.get('with');
-      const other = withId === EVERYONE ? EVERYONE : accounts().find((u) => u.id === withId)?.id;
+      const raw = m === 'DELETE' ? {} : await readJson(req);
+      const withId = m !== 'DELETE' ? raw.with : url.searchParams.get('with');
+      const other = target(me, withId);
       if (!other) return send(res, 404, { error: 'No such conversation' });
       const key = convKey(me, other);
       const list = data.messages[key] ?? [];
@@ -1314,6 +1436,22 @@ export async function handleSocial(req, res, path) {
         save();
         for (const [id, w] of convPeople(key)) emit(id, { type: 'message-deleted', with: w, id: msg.id });
         return send(res, 200, { ok: true });
+      }
+
+      if (parts.length === 2 && m === 'PATCH') {
+        if (msg.from !== me) return send(res, 403, { error: 'You can edit only your own messages' });
+        if (msg.poll || msg.plan || msg.game) return send(res, 400, { error: "This one can't be edited" });
+        const text = typeof raw.text === 'string' ? raw.text.trim() : '';
+        if (!text && !msg.image) return send(res, 400, { error: 'Write something first' });
+        if (text.length > MAX_TEXT) return send(res, 400, { error: `Messages are at most ${MAX_TEXT} characters` });
+        if (text !== msg.text) {
+          msg.text = text;
+          msg.edited = Date.now();
+          // someone new in it sees it as a mention, but isn't notified
+          msg.mentions = isShared(key) ? mentionsIn(text, me, data.groups[key]?.members) : [];
+          changed(key, msg, 'text', 'edited', 'mentions');
+        }
+        return send(res, 200, { message: msg });
       }
 
       if (parts[2] === 'pin' && m === 'POST') {
@@ -1384,7 +1522,7 @@ export async function handleSocial(req, res, path) {
         if (options.some((o) => o.length > MAX_OPTION)) return send(res, 400, { error: `Options are at most ${MAX_OPTION} characters` });
         poll = { options: options.map((o) => ({ text: o, votes: [] })) };
       }
-      const to = b.to === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.to)?.id;
+      const to = target(me, b.to);
       if (!to) return send(res, 404, { error: 'No such account' });
       const now = Date.now();
       if (!maySend(me)) return send(res, 429, { error: 'Slow down a little' });
@@ -1395,7 +1533,7 @@ export async function handleSocial(req, res, path) {
         message.image = image;
         data.images[image].used = key;
       }
-      const mentions = to === EVERYONE ? mentionsIn(text, me) : [];
+      const mentions = isShared(key) ? mentionsIn(text, me, data.groups[key]?.members) : [];
       if (mentions.length) message.mentions = mentions;
       const list = data.messages[key] ?? [];
       // a reply carries a short copy of what it answers (in the same conversation), shown even if that one goes

@@ -1,5 +1,6 @@
 // Admin page: the whole server at a glance (accounts, the extension runner, sources that fail, storage, backups),
 // extension updates and invite links. Server side: server/admin.mjs.
+import { AnnouncementEditor } from '../components/Announcement';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Dialog, Icon, IconButton, Spinner, Switch, TopBar } from '../components/ui';
@@ -189,6 +190,10 @@ export default function Admin() {
               ))}
             </Card>
           )}
+
+          <Card title="Announcement">
+            <AnnouncementEditor />
+          </Card>
 
           <Card title="Accounts" action={<button className="btn small text" onClick={() => nav('/more/settings/account')}>Manage</button>}>
             {data.users.map((u) => (

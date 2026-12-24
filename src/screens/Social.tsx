@@ -2,18 +2,20 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/manga';
 import { Dialog, Empty, Icon, IconButton, Menu, OverflowMenu, Spinner, Tabs, TopBar } from '../components/ui';
-import { upsertNetworkManga } from '../lib/library';
-import { mangaPath } from '../lib/routes';
-import { animePath, partyEpisodeId, upsertAnime, watchPath } from '../lib/anime';
+import { openShared } from '../lib/openShared';
+import { partyEpisodeId, watchPath } from '../lib/anime';
 import { createStore, errorMessage, toast } from '../lib/store';
 import { avatarUrl } from '../lib/account';
 import { enablePush, getServerUpdates, pushEnabledHere, pushSupported, setServerUpdates } from '../lib/serverUpdates';
 import {
   closeThread,
+  convTitle,
   dismissInvite,
   dismissShare,
   joinParty,
   EVERYONE,
+  groupById,
+  isShared,
   lastSeenText,
   markSharesSeen,
   openThread,
@@ -34,8 +36,9 @@ import {
 import { Avatar } from './AccountSettings';
 import { EmojiGlyph, EmojiPicker } from '../components/EmojiPicker';
 import { loadEmoji, onlyEmoji, rememberEmoji, replaceShortcodes, searchEmoji, useEmojiData } from '../lib/emoji';
-import { deleteMessage, imageUrl, pinMessage, reactToMessage, startGame, uploadImage, type Message } from '../lib/social';
-import { GameView, MessagesDialog, PinnedBar, PlanDialog, PlanView } from '../components/ChatExtras';
+import { deleteMessage, editMessage, imageUrl, pinMessage, reactToMessage, startGame, uploadImage, type Message } from '../lib/social';
+import { GroupDialog, NewGroupDialog } from '../components/Groups';
+import { GameView, MessagesDialog, PinnedBar, PlanDialog, PlanView, ScoresDialog } from '../components/ChatExtras';
 import { PollDialog, PollView } from '../components/Poll';
 import { CommentFeed } from '../components/CommentFeed';
 import { PersonAvatar, Reactions, reportStore, RichText, showProfile } from '../components/SocialBits';
@@ -67,7 +70,7 @@ export default function Social() {
 
   return (
     <div>
-      <TopBar title="Social" />
+      <TopBar title="Social" actions={personById(s.me) && <span style={{ marginRight: 8 }}><PersonAvatar person={personById(s.me)} size={32} /></span>} />
       <Tabs
         fill
         value={tab}
@@ -95,7 +98,7 @@ export default function Social() {
               {s.plans.map(({ with: w, message: m }) => (
                 <div key={m.id} className="plan-row">
                   <div className="secondary-text small-text">
-                    {m.from === s.me ? 'You' : personName(personById(m.from))} · {w === EVERYONE ? 'Everyone' : `chat with ${personName(personById(w))}`}
+                    {m.from === s.me ? 'You' : personName(personById(m.from))} · {isShared(w) ? convTitle(w) : `chat with ${convTitle(w)}`}
                   </div>
                   <PlanView m={m} me={s.me} withId={w} />
                 </div>
@@ -230,23 +233,7 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
   }, [incoming, shares]);
   const open = async (sh: Share) => {
     try {
-      if (sh.series.kind === 'anime') {
-        const a = await upsertAnime(sh.series.sourceId, {
-          url: sh.series.url,
-          title: sh.series.title,
-          thumbnailUrl: sh.series.thumbnailUrl,
-          author: sh.series.author,
-        } as any);
-        nav(animePath(a.id));
-        return;
-      }
-      const m = await upsertNetworkManga(sh.series.sourceId, {
-        url: sh.series.url,
-        title: sh.series.title,
-        thumbnailUrl: sh.series.thumbnailUrl,
-        author: sh.series.author,
-      } as any);
-      nav(mangaPath(m.id));
+      nav(await openShared(sh.series));
     } catch (e) {
       toast(errorMessage(e));
     }
@@ -361,6 +348,7 @@ function Chat() {
     setParams(id ? { tab: 'chat', with: id } : { tab: 'chat' }, { replace: true });
   };
   useFullScreenChat(!!current);
+  const conv = (id: string) => s.conversations.find((c) => c.with === id);
   useEffect(() => {
     if (current) openThread(current).catch((e) => toast(errorMessage(e)));
     return () => closeThread();
@@ -370,6 +358,13 @@ function Chat() {
     if (!current && !matchMedia(PHONE).matches) select(EVERYONE);
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // a group you left (or that's gone)
+  useEffect(() => {
+    if (current?.startsWith('g-') && s.loaded && !s.groups.some((g) => g.id === current)) select(null);
+  }, [current, s.loaded, s.groups]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [newGroup, setNewGroup] = useState(false);
+  const groups = [...s.groups].sort((a, b) => (conv(b.id)?.last.at ?? 0) - (conv(a.id)?.last.at ?? 0) || a.name.localeCompare(b.name));
+
   const others = s.people
     .filter((p) => p.id !== s.me)
     .sort((a, b) => {
@@ -378,11 +373,13 @@ function Chat() {
       return Number(b.online) - Number(a.online) || lb - la || personName(a).localeCompare(personName(b));
     });
   const onlineCount = others.filter((p) => p.online).length;
-  const conv = (id: string) => s.conversations.find((c) => c.with === id);
-
   const list = (
     <div className="list chat-people">
-      <div className="list-header">{onlineCount ? `${onlineCount} other${onlineCount === 1 ? '' : 's'} online` : 'Nobody else is online'}</div>
+      <div className="list-header chat-people-head">
+        <span>{onlineCount ? `${onlineCount} other${onlineCount === 1 ? '' : 's'} online` : 'Nobody else is online'}</span>
+        {others.length > 0 && <IconButton icon="group_add" label="New group" onClick={() => setNewGroup(true)} />}
+      </div>
+      {newGroup && <NewGroupDialog onClose={() => setNewGroup(false)} onMade={select} />}
       <PersonRow
         title="Everyone"
         sub={conv(EVERYONE) ? preview(conv(EVERYONE)!.last, s.me) : 'Everyone on this server'}
@@ -398,6 +395,24 @@ function Chat() {
         onMute={(m) => mute(EVERYONE, m)}
         onClick={() => select(EVERYONE)}
       />
+      {groups.map((g) => (
+        <PersonRow
+          key={g.id}
+          title={g.name}
+          sub={conv(g.id) ? preview(conv(g.id)!.last, s.me) : `${g.members.length} ${g.members.length === 1 ? 'person' : 'people'}`}
+          lead={
+            <span className="everyone-icon group">
+              <Icon name="group" />
+            </span>
+          }
+          unread={conv(g.id)?.unread}
+          mentions={conv(g.id)?.mentions}
+          active={current === g.id}
+          muted={s.mutes.includes(g.id)}
+          onMute={(m) => mute(g.id, m)}
+          onClick={() => select(g.id)}
+        />
+      ))}
       {others.map((p) => (
         <PersonRow
           key={p.id}
@@ -516,16 +531,36 @@ function jumpTo(id: string) {
 function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const s = useSocial();
   const messages = s.threads[withId];
-  const other = withId === EVERYONE ? undefined : personById(withId);
+  const group = groupById(withId);
+  const shared = isShared(withId);
+  const other = shared ? undefined : personById(withId);
+  const [groupOpen, setGroupOpen] = useState(false);
   const typing = s.typing[withId];
   const theirRead = s.conversations.find((c) => c.with === withId)?.theirRead ?? 0;
   // read receipts: under the newest of my messages they've read
-  const seenId = withId === EVERYONE || !messages ? undefined : [...messages].reverse().find((m) => m.from === s.me && m.at <= theirRead)?.id;
+  const seenId = shared || !messages ? undefined : [...messages].reverse().find((m) => m.from === s.me && m.at <= theirRead)?.id;
   const lastMine = messages ? [...messages].reverse().find((m) => m.from === s.me)?.id : undefined;
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
-  useEffect(() => setReplyTo(null), [withId]);
+  const [editing, setEditing] = useState<Message | null>(null);
+  useEffect(() => {
+    setReplyTo(null);
+    setEditing(null);
+    setGroupOpen(false);
+  }, [withId]);
+  const edit = (m: Message) => {
+    setReplyTo(null);
+    setPicture(null);
+    setEditing(m);
+    setText(m.text);
+    requestAnimationFrame(() => box.current?.focus());
+  };
+  const stopEditing = () => {
+    setEditing(null);
+    setText('');
+  };
+  const canEdit = (m: Message) => m.from === s.me && !m.poll && !m.plan && !m.game;
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   // @mentions in Everyone: who matches what's typed after the @ before the cursor
@@ -539,17 +574,19 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const [viewer, setViewer] = useState<string | null>(null);
   const [newPoll, setNewPoll] = useState(false);
   const [newPlan, setNewPlan] = useState(false);
+  const [scores, setScores] = useState(false);
   const [more, setMore] = useState<DOMRect | null>(null);
   const [list, setList] = useState<'search' | 'pinned' | null>(null);
   const [dragging, setDragging] = useState(false);
   useEffect(() => () => void (picture && URL.revokeObjectURL(picture.url)), [picture]);
   const addPicture = (f: Blob | null | undefined) => {
     if (!f) return;
+    if (editing) return toast('Finish editing first: a picture goes in a new message');
     if (!f.type.startsWith('image/')) return toast('Only pictures can be sent');
     setPicture({ file: f, url: URL.createObjectURL(f) });
     box.current?.focus();
   };
-  const typed = withId === EVERYONE ? /(?:^|[^\w@])@([a-z0-9_-]{0,32})$/i.exec(text.slice(0, caret)) : null;
+  const typed = shared ? /(?:^|[^\w@])@([a-z0-9_-]{0,32})$/i.exec(text.slice(0, caret)) : null;
   // :sm… → emojis, as on Discord (two letters at least)
   const typedEmoji = !typed ? /(?:^|[^\w:]):([a-z0-9_+-]{2,32})$/i.exec(text.slice(0, caret)) : null;
   const emojiSuggestions = typedEmoji && emojiData && !noSuggest ? searchEmoji(emojiData, typedEmoji[1], s.emojis, 8) : [];
@@ -574,7 +611,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const suggestions =
     typed && !noSuggest
       ? s.people
-          .filter((p) => p.id !== s.me)
+          .filter((p) => p.id !== s.me && (!group || group.members.includes(p.id)))
           .filter((p) => {
             const q = typed[1].toLowerCase();
             return p.name.startsWith(q) || personName(p).toLowerCase().split(/\s+/).some((w) => w.startsWith(q));
@@ -639,9 +676,13 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   }, []);
   const send = async () => {
     const t = replaceShortcodes(text.trim(), emojiData ?? (text.includes(':') ? await loadEmoji() : null));
-    if (!t && !picture) return;
+    if (!t && !picture && !editing?.image) return;
     setBusy(true);
     try {
+      if (editing) {
+        if (t !== editing.text) await editMessage(withId, editing.id, t);
+        return stopEditing();
+      }
       const image = picture ? await uploadImage(picture.file) : undefined;
       await sendMessage(withId, t, image, replyTo?.id);
       setText('');
@@ -657,20 +698,22 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
     <div className="chat-thread">
       <div className="chat-thread-head">
         <IconButton icon="arrow_back" label="Back" onClick={onBack} />
-        {withId === EVERYONE ? (
-          <span className="everyone-icon">
-            <Icon name="groups" />
+        {shared ? (
+          <span className={`everyone-icon${group ? ' group' : ''}`}>
+            <Icon name={group ? 'group' : 'groups'} />
           </span>
         ) : (
           <PersonAvatar person={other} size={32} />
         )}
-        <div>
-          <div className="primary-text">{withId === EVERYONE ? 'Everyone' : personName(other)}</div>
-          <div className="secondary-text small-text">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="primary-text one-line">{convTitle(withId)}</div>
+          <div className="secondary-text small-text one-line">
             {typing && typing.until > Date.now() ? (
-              <span className="typing-text">{withId === EVERYONE ? `${personName(personById(typing.from))} is typing…` : 'typing…'}</span>
+              <span className="typing-text">{shared ? `${personName(personById(typing.from))} is typing…` : 'typing…'}</span>
             ) : withId === EVERYONE ? (
               othersOnline(s.people.filter((p) => p.online && p.id !== s.me).length)
+            ) : group ? (
+              `${group.members.length} ${group.members.length === 1 ? 'person' : 'people'}, ${s.people.filter((p) => p.online && group.members.includes(p.id)).length} online`
             ) : other ? (
               lastSeenText(other)
             ) : (
@@ -679,6 +722,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           </div>
         </div>
         <span style={{ flex: 1 }} />
+        {group && <IconButton icon="info" label="About this group" onClick={() => setGroupOpen(true)} />}
         <IconButton icon="search" label="Search this chat" onClick={() => setList('search')} />
         <IconButton
           icon={s.mutes.includes(withId) ? 'notifications_off' : 'notifications'}
@@ -686,6 +730,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           onClick={() => mute(withId, !s.mutes.includes(withId))}
         />
       </div>
+      {groupOpen && group && <GroupDialog group={group} onClose={() => setGroupOpen(false)} />}
       <PinnedBar messages={messages ?? []} onOpen={() => setList('pinned')} />
       <div className="chat-messages" ref={scroller}>
         {!messages ? (
@@ -702,7 +747,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
             const prev = messages[i - 1];
             const next = messages[i + 1];
             const newDay = !prev || !sameDay(prev.at, m.at);
-            const showName = withId === EVERYONE && !mine && (prev?.from !== m.from || newDay);
+            const showName = shared && !mine && (prev?.from !== m.from || newDay);
             // the time shows under the last of a run (same person, a few minutes apart); the others on hover
             const lastOfRun = !next || next.from !== m.from || next.at - m.at > 5 * 60e3 || !sameDay(m.at, next.at);
             const jumbo = !!m.text && onlyEmoji(m.text);
@@ -737,13 +782,16 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                     )}
                     {m.text && (
                       <span className="bubble-text">
-                        <RichText text={m.text} me={s.me} mentions={withId === EVERYONE} jumbo={jumbo} />
+                        <RichText text={m.text} me={s.me} mentions={shared} jumbo={jumbo} />
                       </span>
                     )}
                     {m.poll && <PollView m={m} me={s.me} withId={withId} />}
                     {m.plan && <PlanView m={m} me={s.me} withId={withId} />}
                     {m.game && <GameView m={m} me={s.me} withId={withId} />}
-                    <span className={`bubble-time${lastOfRun ? '' : ' quiet'}`}>{clock(m.at)}</span>
+                    <span className={`bubble-time${lastOfRun || m.edited ? '' : ' quiet'}`} title={m.edited ? `Edited ${new Date(m.edited).toLocaleString()}` : undefined}>
+                      {m.edited ? 'edited · ' : ''}
+                      {clock(m.at)}
+                    </span>
                   </div>
                   <Reactions m={m} me={s.me} onToggle={(e) => reactToMessage(withId, m.id, e).catch((err) => toast(errorMessage(err)))} />
                 </div>
@@ -752,6 +800,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                     icon="reply"
                     label="Reply"
                     onClick={() => {
+                      if (editing) stopEditing();
                       setReplyTo(m);
                       box.current?.focus();
                     }}
@@ -762,6 +811,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                     onClick={(e) => setReactPicker({ id: m.id, anchor: (e.currentTarget as HTMLElement).getBoundingClientRect() })}
                   />
                   <IconButton icon={m.pinned ? 'keep_off' : 'keep'} label={m.pinned ? 'Unpin' : 'Pin'} onClick={() => pinMessage(withId, m.id, !m.pinned).catch((err) => toast(errorMessage(err)))} />
+                  {canEdit(m) && <IconButton icon="edit" label="Edit this message" onClick={() => edit(m)} />}
                   {mine ? (
                     <IconButton
                       icon="delete"
@@ -799,9 +849,11 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
             { label: 'Poll', icon: 'ballot', onClick: () => setNewPoll(true) },
             { label: 'Plan a watch party', icon: 'event', onClick: () => setNewPlan(true) },
             { label: 'Guess the cover', icon: 'stadia_controller', onClick: () => startGame(withId).catch((err) => toast(errorMessage(err))) },
+            { label: 'Cover scoreboard', icon: 'leaderboard', onClick: () => setScores(true) },
           ]}
         />
       )}
+      {scores && <ScoresDialog onClose={() => setScores(false)} />}
       {list && (
         <MessagesDialog
           pinned={list === 'pinned'}
@@ -877,6 +929,16 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           ))}
         </div>
       )}
+      {editing && (
+        <div className="reply-bar">
+          <Icon name="edit" />
+          <div className="body">
+            <div className="small-text">Editing your message</div>
+            <div className="secondary-text reply-bar-text">{editing.text || 'Picture'}</div>
+          </div>
+          <IconButton icon="close" label="Cancel editing" onClick={stopEditing} />
+        </div>
+      )}
       {replyTo && (
         <div className="reply-bar">
           <Icon name="reply" />
@@ -932,7 +994,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           className="textfield"
           rows={1}
           maxLength={2000}
-          placeholder={withId === EVERYONE ? 'Message (@ to mention someone)' : 'Message'}
+          placeholder={shared ? 'Message (@ to mention someone)' : 'Message'}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -979,6 +1041,20 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                 return;
               }
             }
+            if (e.key === 'Escape' && editing) {
+              e.preventDefault();
+              stopEditing();
+              return;
+            }
+            // as in other chats: up, in an empty box, edits what you last said
+            if (e.key === 'ArrowUp' && !text && !editing) {
+              const last = messages?.filter(canEdit).at(-1);
+              if (last) {
+                e.preventDefault();
+                edit(last);
+              }
+              return;
+            }
             if (e.key === 'Escape' && replyTo) {
               e.preventDefault();
               setReplyTo(null);
@@ -991,7 +1067,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           }}
         />
         <IconButton type="button" icon="mood" label="Emoji" onClick={(e) => setPicker((e.currentTarget as HTMLElement).getBoundingClientRect())} />
-        <IconButton icon="send" label="Send" onClick={send} disabled={busy || (!text.trim() && !picture)} />
+        <IconButton icon={editing ? 'check' : 'send'} label={editing ? 'Save' : 'Send'} onClick={send} disabled={busy || (!text.trim() && !picture && !editing?.image)} />
       </form>
     </div>
   );

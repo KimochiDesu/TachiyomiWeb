@@ -1,7 +1,9 @@
 // The release calendar: when each series in the library is likely to have its next chapter or episode, from how often
 // it has come out so far (the typical gap between its recent release days). Only a guess: series that ended, are on
-// hiatus, haven't come out for a long while or have too few dated releases are left out.
+// hiatus, haven't come out for a long while or have too few dated releases are left out. For anime that airs within a
+// week, AniList knows the exact times: those replace the guess.
 import { db, MangaStatus } from '../db';
+import { foldTitle, getAiring } from './anilist';
 
 export const DAY = 864e5;
 const LOOK_BACK = 12; // release days used for the gap
@@ -28,6 +30,8 @@ export interface Upcoming {
   lastNumber: number;
   /** how many releases the guess is from */
   releases: number;
+  /** anime: when its episodes air, from two days ago to a week from now (soonest first) */
+  exact?: { at: number; episode: number }[];
 }
 
 /** The typical gap in days between release days, and the last one; null when there's too little to go on. */
@@ -49,7 +53,12 @@ export function releasePattern(dates: number[]): { interval: number; last: numbe
 const stillComing = (u: { interval: number; last: number }, now: number) => now - u.last <= Math.max(3 * u.interval, 21) * DAY;
 
 /** The expected release days of `u` from `from` up to `to` (start-of-day times). */
-export function releaseDays(u: Pick<Upcoming, 'interval' | 'last'>, from: number, to: number): number[] {
+export function releaseDays(u: Pick<Upcoming, 'interval' | 'last' | 'exact'>, from: number, to: number): number[] {
+  if (u.exact?.length) {
+    const days = [...new Set(u.exact.map((x) => startOfDay(x.at)))];
+    const last = days[days.length - 1];
+    return [...days.filter((d) => d >= from && d <= to), ...releaseDays({ interval: u.interval, last }, Math.max(from, last + DAY), to)];
+  }
   const out: number[] = [];
   let k = Math.max(1, Math.ceil((from - u.last) / (u.interval * DAY)));
   for (let t = u.last + k * u.interval * DAY; t <= to && out.length < 62; k++, t = u.last + k * u.interval * DAY) out.push(startOfDay(t + DAY / 2));
@@ -57,7 +66,7 @@ export function releaseDays(u: Pick<Upcoming, 'interval' | 'last'>, from: number
 }
 
 /** The next one from today on. */
-export const nextRelease = (u: Pick<Upcoming, 'interval' | 'last'>) => releaseDays(u, startOfDay(Date.now()), Date.now() + 400 * DAY)[0];
+export const nextRelease = (u: Pick<Upcoming, 'interval' | 'last' | 'exact'>) => releaseDays(u, startOfDay(Date.now()), Date.now() + 400 * DAY)[0];
 
 const dateOf = (x: { dateUpload: number; dateFetch: number }) => x.dateUpload || x.dateFetch;
 
@@ -83,7 +92,12 @@ export async function loadUpcoming(): Promise<Upcoming[]> {
       out.push({ kind: 'manga', id: m.id, title: m.custom?.title || m.title, cover: m.custom?.cover ? `idb-cover:custom:${m.id}` : m.thumbnailUrl, ...p, lastNumber: e.top });
     }
   }
-  const anime = (await db.anime.where('favorite').equals(1).toArray()).filter((a) => a.fetchType !== 'seasons' && !ENDED.has(a.status));
+  const shows = (await db.anime.where('favorite').equals(1).toArray()).filter((a) => a.fetchType !== 'seasons');
+  // without AniList (an older server, or it's down) the guess stays
+  const byName = new Map<string, { at: number; episode: number }[]>();
+  if (shows.length) for (const x of await getAiring().catch(() => [])) for (const n of x.names) byName.set(n, [...(byName.get(n) ?? []), { at: x.at, episode: x.episode }]);
+  const exactOf = (title: string) => byName.get(foldTitle(title));
+  const anime = shows.filter((a) => !ENDED.has(a.status) || exactOf(a.title));
   if (anime.length) {
     const byAnime = new Map<string, { dates: number[]; top: number }>();
     await db.episodes
@@ -98,8 +112,9 @@ export async function loadUpcoming(): Promise<Upcoming[]> {
     for (const a of anime) {
       const e = byAnime.get(a.id);
       const p = e && releasePattern(e.dates);
-      if (!p || !stillComing(p, now)) continue;
-      out.push({ kind: 'anime', id: a.id, title: a.title, cover: a.thumbnailUrl, ...p, lastNumber: e.top });
+      const exact = exactOf(a.title);
+      if (!exact && (!p || !stillComing(p, now))) continue;
+      out.push({ kind: 'anime', id: a.id, title: a.title, cover: a.thumbnailUrl, ...(p ?? { interval: 7, last: 0, releases: 0 }), lastNumber: e?.top ?? -1, exact });
     }
   }
   return out;

@@ -35,6 +35,7 @@ import { accountStore } from "../lib/account";
 import { animeSeriesOf } from "../lib/social";
 import { CommentsPanel, useComments, useCommentsOpen } from "../components/Comments";
 import { ShareDialog } from "../components/ShareDialog";
+import { SeriesExtras } from "../components/SeriesExtras";
 import { WatchingTimeLeft } from "../components/TimeLeft";
 import { TrackingDialog } from "../components/Tracking";
 import { errorMessage, toast } from "../lib/store";
@@ -385,6 +386,10 @@ export default function AnimeDetails() {
           ))}
         </div>
       )}
+
+      <div className="container">
+        <SeriesExtras kind="anime" title={anime.title} />
+      </div>
 
       {anime.fetchType === "seasons" ? (
         <>

@@ -1,21 +1,28 @@
 // Badges on a profile (server/badges.mjs): the ones earned; on your own, the others too with how far you are.
 import { useEffect, useState } from 'react';
-import { getBadges, type Badge } from '../lib/social';
+import { getBadges, type Badge, type SharedSeries } from '../lib/social';
+import { Favorites } from './Favorites';
 
-export function Badges({ personId, mine }: { personId: string; mine: boolean }) {
+/** [favorites]: the series they chose too; called when one of them opens */
+export function Badges({ personId, mine, favorites }: { personId: string; mine: boolean; favorites?: () => void }) {
   const [list, setList] = useState<Badge[]>([]);
+  const [series, setSeries] = useState<SharedSeries[] | null>(null);
   useEffect(() => {
     let live = true;
     setList([]);
+    setSeries(null);
     // an older server has none
-    getBadges(personId).then((l) => live && setList(l), () => {});
+    getBadges(personId).then((r) => live && (setList(r.badges), setSeries(r.favorites ?? null)), () => {});
     return () => {
       live = false;
     };
   }, [personId]);
   const shown = list.filter((b) => mine || b.level);
-  if (!shown.length) return null;
+  const covers = favorites && series && <Favorites list={series} mine={mine} onChange={setSeries} onOpen={favorites} />;
+  if (!shown.length) return covers || null;
   return (
+    <>
+    {covers}
     <ul className="profile-badges" aria-label="Badges">
       {shown.map((b) => (
         <li key={b.id} className={b.level ? 'badge-item' : 'badge-item locked'}>
@@ -36,5 +43,6 @@ export function Badges({ personId, mine }: { personId: string; mine: boolean }) 
         </li>
       ))}
     </ul>
+    </>
   );
 }

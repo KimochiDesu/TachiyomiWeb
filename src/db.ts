@@ -98,6 +98,16 @@ export interface Category {
   name: string;
   order: number;
   hidden?: boolean;
+  /** it fills itself with what fits (lib/smartCategories.ts) */
+  rule?: CategoryRule | null;
+}
+
+export interface CategoryRule {
+  /** any of these */
+  genres?: string[];
+  /** none of these */
+  not?: string[];
+  status?: number;
 }
 
 export interface History {

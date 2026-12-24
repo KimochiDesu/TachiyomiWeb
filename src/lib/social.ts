@@ -81,8 +81,10 @@ export interface Message {
   from: string;
   text: string;
   at: number;
-  /** in Everyone: the people it @mentions */
-  mentions?: string[];
+  /** when it was last edited */
+  edited?: number | null;
+  /** in Everyone and groups: the people it @mentions */
+  mentions?: string[] | null;
   /** a picture: its id (imageUrl) */
   image?: string;
   /** emoji (or :name: of the server's own) -> who reacted */
@@ -102,8 +104,16 @@ export interface CustomEmoji {
   image: string;
 }
 
+/** A group chat; its id is used wherever a person's is */
+export interface Group {
+  id: string;
+  name: string;
+  owner: string;
+  members: string[];
+}
+
 export interface Conversation {
-  /** a person's id, or EVERYONE */
+  /** a person's or a group's id, or EVERYONE */
   with: string;
   last: Message;
   unread: number;
@@ -121,6 +131,10 @@ export interface SocialState {
   shares: Share[];
   sent: Share[];
   conversations: Conversation[];
+  /** the groups you're in */
+  groups: Group[];
+  /** from the admins, until you close it */
+  announcement: { id: string; text: string; by: string; at: number } | null;
   /** messages of conversations opened in this tab */
   threads: Record<string, Message[]>;
   /** the conversation on screen (its new messages count as read) */
@@ -225,6 +239,8 @@ export const socialStore = createStore<SocialState>({
   shares: [],
   sent: [],
   conversations: [],
+  groups: [],
+  announcement: null,
   threads: {},
   open: null,
   invites: [], plans: [],
@@ -254,10 +270,17 @@ export function personById(id: string) {
   return socialStore.get().people.find((p) => p.id === id);
 }
 
+export const groupById = (id: string) => socialStore.get().groups.find((g) => g.id === id);
+/** Everyone or a group: more people than the two of you */
+export const isShared = (withId: string) => withId === EVERYONE || !!groupById(withId);
+export const convTitle = (withId: string) => (withId === EVERYONE ? 'Everyone' : (groupById(withId)?.name ?? personName(personById(withId))));
+
 export async function loadSocial() {
   try {
     const s = await call('GET', '/state');
-    socialStore.set((prev) => ({ ...prev, ...s, invites: s.invites ?? [], plans: s.plans ?? [], mutes: s.mutes ?? [], notes: s.notes ?? {}, emojis: s.emojis ?? [], available: true, loaded: true }));
+    // the open conversation is being read: this answer may be from just before the server knew
+    const seen = (c: Conversation, open: string | null) => (c.with === open && document.visibilityState === 'visible' ? { ...c, unread: 0, mentions: 0 } : c);
+    socialStore.set((prev) => ({ ...prev, ...s, conversations: s.conversations.map((c: Conversation) => seen(c, prev.open)), invites: s.invites ?? [], plans: s.plans ?? [], mutes: s.mutes ?? [], notes: s.notes ?? {}, emojis: s.emojis ?? [], available: true, loaded: true }));
   } catch {
     socialStore.set((prev) => ({ ...prev, available: false, loaded: true }));
   }
@@ -336,12 +359,20 @@ function onEvent(e: MessageEvent) {
       socialStore.set((p) => ({
         ...p,
         threads: p.threads[ev.with] ? { ...p.threads, [ev.with]: p.threads[ev.with].map(patched) } : p.threads,
+        conversations: p.conversations.map((c) => (c.with === ev.with ? { ...c, last: patched(c.last) } : c)),
         plans: p.plans.map((x) => ({ ...x, message: patched(x.message) })),
       }));
       break;
     }
     case 'plan-remind':
       toast(ev.started ? `Time to watch ${ev.message.plan.series.title} together (see Social)` : `Watching ${ev.message.plan.series.title} together in a few minutes`, undefined, 8000);
+      break;
+    case 'groups':
+      socialStore.set((p) => ({ ...p, groups: ev.groups ?? [] }));
+      loadSocial();
+      break;
+    case 'announcement':
+      socialStore.set((p) => ({ ...p, announcement: ev.announcement ?? null }));
       break;
     case 'emojis':
       socialStore.set((p) => ({ ...p, emojis: ev.emojis ?? [] }));
@@ -411,7 +442,7 @@ function onEvent(e: MessageEvent) {
       else if (!mine && !watching && !s.mutes.includes(key)) {
         const who = personName(personById(ev.message.from));
         const said = (ev.message.text || 'Picture').slice(0, 60);
-        toast(key === EVERYONE ? `${who} (everyone): ${said}` : `${who}: ${said}`);
+        toast(isShared(key) ? `${who} (${convTitle(key)}): ${said}` : `${who}: ${said}`);
       }
       break;
     }
@@ -729,7 +760,23 @@ export const pinMessage = (withId: string, id: string, pinned: boolean) => call(
 export const answerPlan = (withId: string, id: string, going: boolean | null) => call('POST', `/messages/${id}/going`, { with: withId, going });
 export const planParty = (to: string, series: SharedSeries, when: number, note: string) => call('POST', '/plan', { to, series, when, note });
 export const startGame = (to: string) => call('POST', '/game', { to });
-export const getBadges = (id: string) => call<{ badges: Badge[] }>('GET', `/badges/${encodeURIComponent(id)}`).then((r) => r.badges);
+export const getBadges = (id: string) => call<{ badges: Badge[]; favorites?: SharedSeries[] }>('GET', `/badges/${encodeURIComponent(id)}`);
+export const setFavorites = (series: SharedSeries[]) => call<{ favorites: SharedSeries[] }>('POST', '/favorites', { series }).then((r) => r.favorites);
+/** covers guessed, best first */
+export const getScores = () => call<{ scores: { id: string; wins: number }[] }>('GET', '/scores').then((r) => r.scores);
+export const editMessage = (withId: string, id: string, text: string) => call('PATCH', `/messages/${id}`, { with: withId, text });
+export const makeGroup = async (name: string, members: string[]) => {
+  const { group } = await call<{ group: Group }>('POST', '/groups', { name, members });
+  socialStore.set((p) => ({ ...p, groups: [...p.groups.filter((g) => g.id !== group.id), group] }));
+  return group;
+};
+export const changeGroup = (id: string, change: { name?: string; add?: string[]; remove?: string[] }) => call('POST', `/groups/${id}`, change);
+export const announce = (text: string) => call('POST', '/announcement', { text });
+export const getAnnouncement = () => call<{ text: string; closed: number; people: number }>('GET', '/announcement');
+export function closeAnnouncement(id: string) {
+  socialStore.set((p) => ({ ...p, announcement: null }));
+  return call('POST', '/announcement/seen', { id }).catch(() => {});
+}
 
 export async function sendMessage(to: string, text: string, image?: string, replyTo?: string, poll?: string[]) {
   const r = await call<{ message: Message }>('POST', '/messages', { to, text, image, replyTo, poll });

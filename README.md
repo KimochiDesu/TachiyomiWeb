@@ -38,7 +38,14 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
   you watch update your list (see **Tracking** below).
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
-  likely have its next chapter or episode, guessed from how often it has come out.
+  likely have its next chapter or episode, guessed from how often it has come out. On the website, anime show the exact day
+  and time they air, from AniList.
+- **This season's anime** (Anime → calendar button, on the website): everything airing this season, or any other, with
+  scores, studios, trailers and the next episode's time. What's in your library is marked, and the rest is one tap from a
+  search in your sources. A series' own page shows its trailer, its characters and who voices them, and when the next
+  episode airs. The server asks AniList for the title only; a trailer loads from YouTube once you open it.
+- **Categories that fill themselves** (Edit categories → Fills itself, on the website): by genre and status, such as
+  every finished comedy without horror. Series join and leave on their own, and the app sees the same categories.
 - **Find on another source**: when a chapter or episode won't load, look for the same series on your other sources,
   see which of them have that chapter or episode, and read or watch it there once, or move the library entry there for
   good. On the website and in the app.
@@ -78,11 +85,13 @@ browser on any computer, on a tablet, or for your family, each with their own li
   note on anyone's profile that only you see (also shown on the admin page), and reports
   of messages or people that go to the server's admins. The chat works like Discord's: pictures (pasted or
   attached), replies to a message, reactions with any emoji, an emoji picker and `:shortcodes:`, the server's own
-  emojis that admins add, polls (when an anime wins, open it and watch it together), and @mentions in Everyone. Search a chat for words, links or
+  emojis that admins add, polls (when an anime wins, open it and watch it together), and @mentions in Everyone and groups. Make **group chats**
+  with the people you choose, and edit a message after sending it (Up in the empty box edits your last one). Search a chat for words, links or
   pictures, and pin what matters. Plan a watch party for a day and time: people say whether they're coming, and those going
   are reminded. Play **Guess the cover**: a blurred cover from someone's library (never saying whose; adult series are
-  left out) that gets clearer until someone writes its title. Profiles show **badges**, such as 1,000 chapters read or 30
-  days in a row. Conversations show a line between days, and the time under the
+  left out) that gets clearer until someone writes its title, with a scoreboard. Profiles show **badges**, such as 1,000 chapters read or 30
+  days in a row, and up to six favorite series. Admins can put an announcement on every page until each person closes it.
+  (Groups, edited messages, favorites, the scoreboard and announcements are on the website for now.) Conversations show a line between days, and the time under the
   last of a run of messages (the others on hover).
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the

@@ -2964,3 +2964,217 @@ kbd {
   right: 4px;
   background: var(--surface-container-highest);
 }
+
+/* what AniList adds to a series' page, and the season page */
+.series-extras {
+  padding: 4px 0 8px;
+}
+.series-extras-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 16px;
+}
+.next-episode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--primary);
+  font-weight: 500;
+}
+.next-episode .material-symbols-rounded {
+  font-size: 18px;
+}
+.cast {
+  display: flex;
+  gap: 14px;
+  margin: 0;
+  padding: 0 16px 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  list-style: none;
+}
+.cast li {
+  width: 92px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.cast b {
+  font-weight: 500;
+}
+.cast-pictures {
+  position: relative;
+  margin-bottom: 8px;
+}
+.cast-pictures > :first-child {
+  display: block;
+  width: 92px;
+  height: 120px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--surface-container-high);
+}
+.cast-pictures .cast-voice {
+  position: absolute;
+  right: 4px;
+  bottom: -6px;
+  width: 38px;
+  height: 38px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  object-fit: cover;
+}
+.dialog.trailer-dialog {
+  width: min(860px, calc(100vw - 32px));
+}
+.trailer {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 10px;
+  background: #000;
+}
+.show-head {
+  display: flex;
+  gap: 16px;
+}
+.show-head > img {
+  width: 120px;
+  align-self: flex-start;
+  border-radius: 10px;
+}
+.show-head > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* a category that fills itself */
+.rule-editor label {
+  display: block;
+  margin-bottom: 12px;
+}
+.rule-editor .textfield {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.chip.excluded {
+  border-color: var(--error);
+  color: var(--error);
+  text-decoration: line-through;
+}
+
+/* groups, scoreboard, favorites and announcements */
+.chat-people-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.everyone-icon.group {
+  background: color-mix(in srgb, var(--tertiary) 24%, var(--surface));
+  color: var(--on-surface);
+}
+.score-place {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-weight: 600;
+  font-size: 13px;
+}
+.score-place.place-1 {
+  background: #d99a16;
+  color: #241700;
+}
+.score-place.place-2 {
+  background: #a9b4c4;
+  color: #15191f;
+}
+.score-place.place-3 {
+  background: #b8743c;
+  color: #1f0f00;
+}
+.favorites {
+  margin-top: 16px;
+}
+.favorites-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+.favorites-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+.favorites-row .cover,
+.favorites-grid .cover {
+  border-radius: 8px;
+}
+.favorites-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 10px;
+  align-items: start;
+  margin-top: 12px;
+}
+.favorites-grid button {
+  position: relative;
+  text-align: left;
+}
+.favorites-grid button.chosen .cover {
+  outline: 3px solid var(--primary);
+}
+.favorite-number {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  font-size: 13px;
+}
+.favorite-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.announcement {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 12px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 14px;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.announcement > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.one-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

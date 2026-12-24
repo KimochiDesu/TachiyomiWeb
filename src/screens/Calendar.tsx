@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/manga';
 import { Empty, Icon, IconButton, Spinner, TopBar } from '../components/ui';
 import { animePath } from '../lib/anime';
+import { inText } from '../lib/anilist';
 import { DAY, intervalText, loadUpcoming, releaseDays, startOfDay, type Upcoming } from '../lib/calendar';
 import { chapterNumberText, formatDate } from '../lib/format';
 import { mangaPath } from '../lib/routes';
@@ -29,7 +30,7 @@ export default function Calendar() {
 
   const today = startOfDay(Date.now());
   const list = useMemo(() => (all ?? []).filter((u) => kind === 'all' || u.kind === kind), [all, kind]);
-  const late = list.filter((u) => u.last + u.interval * DAY < today).sort((a, b) => a.last + a.interval * DAY - (b.last + b.interval * DAY));
+  const late = list.filter((u) => !u.exact && u.last + u.interval * DAY < today).sort((a, b) => a.last + a.interval * DAY - (b.last + b.interval * DAY));
 
   // the month shown: its days, and what's expected on each
   const first = monthStart(today, month);
@@ -54,20 +55,23 @@ export default function Calendar() {
   const what = (u: Upcoming) => (u.kind === 'anime' ? 'Episode' : 'Chapter');
   const nextNumber = (u: Upcoming, k = 1) => (u.lastNumber >= 0 && Number.isFinite(u.lastNumber) ? ` ${chapterNumberText(Math.floor(u.lastNumber) + k)}` : '');
 
-  const row = (u: Upcoming, sub: string) => (
+  const airs = (u: Upcoming, day: number) => u.exact?.find((x) => startOfDay(x.at) === day);
+
+  const row = (u: Upcoming, sub: string, sure = false) => (
     <div key={`${u.kind}-${u.id}`} className="row" onClick={() => open(u)}>
       <Cover src={u.cover} className="thumb cover" />
       <div className="body">
         <div className="primary-text">{u.title}</div>
         <div className="secondary-text">{sub}</div>
       </div>
+      {sure && <Icon name="schedule" style={{ color: 'var(--primary)' }} />}
       <Icon name={u.kind === 'anime' ? 'movie' : 'menu_book'} className="muted" />
     </div>
   );
 
   return (
     <div className="no-nav-page">
-      <TopBar back backTo="/updates" title="Release calendar" subtitle="Guessed from how often each series comes out" />
+      <TopBar back backTo="/updates" title="Release calendar" subtitle="Exact times for anime, a guess for the rest" />
       {hasAnime && (
         <div className="chip-row">
           {(['all', 'manga', 'anime'] as Kind[]).map((k) => (
@@ -125,14 +129,18 @@ export default function Calendar() {
           {shownDays.map((d) => (
             <div key={d}>
               <div className="list-header muted">{d === today ? 'Today' : d === today + DAY || startOfDay(today + DAY * 1.5) === d ? 'Tomorrow' : new Date(d).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</div>
-              {(byDay.get(d) ?? []).map((u) => {
+              {/* what has a time first, in its order */}
+              {[...(byDay.get(d) ?? [])].sort((a, b) => (airs(a, d)?.at ?? Infinity) - (airs(b, d)?.at ?? Infinity)).map((u) => {
+                const x = airs(u, d);
+                if (x) return row(u, `Episode ${x.episode} · ${x.at > Date.now() ? 'airs' : 'aired'} at ${new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, ${inText(x.at)}`, true);
+                if (u.exact) return row(u, `Episode ${u.exact[u.exact.length - 1].episode + Math.round((d - startOfDay(u.exact[u.exact.length - 1].at)) / (u.interval * DAY))} · probably`);
                 const k = Math.max(1, Math.round((d - u.last) / (u.interval * DAY)));
                 return row(u, `${what(u)}${nextNumber(u, k)} · usually ${intervalText(u.interval)}, last ${formatDate(u.last)}`);
               })}
             </div>
           ))}
           <p className="section muted small-text">
-            Only a guess from past release dates ({list.length} series). Finished series, ones on hiatus and ones that haven't come out for a long time aren't shown.
+            A clock marks anime whose time AniList knows (when it airs in Japan; sources usually have it a little later). The rest is a guess from past release dates ({list.length} series in all). Finished series, ones on hiatus and ones that haven't come out for a long time aren't shown.
           </p>
         </div>
       )}

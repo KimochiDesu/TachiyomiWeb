@@ -7,6 +7,7 @@ import { db } from './db';
 import { resumeDownloads } from './lib/downloads';
 import { maybeAutoUpdate, wrapDirectCoverUrls } from './lib/library';
 import { loadRepos } from './lib/repos';
+import { startSmartCategories } from './lib/smartCategories';
 import { startSync } from './lib/sync';
 import { loadAccount } from './lib/account';
 import { startSocial, useSocialBadge } from './lib/social';
@@ -23,6 +24,7 @@ import SourceBrowse from './screens/SourceBrowse';
 import Updates from './screens/Updates';
 import { useSettings } from './settings';
 import SeriesOpen from './screens/SeriesOpen';
+import { AnnouncementBar } from './components/Announcement';
 import { ProfileDialog, ReportDialog } from './components/SocialBits';
 import { useApplyTheme } from './theme';
 
@@ -52,6 +54,7 @@ const Stats = lazy(() => import('./screens/Stats'));
 const Wrapped = lazy(() => import('./screens/Wrapped'));
 const Admin = lazy(() => import('./screens/Admin'));
 const Calendar = lazy(() => import('./screens/Calendar'));
+const Season = lazy(() => import('./screens/Season'));
 
 const TABS = [
   { to: '/library', icon: 'collections_bookmark', label: 'Library' },
@@ -86,6 +89,7 @@ export default function App() {
     loadAccount();
     startSocial();
     startSync();
+    startSmartCategories();
     wrapDirectCoverUrls().catch((e) => console.warn('cover links', e));
   }, []);
   // a clicked notification (the Windows app shows them itself) opens what it's about
@@ -127,11 +131,13 @@ export default function App() {
         </nav>
       )}
       <main className={`main${topLevel ? '' : ' no-nav'}${showNav ? '' : ' reader-main'}`}>
+        {!isReader && <AnnouncementBar />}
         <Suspense fallback={<Spinner />}>
         <Routes>
           <Route path="/" element={<Navigate to="/library" replace />} />
           <Route path="/library" element={<Library />} />
           <Route path="/updates" element={<Updates />} />
+          <Route path="/anime/season" element={<Season />} />
           <Route path="/updates/calendar" element={<Calendar />} />
           <Route path="/history" element={<HistoryScreen />} />
           <Route path="/browse" element={<Browse />} />

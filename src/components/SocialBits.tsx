@@ -102,7 +102,7 @@ export function ProfileDialog() {
           @{p.name} · {lastSeenText(p)}
         </div>
       </div>
-      <Badges personId={p.id} mine={mine} />
+      <Badges personId={p.id} mine={mine} favorites={close} />
       {!mine && <PersonNote personId={p.id} />}
     </Dialog>
   );

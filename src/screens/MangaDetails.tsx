@@ -33,6 +33,7 @@ import { errorMessage, toast } from '../lib/store';
 import { accountStore } from '../lib/account';
 import { seriesOf } from '../lib/social';
 import { CommentsPanel, useComments, useCommentsOpen } from '../components/Comments';
+import { SeriesExtras } from '../components/SeriesExtras';
 import { ReadingTimeLeft } from '../components/TimeLeft';
 import { TrackingDialog } from '../components/Tracking';
 import { ShareDialog } from '../components/ShareDialog';
@@ -277,6 +278,8 @@ export default function MangaDetails() {
             ))}
           </div>
         )}
+
+        {manga.sourceId !== '0' && <SeriesExtras kind="manga" title={info.title} />}
 
         {/* as in TachiyomiSY: what AniList, MangaUpdates and MyAnimeList suggest for this entry */}
         <div style={{ padding: '4px 16px 8px' }}>

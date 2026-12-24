@@ -65,7 +65,7 @@ function Reports({ users }: { users: AccountUser[] }) {
               <div className="primary-text">
                 {who(r.user)} <span className="muted small-text">reported by {who(r.from)} · {new Date(r.at).toLocaleString()}</span>
               </div>
-              {r.message && <div className="share-note">“{r.message.text}”{r.message.conversation === 'comment' ? ` (a comment on ${r.message.series || 'a series'})` : r.message.conversation === 'everyone' ? ' (in Everyone)' : ' (in a private chat)'}</div>}
+              {r.message && <div className="share-note">“{r.message.text}”{r.message.conversation === 'comment' ? ` (a comment on ${r.message.series || 'a series'})` : r.message.conversation === 'everyone' ? ' (in Everyone)' : r.message.conversation === 'group' ? ' (in a group)' : ' (in a private chat)'}</div>}
               <div className="secondary-text">{r.reason || 'No reason given'}</div>
               {r.status === 'open' ? (
                 <div className="share-reactions">

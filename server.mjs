@@ -18,6 +18,7 @@ import { handleVersion, startVersionCheck } from './server/version.mjs';
 import { handleSocial, startSocial, touchSocial } from './server/social.mjs';
 import { handleAdmin } from './server/admin.mjs';
 import { startExtensionUpdates } from './server/extupdates.mjs';
+import { handleAniList } from './server/anilist.mjs';
 import { handleSequels, startSequels } from './server/sequels.mjs';
 import { startSourceChecks } from './server/sourcecheck.mjs';
 import { handleProblem } from './server/problems.mjs';
@@ -98,6 +99,7 @@ http
     if (path.startsWith('/ext/')) return void handleRunner(req, res);
     if (path === '/sync' || path.startsWith('/sync/')) return void handleSync(req, res);
     if (path === '/recs') return void handleRecs(req, res);
+    if (path.startsWith('/__anilist/')) return void handleAniList(req, res, path);
     if (path === '/__sequels') return void handleSequels(req, res);
     if (path === '/skiptimes') return void handleSkipTimes(req, res);
     if (path === '/__social' || path.startsWith('/__social/')) return void handleSocial(req, res, path);

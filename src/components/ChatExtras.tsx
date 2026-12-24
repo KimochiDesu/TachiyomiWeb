@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../db';
 import { nextEpisode, refreshAnime, sortEpisodes, upsertAnime, watchPath } from '../lib/anime';
-import { animeSeriesOf, answerPlan, imageUrl, messagePreview, personById, personName, pinMessage, planParty, startGame, useSocial, type Message, type SharedSeries } from '../lib/social';
+import { animeSeriesOf, answerPlan, getScores, imageUrl, messagePreview, personById, personName, pinMessage, planParty, startGame, useSocial, type Message, type SharedSeries } from '../lib/social';
 import { errorMessage, toast } from '../lib/store';
 import type { SAnime } from '../sources/anime';
 import { Cover } from './manga';
@@ -170,6 +170,7 @@ const BLUR = [26, 17, 10, 5];
 export function GameView({ m, me, withId }: { m: Message; me: string; withId: string }) {
   const s = useSocial();
   const [busy, setBusy] = useState(false);
+  const [scores, setScores] = useState(false);
   const g = m.game!;
   // only under the newest game
   const last = s.threads[withId]?.filter((x) => x.game).at(-1)?.id === m.id;
@@ -198,12 +199,54 @@ export function GameView({ m, me, withId }: { m: Message; me: string; withId: st
                 Another one
               </button>
             )}
+            {last && (
+              <button type="button" className="btn small text" onClick={() => setScores(true)}>
+                Scoreboard
+              </button>
+            )}
           </div>
         </>
       ) : (
         <span className="small-text">{g.hint ? <code className="game-hint">{g.hint}</code> : 'It gets clearer with time'}</span>
       )}
+      {scores && <ScoresDialog onClose={() => setScores(false)} />}
     </div>
+  );
+}
+
+/** Who guessed the most covers, on the whole server. The same number shares a place. */
+export function ScoresDialog({ onClose }: { onClose: () => void }) {
+  const s = useSocial();
+  const [list, setList] = useState<{ id: string; wins: number }[] | null>(null);
+  useEffect(() => void getScores().then(setList, (e) => (say(e), onClose())), []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Dialog
+      title="Guess the cover"
+      small
+      flush
+      onClose={onClose}
+      actions={
+        <button className="btn text" onClick={onClose}>
+          Close
+        </button>
+      }
+    >
+      {!list ? null : !list.length ? (
+        <p className="muted center">Nobody has guessed a cover yet.</p>
+      ) : (
+        list.map((x) => {
+          const place = list.findIndex((y) => y.wins === x.wins) + 1;
+          return (
+            <div key={x.id} className={`row score-row${x.id === s.me ? ' selected' : ''}`} style={{ cursor: 'default' }}>
+              <span className={`score-place place-${place}`}>{place}</span>
+              <PersonAvatar person={personById(x.id)} size={32} />
+              <div className="body">{x.id === s.me ? 'You' : personName(personById(x.id))}</div>
+              <b>{x.wins.toLocaleString()}</b>
+            </div>
+          );
+        })
+      )}
+    </Dialog>
   );
 }
 
