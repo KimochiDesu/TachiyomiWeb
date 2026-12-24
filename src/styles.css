@@ -1418,6 +1418,9 @@ kbd {
   padding: 8px 12px;
   border-top: 1px solid var(--outline-variant);
 }
+.chat-input .textfield::placeholder {
+  white-space: nowrap;
+}
 .chat-input .textfield {
   flex: 1;
   resize: none;
@@ -1825,6 +1828,53 @@ kbd {
   display: inline-block;
   vertical-align: -0.3em;
   object-fit: contain;
+}
+.scene-thumb {
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 8px;
+}
+/* polls */
+.poll {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: min(260px, 60vw);
+  margin-top: 6px;
+}
+.poll-option {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 10px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.poll-option.mine {
+  border-color: var(--primary);
+}
+.poll-option > * {
+  position: relative;
+}
+.poll-option .poll-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--primary);
+  opacity: 0.18;
+}
+.poll-option .poll-text {
+  flex: 1;
+}
+.poll-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
 }
 /* reactions */
 .reactions {

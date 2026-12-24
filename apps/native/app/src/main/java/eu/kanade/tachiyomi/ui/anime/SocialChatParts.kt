@@ -32,12 +32,17 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +81,9 @@ import coil3.gif.GifDecoder
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.tachiyomi.data.anime.AnimeDb
 import eu.kanade.tachiyomi.data.anime.TwEmoji
 import eu.kanade.tachiyomi.data.anime.TwSocial
 import eu.kanade.tachiyomi.util.system.toast
@@ -377,4 +388,116 @@ internal suspend fun preparePicture(context: Context, uri: android.net.Uri): Byt
     val out = ByteArrayOutputStream()
     scaled.compress(Bitmap.CompressFormat.JPEG, 86, out)
     out.toByteArray().takeIf { it.size < bytes.size } ?: bytes
+}
+
+/** A poll under its question: tap an option to vote, tap it again to take the vote back, hold it to see who chose it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun PollView(m: TwSocial.Message, poll: TwSocial.Poll, with: String) {
+    val s by TwSocial.state.collectAsState()
+    val context = LocalContext.current
+    val navigator = LocalNavigator.currentOrThrow
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val total = poll.options.sumOf { it.votes.size }
+    val most = poll.options.maxOfOrNull { it.votes.size } ?: 0
+    val winners = if (poll.closed && most > 0) poll.options.filter { it.votes.size == most } else emptyList()
+    fun run(work: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            runCatching { work() }.onFailure { context.toast(it.message ?: "Couldn't do that") }
+            busy = false
+        }
+    }
+    Column(Modifier.width(260.dp).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        poll.options.forEachIndexed { i, o ->
+            val mine = s.me in o.votes
+            val share = if (total > 0) o.votes.size.toFloat() / total else 0f
+            val bar = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .drawBehind { drawRect(bar, size = size.copy(width = size.width * share)) }
+                    .border(1.dp, if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                    .combinedClickable(
+                        onClickLabel = if (mine) "Take your vote back" else "Vote for it",
+                        onClick = { if (!poll.closed) run { TwSocial.votePoll(with, m.id, if (mine) null else i) } },
+                        onLongClickLabel = "Who chose it",
+                        onLongClick = { context.toast(o.votes.joinToString { if (it == s.me) "You" else TwSocial.name(it) }.ifEmpty { "No votes yet" }) },
+                    )
+                    .semantics { selected = mine }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (mine || o in winners) {
+                    Icon(if (o in winners) Icons.Outlined.EmojiEvents else Icons.Outlined.Check, contentDescription = if (o in winners) "Winner" else null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
+                }
+                Text(o.text, Modifier.weight(1f))
+                Text("${o.votes.size}", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "$total ${if (total == 1) "vote" else "votes"}${if (poll.closed) " · ended" else ""}",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!poll.closed && (m.from == s.me || s.admin)) TextButton(enabled = !busy, onClick = { run { TwSocial.closePoll(with, m.id) } }) { Text("End the poll") }
+            winners.singleOrNull()?.let { w ->
+                // the anime itself if it's in the library (its episodes have "Watch together" in the player), else a search
+                TextButton(onClick = {
+                    scope.launch {
+                        val a = withContext(Dispatchers.IO) { AnimeDb.get(context).library().find { it.title.trim().equals(w.text, ignoreCase = true) } }
+                        navigator.push(if (a != null) AnimeDetailsScreen(a.id) else AnimeGlobalSearchScreen(w.text))
+                    }
+                }) { Text("Open the winner") }
+            }
+        }
+    }
+}
+
+/** A new poll: a question and 2 to 10 options. */
+@Composable
+internal fun NewPollDialog(with: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var question by remember { mutableStateOf("") }
+    var options by remember { mutableStateOf(listOf("", "")) }
+    var busy by remember { mutableStateOf(false) }
+    val filled = options.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("New poll") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(question, { question = it.take(300) }, label = { Text("Question") }, placeholder = { Text("What do we watch tonight?") }, modifier = Modifier.fillMaxWidth())
+                options.forEachIndexed { i, o ->
+                    OutlinedTextField(
+                        o,
+                        { v ->
+                            val next = options.toMutableList().also { it[i] = v.take(100) }
+                            // always an empty one at the end
+                            options = if (next.last().isNotBlank() && next.size < 10) next + "" else next
+                        },
+                        label = { Text("Option ${i + 1}") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Text("Everyone here sees who voted for what.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && question.isNotBlank() && filled.size >= 2,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        runCatching { TwSocial.sendMessage(with, question.trim(), poll = filled) }
+                            .onSuccess { onDismiss() }
+                            .onFailure { context.toast(it.message ?: "Couldn't send") }
+                        busy = false
+                    }
+                },
+            ) { Text("Send") }
+        },
+    )
 }

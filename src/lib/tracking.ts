@@ -63,6 +63,16 @@ export const signOutTracker = (s: TrackService) => call<TrackerState>('DELETE', 
 export const searchTracker = (service: TrackService, kind: TrackKind, q: string) =>
   call<{ results: TrackResult[] }>('GET', `/search?${new URLSearchParams({ service, kind, q })}`).then((r) => r.results);
 
+/** One entry of someone's whole list there; titles: every name it goes by */
+export interface TrackListEntry extends TrackResult {
+  titles: string[];
+  status: TrackStatus;
+  progress: number;
+  score: number;
+}
+export const trackerList = (service: TrackService, kind: TrackKind) => call<{ entries: TrackListEntry[] }>('GET', `/list?${new URLSearchParams({ service, kind })}`).then((r) => r.entries);
+export const importTrackLink = (service: TrackService, kind: TrackKind, id: string, { titles: _, cover: __, ...entry }: TrackListEntry) => call('POST', '/import', { service, kind, id, entry });
+
 const links = (r: { links: TrackLinks }) => r.links;
 export const getTrackLinks = (kind: TrackKind, id: string) => call<{ links: TrackLinks }>('GET', `/links?${new URLSearchParams({ kind, id })}`).then(links);
 export const linkTracker = (service: TrackService, kind: TrackKind, id: string, remoteId: number) => call<{ links: TrackLinks }>('POST', '/links', { service, kind, id, remoteId }).then(links);

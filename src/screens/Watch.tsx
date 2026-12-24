@@ -189,7 +189,8 @@ export default function Watch() {
     nav(watchPath(episodeId), { replace: true }),
   );
   const accounts = accountStore.use();
-  const [inviting, setInviting] = useState(false);
+  // from a poll: ask who to invite right away
+  const [inviting, setInviting] = useState(() => !!(partyLocation.state as { invite?: boolean } | null)?.invite);
   const partyRef = useRef(partyId);
   partyRef.current = partyId;
   epRef.current = episode;

@@ -54,7 +54,8 @@ browser on any computer, on a tablet, or for your family, each with their own li
   own subtitle files (SRT, ASS, VTT), and picture-in-picture
   (with the subtitles in Chrome and Edge)
   and casting to a TV with Chromecast or AirPlay). Updates,
-  History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, or move a show to
+  History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, find an anime from a screenshot (on the website; the picture goes to
+  [trace.moe](https://trace.moe), which names the show, episode and moment), or move a show to
   another source. On the website they run on the server; in the Android app they run on the phone, with downloads,
   background checks for new episodes and AniList/MyAnimeList tracking. Both players have touch controls: swipe up or
   down on the left for brightness and on the right for volume (on the website in full screen, where brightness darkens
@@ -72,7 +73,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
   note on anyone's profile that only you see (also shown on the admin page), and reports
   of messages or people that go to the server's admins. The chat works like Discord's: pictures (pasted or
   attached), replies to a message, reactions with any emoji, an emoji picker and `:shortcodes:`, the server's own
-  emojis that admins add, and @mentions in Everyone. Conversations show a line between days, and the time under the
+  emojis that admins add, polls (when an anime wins, open it and watch it together), and @mentions in Everyone. Conversations show a line between days, and the time under the
   last of a run of messages (the others on hover).
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
@@ -232,6 +233,10 @@ so an admin registers it once (free, a couple of minutes):
 After that everyone on the server signs in with their own AniList or MyAnimeList account on the same page, then opens a
 series and presses **Tracking** to link it. Reading on the website or in the app moves the progress up (never down by
 itself) and marks a series completed at its last chapter. The Android app also has its own tracking, with more services.
+
+**Import your list** on the same page fills a new library: it looks up what's on your AniList or MyAnimeList on a source
+you choose, shows what it found (exact names only), and adds what you tick, marked read or watched up to where your list
+says and linked. Your list there isn't changed.
 
 Limits compared to the Android app:
 

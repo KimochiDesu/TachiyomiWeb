@@ -77,6 +77,10 @@ object TwSocial {
     /** What a message answers: whose, and how it began (kept with the answer, so it reads on when that one is deleted). */
     data class Reply(val id: String, val from: String, val text: String)
 
+    /** [votes]: who chose it */
+    data class PollOption(val text: String, val votes: List<String>)
+    data class Poll(val options: List<PollOption>, val closed: Boolean)
+
     data class Message(
         val id: String,
         val from: String,
@@ -86,11 +90,13 @@ object TwSocial {
         val image: String? = null,
         val reactions: Map<String, List<String>> = emptyMap(),
         val reply: Reply? = null,
+        /** a poll: the text is its question */
+        val poll: Poll? = null,
         /** a comment on a series, being reported: its thread */
         val commentKey: String? = null,
     ) {
         /** what it says in a list or a notification */
-        val preview: String get() = text.ifBlank { if (image != null) "📷 Picture" else "" }
+        val preview: String get() = if (poll != null) "📊 $text" else text.ifBlank { if (image != null) "📷 Picture" else "" }
     }
 
     /** A comment on a series; [parent]: the comment it answers (one level deep) */
@@ -257,7 +263,18 @@ object TwSocial {
         o.optString("image").ifBlank { null },
         reactions(o.optJSONObject("reactions")),
         o.optJSONObject("reply")?.let { Reply(it.optString("id"), it.optString("from"), it.optString("text")) },
+        o.optJSONObject("poll")?.let(::poll),
     )
+
+    private fun poll(o: JSONObject): Poll {
+        val a = o.optJSONArray("options") ?: JSONArray()
+        return Poll(List(a.length()) { i -> a.getJSONObject(i).let { PollOption(it.optString("text"), strings(it.optJSONArray("votes"))) } }, o.optLong("closed") > 0)
+    }
+
+    private fun setPoll(with: String, id: String, p: Poll) {
+        val s = _state.value
+        s.threads[with]?.let { t -> _state.value = s.copy(threads = s.threads + (with to t.map { if (it.id == id) it.copy(poll = p) else it })) }
+    }
 
     private fun comment(o: JSONObject) = Comment(
         o.getString("id"), o.optString("from"), o.optString("text"), o.optLong("at"),
@@ -410,6 +427,7 @@ object TwSocial {
                 val s = _state.value
                 s.threads[with]?.let { t -> _state.value = s.copy(threads = s.threads + (with to t.map { if (it.id == id) it.copy(reactions = r) else it })) }
             }
+            "message-poll" -> setPoll(ev.optString("with"), ev.optString("id"), poll(ev.getJSONObject("poll")))
             "comment" -> {
                 putComment(ev.optString("key"), comment(ev.getJSONObject("comment")))
                 _commentChanges.value++
@@ -517,8 +535,8 @@ object TwSocial {
     }
 
     /** [replyTo]: the id of the message (in the same conversation) this one answers */
-    suspend fun sendMessage(to: String, text: String, image: String? = null, replyTo: String? = null) = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("to", to).put("text", text).put("image", image).put("replyTo", replyTo)
+    suspend fun sendMessage(to: String, text: String, image: String? = null, replyTo: String? = null, poll: List<String>? = null) = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("to", to).put("text", text).put("image", image).put("replyTo", replyTo).put("poll", poll?.let { JSONArray(it) })
         val m = message(call("POST", "/messages", body).getJSONObject("message"))
         val s = _state.value
         val thread = s.threads[to] ?: emptyList()
@@ -569,6 +587,15 @@ object TwSocial {
         val r = reactions(call("POST", "/messages/$id/react", JSONObject().put("with", with).put("emoji", emoji)).optJSONObject("reactions"))
         val s = _state.value
         s.threads[with]?.let { t -> _state.value = s.copy(threads = s.threads + (with to t.map { if (it.id == id) it.copy(reactions = r) else it })) }
+    }
+
+    /** Votes for an option of a poll (null: takes the vote back). */
+    suspend fun votePoll(with: String, id: String, option: Int?) = withContext(Dispatchers.IO) {
+        setPoll(with, id, poll(call("POST", "/messages/$id/vote", JSONObject().put("with", with).put("option", option ?: JSONObject.NULL)).getJSONObject("poll")))
+    }
+
+    suspend fun closePoll(with: String, id: String) = withContext(Dispatchers.IO) {
+        setPoll(with, id, poll(call("POST", "/messages/$id/close", JSONObject().put("with", with)).getJSONObject("poll")))
     }
 
     /** Deletes one of your messages, for everyone. */

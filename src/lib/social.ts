@@ -40,6 +40,12 @@ export interface Share {
   reaction?: 'like' | 'added' | null;
 }
 
+export interface Poll {
+  /** votes: who chose it */
+  options: { text: string; votes: string[] }[];
+  closed?: number;
+}
+
 export interface Message {
   id: string;
   from: string;
@@ -51,6 +57,8 @@ export interface Message {
   image?: string;
   /** emoji (or :name: of the server's own) -> who reacted */
   reactions?: Record<string, string[]>;
+  /** a poll: text is its question */
+  poll?: Poll;
   /** what it replies to (a short copy) */
   reply?: { id: string; from: string; text: string };
 }
@@ -284,6 +292,9 @@ function onEvent(e: MessageEvent) {
         const t = p.threads[ev.with];
         return t ? { ...p, threads: { ...p.threads, [ev.with]: t.map((m) => (m.id === ev.id ? { ...m, reactions: ev.reactions } : m)) } } : p;
       });
+      break;
+    case 'message-poll':
+      setPoll(ev.with, ev.id, ev.poll);
       break;
     case 'emojis':
       socialStore.set((p) => ({ ...p, emojis: ev.emojis ?? [] }));
@@ -652,8 +663,18 @@ export function closeThread() {
   socialStore.set((p) => ({ ...p, open: null }));
 }
 
-export async function sendMessage(to: string, text: string, image?: string, replyTo?: string) {
-  const r = await call<{ message: Message }>('POST', '/messages', { to, text, image, replyTo });
+const setPoll = (withId: string, id: string, poll: Poll) =>
+  socialStore.set((p) => {
+    const t = p.threads[withId];
+    return t ? { ...p, threads: { ...p.threads, [withId]: t.map((m) => (m.id === id ? { ...m, poll } : m)) } } : p;
+  });
+/** Votes for an option of a poll (null: takes the vote back). */
+export const votePoll = (withId: string, id: string, option: number | null) =>
+  call<{ poll: Poll }>('POST', `/messages/${id}/vote`, { with: withId, option }).then((r) => setPoll(withId, id, r.poll));
+export const closePoll = (withId: string, id: string) => call<{ poll: Poll }>('POST', `/messages/${id}/close`, { with: withId }).then((r) => setPoll(withId, id, r.poll));
+
+export async function sendMessage(to: string, text: string, image?: string, replyTo?: string, poll?: string[]) {
+  const r = await call<{ message: Message }>('POST', '/messages', { to, text, image, replyTo, poll });
   socialStore.set((p) => {
     const thread = p.threads[to] ?? [];
     return thread.some((m) => m.id === r.message.id) ? p : { ...p, threads: { ...p.threads, [to]: [...thread, r.message] } };

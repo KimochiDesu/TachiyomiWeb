@@ -35,6 +35,7 @@ import { Avatar } from './AccountSettings';
 import { EmojiGlyph, EmojiPicker } from '../components/EmojiPicker';
 import { loadEmoji, onlyEmoji, rememberEmoji, replaceShortcodes, searchEmoji, useEmojiData } from '../lib/emoji';
 import { deleteMessage, imageUrl, reactToMessage, uploadImage, type Message } from '../lib/social';
+import { PollDialog, PollView } from '../components/Poll';
 import { CommentFeed } from '../components/CommentFeed';
 import { PersonAvatar, Reactions, reportStore, RichText, showProfile } from '../components/SocialBits';
 
@@ -512,6 +513,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const [picker, setPicker] = useState<DOMRect | null>(null);
   const [reactPicker, setReactPicker] = useState<{ id: string; anchor: DOMRect } | null>(null);
   const [viewer, setViewer] = useState<string | null>(null);
+  const [newPoll, setNewPoll] = useState(false);
   const [dragging, setDragging] = useState(false);
   useEffect(() => () => void (picture && URL.revokeObjectURL(picture.url)), [picture]);
   const addPicture = (f: Blob | null | undefined) => {
@@ -716,6 +718,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                         <RichText text={m.text} me={s.me} mentions={withId === EVERYONE} jumbo={jumbo} />
                       </span>
                     )}
+                    {m.poll && <PollView m={m} me={s.me} withId={withId} />}
                     <span className={`bubble-time${lastOfRun ? '' : ' quiet'}`}>{clock(m.at)}</span>
                   </div>
                   <Reactions m={m} me={s.me} onToggle={(e) => reactToMessage(withId, m.id, e).catch((err) => toast(errorMessage(err)))} />
@@ -761,6 +764,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           onPick={(e) => reactToMessage(withId, reactPicker.id, e).catch((err) => toast(errorMessage(err)))}
         />
       )}
+      {newPoll && <PollDialog withId={withId} onClose={() => setNewPoll(false)} />}
       {picker && <EmojiPicker anchor={picker} keepOpen onClose={() => setPicker(null)} onPick={(e) => insertAtCaret(e)} />}
       {viewer && (
         <Dialog onClose={() => setViewer(null)} flush actions={
@@ -855,6 +859,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           send();
         }}
       >
+        <IconButton type="button" icon="ballot" label="Make a poll" onClick={() => setNewPoll(true)} />
         <label className="icon-btn" title="Send a picture" aria-label="Send a picture">
           <Icon name="add_photo_alternate" />
           <input

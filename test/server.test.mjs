@@ -21,6 +21,11 @@ const trackers = await listen(async (req, res) => {
     if (req.headers.authorization !== 'Bearer al-good') return json({ errors: [{ message: 'Invalid token' }] }, 400);
     const { query, variables: v } = JSON.parse(body);
     if (query.includes('Viewer')) return json({ data: { Viewer: { id: 1, name: 'AlUser' } } });
+    if (query.includes('MediaListCollection')) {
+      const entry = (id, format, status, progress) => ({ status, progress, score: 80, media: { id, format, siteUrl: `https://anilist.co/manga/${id}`, title: { userPreferred: `S${id}` }, names: { romaji: `S${id}`, english: 'English', native: null }, synonyms: ['Other'], chapters: 20 } });
+      // on a custom list too, and a novel
+      return json({ data: { MediaListCollection: { lists: [{ entries: [entry(50, 'MANGA', 'CURRENT', 5), entry(51, 'NOVEL', 'CURRENT', 1)] }, { entries: [entry(50, 'MANGA', 'CURRENT', 5)] }] } } });
+    }
     if (query.startsWith('mutation')) {
       al.saves++;
       const e = (al.entries[v.id] ??= { status: 'PLANNING', progress: 0, score: 0 });
@@ -41,6 +46,10 @@ const trackers = await listen(async (req, res) => {
   if (req.headers.authorization !== `Bearer ${ml.valid}`) return json({}, 401);
   if (req.url === '/mal/users/@me') return json({ name: 'MalUser' });
   if (req.method === 'PATCH') { const p = new URLSearchParams(body); const e = (ml.entries[3] ??= { score: 0, num_watched: 0 }); if (p.has('status')) e.status = p.get('status'); if (p.has('num_watched_episodes')) e.num_episodes_watched = Number(p.get('num_watched_episodes')); return json(e); }
+  if (req.url.startsWith('/mal/users/@me/animelist')) {
+    const next = !req.url.includes('offset=500');
+    return json({ data: [{ node: { id: next ? 3 : 4, title: 'Show', alternative_titles: { en: 'The Show', synonyms: [] }, num_episodes: 24 }, list_status: { status: 'plan_to_watch', score: 7, num_episodes_watched: 2 } }], paging: next ? { next: 'x' } : {} });
+  }
   json({ id: 3, title: 'Show', num_episodes: 24, my_list_status: ml.entries[3] });
 });
 const tBase = `http://127.0.0.1:${trackers.address().port}`;
@@ -149,6 +158,8 @@ test('MyAnimeList: sign in, renew the sign-in once, follow episodes, signed out'
   ep(2, true);
   await settle();
   assert.deepEqual([ml.entries[3].num_episodes_watched, ml.entries[3].status], [2, 'watching']);
+  const mal = (await call('GET', '/list?service=mal&kind=anime')).entries;
+  assert.deepEqual(mal.map((e) => [e.id, e.status, e.progress, e.titles]), [[3, 'planning', 2, ['Show', 'The Show']], [4, 'planning', 2, ['Show', 'The Show']]]);
   ml.valid = 'nope';
   ep(3, true);
   await settle();
@@ -170,4 +181,18 @@ test('backups: copied to the second place, pruned there, without tracker keys', 
   const s = listBackups().copy;
   assert.deepEqual([s.count, s.error, s.sameDisk], [2, null, true]);
   assert.equal(readFileSync(join(copy, '2020-01-02', 'x.gz'), 'utf8'), '2020-01-02');
+});
+
+test('import a list: read whole, then linked as it is there', async () => {
+  const { entries } = await call('GET', '/list?service=anilist&kind=manga');
+  assert.equal(entries.length, 1);
+  assert.deepEqual([entries[0].id, entries[0].titles, entries[0].status, entries[0].progress, entries[0].score], [50, ['S50', 'English', 'Other'], 'current', 5, 8]);
+  const id = 'src::/imported';
+  assert.equal((await call('POST', '/import', { service: 'anilist', kind: 'manga', id, entry: { ...entries[0], url: 'https://elsewhere.example/' } })).status, 400);
+  assert.equal((await call('POST', '/import', { service: 'anilist', kind: 'manga', id, entry: entries[0] })).links.anilist.progress, 5);
+  await settle();
+  // nothing read here: the list isn't touched
+  assert.equal(al.entries[50], undefined);
+  // linked already: stays
+  assert.equal((await call('POST', '/import', { service: 'anilist', kind: 'manga', id, entry: { ...entries[0], id: 60 } })).links.anilist.id, 50);
 });

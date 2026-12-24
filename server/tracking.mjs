@@ -6,6 +6,10 @@
 // they are keys to someone's tracker account) and links in tracking.json next to it.
 //
 //   GET    /__track                      { services: { anilist: { configured, user, error }, mal: … }, admin, callback }
+//   GET    /__track/list?service&kind    { entries } the account's whole list there: { id, title, titles, url, cover, total,
+//                                        status, progress, score }, without novels
+//   POST   /__track/import               { service, kind, id, entry }  links an entry to one of that list as it is, without
+//                                        asking the tracker again
 //   POST   /__track/config               { anilist?, mal? }: client ids ('' removes one). Admins only
 //   POST   /__track/start                { service, origin } -> { url }: the tracker's own page to allow access on
 //   POST   /__track/finish               { state, token } (AniList) or { state, code } (MyAnimeList)
@@ -137,6 +141,22 @@ const anilist = {
     const e = d.Media.mediaListEntry;
     return { ...this.media(d.Media), entry: e ? { status: fromAl(e.status), progress: e.progress ?? 0, score: Math.round((e.score ?? 0) / 10) } : null };
   },
+  async list(auth, kind) {
+    const d = await this.call(
+      auth,
+      `query ($u: String, $t: MediaType) { MediaListCollection(userName: $u, type: $t) { lists { entries { status progress score(format: POINT_100) media { ${AL_MEDIA} synonyms names: title { romaji english native } } } } } }`,
+      { u: auth.name, t: kind === 'anime' ? 'ANIME' : 'MANGA' },
+    );
+    // an entry on a custom list is in there twice
+    const all = new Map();
+    for (const e of (d.MediaListCollection?.lists ?? []).flatMap((l) => l.entries)) {
+      if (e.media.format === 'NOVEL') continue;
+      const m = this.media(e.media);
+      const titles = [m.title, ...Object.values(e.media.names ?? {}), ...(e.media.synonyms ?? [])];
+      all.set(m.id, { ...m, titles, status: fromAl(e.status), progress: e.progress ?? 0, score: Math.round((e.score ?? 0) / 10) });
+    }
+    return [...all.values()];
+  },
   async save(auth, _kind, id, p) {
     const v = { id };
     if (p.status) v.status = AL_STATUS[p.status];
@@ -181,6 +201,21 @@ const mal = {
       ...this.media(kind)(n),
       entry: e ? { status: STATUSES.find((k) => names[k] === e.status) ?? 'current', progress: e.num_chapters_read ?? e.num_episodes_watched ?? 0, score: e.score ?? 0 } : null,
     };
+  },
+  async list(auth, kind) {
+    const names = MAL_STATUS[kind];
+    const out = [];
+    for (let offset = 0, more = true; more && offset < 20_000; offset += 500) {
+      const d = await this.call(auth, `/users/@me/${kind}list?${new URLSearchParams({ limit: '500', offset: String(offset), nsfw: 'true', fields: `list_status,alternative_titles,${MAL_FIELDS}` })}`);
+      for (const { node: n, list_status: e } of d.data ?? []) {
+        if (/novel/.test(n.media_type ?? '')) continue;
+        const alt = n.alternative_titles ?? {};
+        const status = STATUSES.find((k) => names[k] === e?.status) ?? 'current';
+        out.push({ ...this.media(kind)(n), titles: [n.title, alt.en, alt.ja, ...(alt.synonyms ?? [])], status, progress: e?.num_chapters_read ?? e?.num_episodes_watched ?? 0, score: e?.score ?? 0 });
+      }
+      more = !!d.paging?.next;
+    }
+    return out;
   },
   async save(auth, kind, id, p) {
     const body = new URLSearchParams();
@@ -457,6 +492,27 @@ export async function handleTracking(req, res, path) {
       if (!q) return send(res, 200, { results: [] });
       const kind = url.searchParams.get('kind') === 'anime' ? 'anime' : 'manga';
       return send(res, 200, { results: await using(name, serviceOf(url.searchParams.get('service')), (api, auth) => api.search(auth, kind, q)) });
+    }
+
+    if (what === 'list' && m === 'GET') {
+      const kind = url.searchParams.get('kind') === 'anime' ? 'anime' : 'manga';
+      const entries = await using(name, serviceOf(url.searchParams.get('service')), (api, auth) => api.list(auth, kind));
+      return send(res, 200, { entries: entries.map((e) => ({ ...e, titles: [...new Set(e.titles.filter(Boolean))].slice(0, 12) })) });
+    }
+
+    if (what === 'import' && m === 'POST') {
+      const b = await readBody(req);
+      const { kind, key } = entryOf(b);
+      const service = serviceOf(b.service);
+      const e = b.entry ?? {};
+      const whole = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+      const site = service === 'mal' ? 'https://myanimelist.net/' : 'https://anilist.co/';
+      if (!whole(e.id, 1e9) || !e.id || !whole(e.progress, 1e5) || !whole(e.total, 1e5) || !whole(e.score, 10) || !STATUSES.includes(e.status) || !String(e.url).startsWith(site)) throw new UserError('Not an entry of the list');
+      // one that's linked already stays as it is
+      patchLink(name, key, service, (l) => l ?? { id: e.id, title: String(e.title).slice(0, 500), url: String(e.url).slice(0, 500), total: e.total, status: e.status, progress: e.progress, score: e.score, local: e.progress, waiting: false, error: null });
+      // read further here than there: that's sent
+      soon(name, key);
+      return send(res, 200, { links: readLinks(name)[key] });
     }
 
     if (what === 'links') {

@@ -3,9 +3,11 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Cover } from "../components/manga";
 import { SourceIcon } from "../components/SourceResults";
-import { Dialog, Empty, IconButton, Spinner, TopBar } from "../components/ui";
+import { Dialog, Empty, Icon, IconButton, Spinner, TopBar } from "../components/ui";
 import { db } from "../db";
 import { animePath, migrateAnime, upsertAnime } from "../lib/anime";
+import { findScene, SURE, type Scene } from "../lib/sceneSearch";
+import { formatSeconds } from "../lib/anime";
 import { errorMessage, toast } from "../lib/store";
 import { animeSources, type AnimeSource, type SAnime } from "../sources/anime";
 
@@ -25,6 +27,18 @@ export default function AnimeSearch() {
   const [rows, setRows] = useState<Row[]>([]);
   const [picked, setPicked] = useState<{ source: AnimeSource; item: SAnime } | null>(null);
   const [moving, setMoving] = useState(false);
+  // from a picture: null while closed, "loading" while the search runs
+  const [scenes, setScenes] = useState<Scene[] | "loading" | null>(null);
+  const fromPicture = async (f: Blob | null | undefined) => {
+    if (!f) return;
+    setScenes("loading");
+    try {
+      setScenes(await findScene(f));
+    } catch (e) {
+      setScenes(null);
+      toast(errorMessage(e));
+    }
+  };
 
   useEffect(() => setText(q), [q]);
   // a migration starts with the show's title
@@ -82,11 +96,29 @@ export default function AnimeSearch() {
           placeholder={migrateId ? `Migrate${old ? ` ${old.title}` : ""}: search…` : "Search all anime sources…"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
+          onPaste={(e) => {
+            const f = [...e.clipboardData.files].find((x) => x.type.startsWith("image/"));
+            if (!f) return;
+            e.preventDefault();
+            fromPicture(f);
+          }}
         />
+        <label className="icon-btn" title="Find an anime from a picture" aria-label="Find an anime from a picture">
+          <Icon name="image_search" />
+          <input
+            type="file"
+            accept="image/*"
+            className="visually-hidden"
+            onChange={(e) => {
+              fromPicture(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </label>
         <IconButton icon="search" label="Search" onClick={submit} />
       </TopBar>
       {!q.trim() ? (
-        <Empty message="Search every anime source you have installed at once." face="(・ω・)" />
+        <Empty message="Search every anime source you have installed at once, or find an anime from a screenshot with the picture button. The screenshot goes to trace.moe, a public anime scene search." face="(・ω・)" />
       ) : !rows.length ? (
         <Empty message="No anime sources installed yet. Add them under Anime → Extensions." />
       ) : (
@@ -111,6 +143,35 @@ export default function AnimeSearch() {
             )}
           </div>
         ))
+      )}
+      {scenes && (
+        <Dialog title="From this picture" flush onClose={() => setScenes(null)} actions={<button className="btn text" onClick={() => setScenes(null)}>Close</button>}>
+          {scenes === "loading" ? (
+            <Spinner />
+          ) : !scenes.length ? (
+            <p className="muted" style={{ padding: "0 24px" }}>Nothing found. A whole frame of the video works best, without borders or text over it.</p>
+          ) : (
+            scenes.map((x) => (
+              <button
+                key={x.id}
+                className="row"
+                style={{ textAlign: "left" }}
+                onClick={() => {
+                  setScenes(null);
+                  setParams(migrateId ? { q: x.title, migrate: migrateId } : { q: x.title }, { replace: true });
+                }}
+              >
+                {x.image && <img className="scene-thumb" src={x.image} alt="" referrerPolicy="no-referrer" />}
+                <div className="body">
+                  <div className="primary-text" style={{ whiteSpace: "normal" }}>{x.title}</div>
+                  <div className="secondary-text wrap">
+                    {[x.episode && `Episode ${x.episode}`, `at ${formatSeconds(x.at)}`, `${Math.round(x.similarity * 100)}% alike${x.similarity < SURE ? ", probably not it" : ""}`].filter(Boolean).join(" · ")}
+                  </div>
+                </div>
+              </button>
+            ))
+          )}
+        </Dialog>
       )}
       {picked && old && (
         <Dialog

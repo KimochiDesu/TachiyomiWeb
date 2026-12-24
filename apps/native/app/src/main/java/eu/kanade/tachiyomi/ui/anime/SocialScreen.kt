@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.material.icons.outlined.Ballot
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Flag
@@ -904,6 +905,7 @@ class SocialChatScreen(private val with: String) : Screen() {
         // a message jumped to from its answer, lit up for a moment
         var flash by remember { mutableStateOf<String?>(null) }
         var picker by remember { mutableStateOf(false) }
+        var newPoll by remember { mutableStateOf(false) }
         var reactFor by remember { mutableStateOf<String?>(null) }
         var viewing by remember { mutableStateOf<String?>(null) }
         val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -999,6 +1001,7 @@ class SocialChatScreen(private val with: String) : Screen() {
         }
 
         SocialOverlays()
+        if (newPoll) NewPollDialog(with) { newPoll = false }
         if (picker) EmojiPickerSheet(onPick = { e -> insert(e) }, onDismiss = { picker = false })
         reactFor?.let { id -> EmojiPickerSheet(onPick = { e -> react(id, e); reactFor = null }, onDismiss = { reactFor = null }) }
         viewing?.let { id -> PictureViewer(id) { viewing = null } }
@@ -1062,7 +1065,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                                 val showName = with == TwSocial.EVERYONE && !mine && (newDay || before?.from != m.from)
                                 if (newDay) DayLine(m.at)
                                 Bubble(
-                                    m, mine, if (showName) TwSocial.name(m.from) else null, s.people.takeIf { with == TwSocial.EVERYONE }, s.me, s.emojis,
+                                    m, mine, with, if (showName) TwSocial.name(m.from) else null, s.people.takeIf { with == TwSocial.EVERYONE }, s.me, s.emojis,
                                     lit = flash == m.id,
                                     onReply = { replying = m },
                                     onOpenReply = ::jumpTo,
@@ -1148,6 +1151,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                     IconButton(onClick = { pickImage.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                         Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "Send a picture")
                     }
+                    IconButton(onClick = { newPoll = true }) { Icon(Icons.Outlined.Ballot, contentDescription = "Make a poll") }
                     OutlinedTextField(
                         field,
                         {
@@ -1199,6 +1203,7 @@ class SocialChatScreen(private val with: String) : Screen() {
     private fun Bubble(
         m: TwSocial.Message,
         mine: Boolean,
+        with: String,
         name: String?,
         people: List<TwSocial.Person>?,
         me: String,
@@ -1281,6 +1286,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                         modifier = Modifier.padding(horizontal = if (m.image != null) 8.dp else 0.dp, vertical = if (m.image != null) 4.dp else 0.dp),
                     )
                 }
+                m.poll?.let { PollView(m, it, with) }
                 Text(
                     time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.End).padding(horizontal = if (m.image != null) 8.dp else 0.dp),

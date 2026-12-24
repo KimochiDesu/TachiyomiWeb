@@ -207,6 +207,7 @@ export function TrackingSettings() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<TrackService | null>(null);
   const [setup, setSetup] = useState<TrackService | null>(null);
+  const nav = useNavigate();
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return; // a sign-in can be finished only once
@@ -261,6 +262,15 @@ export function TrackingSettings() {
           </div>
         );
       })}
+      {SERVICES.some((s) => state.services[s].user) && (
+        <button className="row" onClick={() => nav('/more/import-list')}>
+          <Icon name="playlist_add" className="lead" />
+          <div className="body">
+            <div className="primary-text">Import your list</div>
+            <div className="secondary-text wrap">Adds the series on it to your library, with what you've read or watched, and links them</div>
+          </div>
+        </button>
+      )}
       {setup && <SetupDialog service={setup} name={state.services[setup].name} current={state.services[setup].clientId ?? ''} redirect={location.origin + state.callback} onClose={() => setSetup(null)} />}
     </>
   );

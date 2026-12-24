@@ -10,6 +10,10 @@
 //   GET    /__social/messages?with=<userId|everyone>   { messages, read }  read: when the other person last read it
 //   POST   /__social/messages                { to: userId|'everyone', text, image?, replyTo? }  in Everyone, @name mentions
 //                                            someone; replyTo: a message of the conversation (copied in as reply)
+//                                            poll: ['option', …] (2 to 10) makes it a poll, with text as the question;
+//                                            it's kept as poll: { options: [{ text, votes: [userId] }], closed? }
+//   POST   /__social/messages/<id>/vote      { with, option: number|null }  one vote each (event 'message-poll')
+//   POST   /__social/messages/<id>/close     { with }  ends your own poll (or any, for admins)
 //   DELETE /__social/messages/<id>?with=<userId|everyone>   your own message (event 'message-deleted')
 //   POST   /__social/messages/<id>/react     { with, emoji }  add or take back a reaction (event 'message-reaction')
 //   POST   /__social/images                  a picture (PNG, JPEG, WebP or GIF) to send: { id }; then send it in a message
@@ -69,6 +73,8 @@ const MAX_EMOJIS = 300;
 const MAX_REACTIONS = 20; // different emojis on one message
 const EMOJI_NAME = /^[a-z0-9_]{2,32}$/;
 const MAX_TEXT = 2000;
+const MAX_OPTIONS = 10; // of a poll
+const MAX_OPTION = 100;
 const MAX_NOTE = 500;
 const MAX_ITEMS = 50;
 const KEEP_SHARES = 300; // per person
@@ -210,7 +216,7 @@ function convPeople(key) {
 }
 
 /** what a message looks like in a list or a notification */
-const messageText = (m) => m.text || (m.image ? '📷 Picture' : '');
+const messageText = (m) => (m.poll ? `📊 ${m.text}` : m.text || (m.image ? '📷 Picture' : ''));
 
 const emojiView = () => data.emojis.map((e) => ({ name: e.name, image: e.image }));
 const online = (id) => (streams.get(id)?.size ?? 0) > 0;
@@ -1115,8 +1121,8 @@ export async function handleSocial(req, res, path) {
 
     // a message of yours, or a reaction to one
     if (parts[0] === 'messages' && parts.length >= 2) {
-      const raw = parts[2] === 'react' && m === 'POST' ? await readJson(req) : {};
-      const withId = parts[2] === 'react' ? raw.with : url.searchParams.get('with');
+      const raw = parts[2] && m === 'POST' ? await readJson(req) : {};
+      const withId = parts[2] ? raw.with : url.searchParams.get('with');
       const other = withId === EVERYONE ? EVERYONE : accounts().find((u) => u.id === withId)?.id;
       if (!other) return send(res, 404, { error: 'No such conversation' });
       const key = convKey(me, other);
@@ -1131,6 +1137,23 @@ export async function handleSocial(req, res, path) {
         save();
         for (const [id, w] of convPeople(key)) emit(id, { type: 'message-deleted', with: w, id: msg.id });
         return send(res, 200, { ok: true });
+      }
+
+      if ((parts[2] === 'vote' || parts[2] === 'close') && m === 'POST') {
+        const poll = msg.poll;
+        if (!poll) return send(res, 400, { error: "That isn't a poll" });
+        if (poll.closed) return send(res, 400, { error: 'This poll has ended' });
+        if (parts[2] === 'close') {
+          if (msg.from !== me && !req.user?.admin) return send(res, 403, { error: 'Only whoever made the poll can end it' });
+          poll.closed = Date.now();
+        } else {
+          if (raw.option !== null && !(Number.isInteger(raw.option) && poll.options[raw.option])) return send(res, 400, { error: 'No such option' });
+          for (const o of poll.options) o.votes = o.votes.filter((x) => x !== me);
+          if (raw.option !== null) poll.options[raw.option].votes.push(me);
+        }
+        save();
+        for (const [id, w] of convPeople(key)) emit(id, { type: 'message-poll', with: w, id: msg.id, poll });
+        return send(res, 200, { poll });
       }
 
       if (parts[2] === 'react' && m === 'POST') {
@@ -1160,6 +1183,14 @@ export async function handleSocial(req, res, path) {
       if (b.image && !image) return send(res, 400, { error: 'That picture is gone: add it again' });
       if (!text && !image) return send(res, 400, { error: 'Write something first' });
       if (text.length > MAX_TEXT) return send(res, 400, { error: `Messages are at most ${MAX_TEXT} characters` });
+      let poll = null;
+      if (b.poll !== undefined) {
+        const options = [...new Set((Array.isArray(b.poll) ? b.poll : []).map((o) => String(o).trim()).filter(Boolean))];
+        if (!text) return send(res, 400, { error: 'Write a question first' });
+        if (options.length < 2 || options.length > MAX_OPTIONS) return send(res, 400, { error: `A poll has 2 to ${MAX_OPTIONS} different options` });
+        if (options.some((o) => o.length > MAX_OPTION)) return send(res, 400, { error: `Options are at most ${MAX_OPTION} characters` });
+        poll = { options: options.map((o) => ({ text: o, votes: [] })) };
+      }
       const to = b.to === EVERYONE ? EVERYONE : accounts().find((u) => u.id === b.to)?.id;
       if (!to) return send(res, 404, { error: 'No such account' });
       const now = Date.now();
@@ -1168,6 +1199,7 @@ export async function handleSocial(req, res, path) {
       sent.set(me, [...recent, now]);
       const key = convKey(me, to);
       const message = { id: randomUUID(), from: me, text, at: now };
+      if (poll) message.poll = poll;
       if (image) {
         message.image = image;
         data.images[image].used = key;
@@ -1179,7 +1211,7 @@ export async function handleSocial(req, res, path) {
       if (typeof b.replyTo === 'string') {
         const orig = list.find((x) => x.id === b.replyTo);
         if (!orig) return send(res, 404, { error: 'The message you replied to is gone' });
-        message.reply = { id: orig.id, from: orig.from, text: (orig.text || (orig.image ? '📷 Picture' : '')).slice(0, 200) };
+        message.reply = { id: orig.id, from: orig.from, text: messageText(orig).slice(0, 200) };
       }
       list.push(message);
       if (list.length > KEEP_MESSAGES) for (const old of list.splice(0, list.length - KEEP_MESSAGES)) dropImage(old.image);

@@ -38,9 +38,11 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | New episodes in Updates | Yes | Notification from the background check, and in Updates (Anime side) |
 | Player (servers, qualities, subtitles, AniSkip, autoplay) | Yes | Yes |
 | Your own subtitle file | Yes | No |
+| Find an anime from a screenshot (trace.moe) | Yes | No |
 | Touch controls (brightness, volume, skip, hold for 2×) | Yes (swipes in full screen only; brightness darkens the picture), and keyboard shortcuts | Yes |
 | Downloads | No | Yes |
 | Tracking (AniList, MAL) | Yes, once set up | Yes |
+| Import your AniList or MyAnimeList list (manga and anime) | Yes | No (what you import on the website syncs to it) |
 | Extensions | Run on the server | Run on the phone |
 
 ## Social
@@ -60,6 +62,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Pictures in chat (send, paste, view, save) | Yes | Yes |
 | Reactions to messages, emoji picker, :shortcodes: | Yes | Yes |
 | The server's own emojis | Yes (admins add them from the picker or Settings → Account) | Yes (admins add them from the picker) |
+| Polls | Yes (**Watch together** opens the winner and asks who to invite) | Yes (**Open the winner**) |
 | @mentions in Everyone | Yes | Yes |
 | Delete your own message | Yes | Yes |
 | Report a message or a person to the admins | Yes (admins see reports in Settings → Account) | Yes (admins: the flag at the top of Social) |
