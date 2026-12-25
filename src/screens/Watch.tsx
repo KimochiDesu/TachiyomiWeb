@@ -125,6 +125,9 @@ export default function Watch() {
   const [autoplay, setAutoplay] = useState(
     () => localStorage.getItem("watchAutoplay") !== "0",
   );
+  // openings and endings are left out by themselves (off until you turn it on)
+  const [autoSkip, setAutoSkip] = useState(() => localStorage.getItem("watchAutoSkip") === "1");
+  const skipped = useRef(new Set<string>());
   const [countdown, setCountdown] = useState<number | null>(null);
   const tried = useRef(new Set<string>());
   const manual = useRef(false);
@@ -234,6 +237,7 @@ export default function Watch() {
     const remembered = rememberedPick(episode.animeId);
     // in a watch party, where the party is wins over where you stopped
     resumeAt.current = episode.seen || partyId ? 0 : episode.lastSecondSeen;
+    skipped.current = new Set();
     source
       .getHosters(episode)
       .then(async (list) => {
@@ -718,6 +722,22 @@ export default function Watch() {
     return () => windows.forEach((w) => w.removeEventListener("keydown", onKey, true));
   }, [next, prev, nav, pipWindow]);
 
+  const timestamps = play?.timestamps.length ? play.timestamps : aniSkip;
+  const skip = timestamps.find((s) => now >= s.start && now < s.end - 1);
+  const skipName = skip && (skip.name || skip.type.toLowerCase());
+  // once each time the episode is opened, so going back to watch one works; never in a watch party, which would lose the others
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!skip || !autoSkip || partyId || part || !el) return;
+    if (!el.seekable.length || el.seekable.end(el.seekable.length - 1) < skip.end - 1) return; // a stream that can't jump would start again
+    const key = `${episodeId}:${skip.start}`;
+    if (skipped.current.has(key)) return;
+    skipped.current.add(key);
+    const from = el.currentTime;
+    el.currentTime = Math.min(skip.end, el.duration || skip.end);
+    toast(`Skipped the ${skipName}`, { label: "Undo", run: () => void (videoRef.current && (videoRef.current.currentTime = from)) });
+  }, [skip, autoSkip, partyId, part, episodeId, skipName]);
+
   const shown = !!(episode && anime);
   useEffect(() => {
     // in a watch party double speed would leave the others behind
@@ -754,9 +774,6 @@ export default function Watch() {
   // the same order as the anime's page (its sort button changes both, and syncs)
   const order = anime.episodeOrder ?? "desc";
   const listed = order === "asc" ? ordered : [...ordered].reverse();
-
-  const timestamps = play?.timestamps.length ? play.timestamps : aniSkip;
-  const skip = timestamps.find((s) => now >= s.start && now < s.end - 1);
 
   return (
     <div className="watch-page">
@@ -933,7 +950,7 @@ export default function Watch() {
                   videoRef.current && (videoRef.current.currentTime = skip.end)
                 }
               >
-                Skip {skip.name || skip.type.toLowerCase()}{" "}
+                Skip {skipName}{" "}
                 <Icon name="fast_forward" />
               </button>
             )}
@@ -1079,6 +1096,19 @@ export default function Watch() {
             >
               <Icon name="autoplay" /> Autoplay {autoplay ? "on" : "off"}
             </button>
+            {!partyId && (
+              <button
+                className={`chip${autoSkip ? " selected" : ""}`}
+                aria-pressed={autoSkip}
+                title="Openings and endings are left out, where their times are known"
+                onClick={() => {
+                  localStorage.setItem("watchAutoSkip", autoSkip ? "0" : "1");
+                  setAutoSkip(!autoSkip);
+                }}
+              >
+                <Icon name="fast_forward" /> Skip openings {autoSkip ? "on" : "off"}
+              </button>
+            )}
             <button
               className={`chip${panel === "speed" ? " selected" : ""}`}
               onClick={() => setPanel(panel === "speed" ? null : "speed")}

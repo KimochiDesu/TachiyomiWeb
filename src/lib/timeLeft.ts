@@ -29,3 +29,10 @@ export function timeLeftText(ms: number) {
   const h = min < 600 ? Math.round(min / 30) / 2 : Math.round(min / 60);
   return `about ${h.toLocaleString()} hour${h === 1 ? '' : 's'} to finish`;
 }
+
+/** " · 4 min left" beside the page number; nothing when the pace isn't known. */
+export function chapterLeftText(msPerPage: number, pagesLeft: number) {
+  if (!msPerPage) return '';
+  const min = (msPerPage * pagesLeft) / 60e3;
+  return min < 1 ? ' · under a minute left' : ` · ${Math.round(min)} min left`;
+}

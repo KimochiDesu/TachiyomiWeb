@@ -92,3 +92,20 @@ export function gapsOf(numbers: number[]): [number, number][] {
   if (have[0] > 1) have.unshift(0);
   return have.slice(1).flatMap((n, i): [number, number][] => (n - have[i] > 1 ? [[have[i] + 1, n - 1]] : []));
 }
+
+/** When you read and watch: how often in each hour and on each weekday (from Monday), and the busiest day. */
+export function habits(times: number[]) {
+  const hours = Array<number>(24).fill(0);
+  const weekdays = Array<number>(7).fill(0);
+  const days = new Map<number, number>();
+  for (const t of times) {
+    if (t <= 0) continue;
+    const d = new Date(t);
+    hours[d.getHours()]++;
+    weekdays[(d.getDay() + 6) % 7]++;
+    days.set(startOfDay(t), (days.get(startOfDay(t)) ?? 0) + 1);
+  }
+  const top = (list: number[]) => list.indexOf(Math.max(...list));
+  const best = [...days].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
+  return { hours, weekdays, hour: top(hours), weekday: top(weekdays), best: best ? { at: best[0], n: best[1] } : null };
+}

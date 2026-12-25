@@ -1,4 +1,5 @@
 // Social: series people on the same server recommended to you, who's online, and chat (server/social.mjs).
+import { plainText } from './marks';
 import { useEffect } from 'react';
 import type { Anime, Manga } from '../db';
 import { animeSourceName } from '../sources/anime';
@@ -450,10 +451,10 @@ function onEvent(e: MessageEvent) {
       if (ev.message.plan) loadSocial();
       if (watching && !mine) call('GET', `/messages?with=${encodeURIComponent(key)}`).catch(() => {});
       // a muted conversation still counts as unread, but quietly (a mention is always said)
-      if (!mine && !watching && mentionsMe) toast(`${personName(personById(ev.message.from))} mentioned you: ${(ev.message.text || 'Picture').slice(0, 60)}`);
+      if (!mine && !watching && mentionsMe) toast(`${personName(personById(ev.message.from))} mentioned you: ${(plainText(ev.message.text) || 'Picture').slice(0, 60)}`);
       else if (!mine && !watching && !s.mutes.includes(key)) {
         const who = personName(personById(ev.message.from));
-        const said = (ev.message.text || 'Picture').slice(0, 60);
+        const said = (plainText(ev.message.text) || 'Picture').slice(0, 60);
         toast(isShared(key) ? `${who} (${convTitle(key)}): ${said}` : `${who}: ${said}`);
       }
       break;
@@ -807,7 +808,7 @@ export const votePoll = (withId: string, id: string, option: number | null) =>
 export const closePoll = (withId: string, id: string) => call<{ poll: Poll }>('POST', `/messages/${id}/close`, { with: withId }).then((r) => setPoll(withId, id, r.poll));
 
 /** what a message looks like in a list */
-export const messagePreview = (m: Message) => (m.poll ? `Poll: ${m.text}` : m.text || (m.image ? 'Picture' : ''));
+export const messagePreview = (m: Message) => (m.poll ? `Poll: ${m.text}` : plainText(m.text) || (m.image ? 'Picture' : ''));
 
 // what these change comes back over the live connection ('message', 'message-changed')
 export const pinMessage = (withId: string, id: string, pinned: boolean) => call('POST', `/messages/${id}/pin`, { with: withId, pinned });

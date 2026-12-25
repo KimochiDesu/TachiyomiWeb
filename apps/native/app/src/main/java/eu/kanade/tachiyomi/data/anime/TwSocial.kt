@@ -116,7 +116,7 @@ object TwSocial {
         /** what it says in a list or a notification */
         val preview: String get() = when {
             poll != null -> "Poll: $text"
-            else -> text.ifBlank { if (image != null) "Picture" else "" }
+            else -> TwMarks.plain(text).ifBlank { if (image != null) "Picture" else "" }
         }
     }
 

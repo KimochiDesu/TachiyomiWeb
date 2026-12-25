@@ -40,6 +40,7 @@ import { deleteMessage, draftOf, draftStore, editMessage, imageUrl, pinMessage, 
 import { GroupDialog, NewGroupDialog } from '../components/Groups';
 import { CoverOfTheDay } from '../components/Games';
 import { GameView, MessagesDialog, PinnedBar, PlanDialog, PlanView, ScoresDialog } from '../components/ChatExtras';
+import { plainText, signOf, type Mark } from '../lib/marks';
 import { PollDialog, PollView } from '../components/Poll';
 import { CommentFeed } from '../components/CommentFeed';
 import { ForwardDialog } from '../components/ForwardDialog';
@@ -462,7 +463,7 @@ function othersOnline(n: number) {
 
 function preview(m: { from: string; text: string }, me: string) {
   const who = m.from === me ? 'You' : personName(personById(m.from));
-  return `${who}: ${m.text || 'Picture'}`;
+  return `${who}: ${plainText(m.text) || 'Picture'}`;
 }
 
 function PersonRow({
@@ -592,6 +593,34 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
   const [newPoll, setNewPoll] = useState(false);
   const [newPlan, setNewPlan] = useState(false);
   const [scores, setScores] = useState(false);
+  // words selected in the message box can be made bold, italic or a spoiler
+  const [marking, setMarking] = useState(false);
+  useEffect(() => {
+    // React's onSelect misses a selection made by a long press
+    const look = () => {
+      const el = box.current;
+      if (el && document.activeElement === el) setMarking(!!el.value.slice(el.selectionStart, el.selectionEnd).trim());
+    };
+    document.addEventListener('selectionchange', look, true);
+    return () => document.removeEventListener('selectionchange', look, true);
+  }, []);
+  const mark = (m: Mark) => {
+    const el = box.current;
+    if (!el) return;
+    const [from, to] = [el.selectionStart, el.selectionEnd];
+    const said = text.slice(from, to);
+    const lead = said.length - said.trimStart().length;
+    const sign = signOf(m);
+    const core = said.trim();
+    if (!core) return;
+    setText(text.slice(0, from + lead) + sign + core + sign + text.slice(from + lead + core.length));
+    setMarking(false);
+    requestAnimationFrame(() => {
+      const end = from + lead + core.length + sign.length * 2;
+      el.focus();
+      el.setSelectionRange(end, end);
+    });
+  };
   const [more, setMore] = useState<DOMRect | null>(null);
   const [list, setList] = useState<'search' | 'pinned' | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -807,7 +836,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                         onClick={() => jumpTo(m.reply!.id)}
                       >
                         <b>{m.reply.from === s.me ? 'You' : personName(personById(m.reply.from))}</b>
-                        <span>{m.reply.text}</span>
+                        <span>{plainText(m.reply.text)}</span>
                       </button>
                     )}
                     {m.image && (
@@ -967,6 +996,16 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           ))}
         </div>
       )}
+      {marking && (
+        <div className="mark-bar" role="toolbar" aria-label="The selected words" onMouseDown={(e) => e.preventDefault()}>
+          <IconButton type="button" icon="format_bold" label="Bold" onClick={() => mark('bold')} />
+          <IconButton type="button" icon="format_italic" label="Italic" onClick={() => mark('italic')} />
+          <IconButton type="button" icon="format_strikethrough" label="Struck out" onClick={() => mark('strike')} />
+          <button type="button" className="btn text small" onClick={() => mark('spoiler')}>
+            <Icon name="visibility_off" /> Spoiler
+          </button>
+        </div>
+      )}
       {editing && (
         <div className="reply-bar">
           <Icon name="edit" />
@@ -982,7 +1021,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
           <Icon name="reply" />
           <div className="body">
             <div className="small-text">Replying to {replyTo.from === s.me ? 'yourself' : personName(personById(replyTo.from))}</div>
-            <div className="secondary-text reply-bar-text">{replyTo.text || 'Picture'}</div>
+            <div className="secondary-text reply-bar-text">{plainText(replyTo.text) || 'Picture'}</div>
           </div>
           <IconButton icon="close" label="Cancel the reply" onClick={() => setReplyTo(null)} />
         </div>
@@ -1042,6 +1081,7 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
             if (e.target.value.trim()) sendTyping(withId);
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+          onBlur={() => setMarking(false)}
           onKeyDown={(e) => {
             if (emojiSuggestions.length) {
               const n = emojiSuggestions.length;

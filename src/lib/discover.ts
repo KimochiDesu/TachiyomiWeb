@@ -33,3 +33,14 @@ export function shuffle<T>(list: T[], random = Math.random): T[] {
   }
   return a;
 }
+
+/** A description without the names of the series, so that it doesn't give itself away. */
+export function withoutNames(text: string, names: (string | null | undefined)[]) {
+  const parts = names
+    // "Title: Subtitle" goes by its first half too
+    .flatMap((n) => (n ? [n, n.split(/\s*[:–—-]\s+/)[0]] : []))
+    .filter((n) => n.length > 2)
+    .sort((a, b) => b.length - a.length)
+    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return parts.length ? text.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...new Set(parts)].join('|')})(?![\\p{L}\\p{N}])`, 'giu'), '▇▇▇') : text;
+}

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,6 +74,7 @@ fun MoreScreen(
     onClickAccount: () -> Unit,
     onClickSocial: () -> Unit = {},
     onClickReport: () -> Unit = {},
+    onClickToday: () -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
 
@@ -153,6 +155,16 @@ fun MoreScreen(
             }
 
             item { HorizontalDivider() }
+
+            // Tachiyomi Web: the website's Today
+            item {
+                TextPreferenceWidget(
+                    title = "Today",
+                    subtitle = "Where you stopped, what's new and what comes out",
+                    icon = Icons.Outlined.WbSunny,
+                    onPreferenceClick = onClickToday,
+                )
+            }
 
             // SY -->
             if (!showNavUpdates) {

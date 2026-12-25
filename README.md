@@ -37,7 +37,14 @@ browser on any computer, on a tablet, or for your family, each with their own li
   pages are kept together under More → Page bookmarks, on all your devices. **All pages** shows the whole chapter as small
   pictures to jump by, and **Warm light** (Custom filter) is easier on the eyes at night. On the website the time and
   your battery can stay in the corner, **Data saver** sends smaller pages (always, or only on mobile data), and you can
-  choose **your own shortcuts** for the reader and the player (all in Settings → Reader).
+  choose **your own shortcuts** for the reader and the player (all in Settings → Reader). A **list of the chapters** opens
+  while you read, the page number can say how much **time is left** in the chapter, double pages can be moved by one, and
+  after the last chapter it says when the next one probably comes.
+- **Your library** on the website: filter by **tags** (only these, or none of these), jump to a letter **A to Z**, take back
+  a removal with **Undo**, and keep what you want next in **Up next**, in your own order (More → Up next).
+- **Ready for a trip** (More, on the website): say how long you're away and it downloads enough chapters for that. **What
+  takes the space** (Settings → Downloads) lists downloaded chapters by series, to delete what you've read.
+- **What's new** (More, on the website): the news as a list, with a short tour if you want one. It never opens by itself.
 - **Quick search** on the website (Ctrl+K, or More → Search everything): your library, pages, settings and people from one
   box, or your sources for what you typed.
 - **Your own color**: make a whole theme from any color, and series pages take the color of their cover (Settings →
@@ -51,15 +58,18 @@ browser on any computer, on a tablet, or for your family, each with their own li
   from what people recommend for the series you open most, and says which of them led to it.
 - **On a series' page** on the website: **Reviews** from AniList, with the spoilers their writers marked kept covered, and
   for anime **If you liked this**, what people who liked it recommend.
-- **Today** (More, on the website): where you stopped, what's new since yesterday, what comes out today and whose birthday
-  it is, on one page.
+- **Blind date** (Browse, on the website): a story without its name and cover; say yes to find out what it is. **Compare two
+  series** (More) puts two of them side by side.
+- **Today** (More, on the website and in the app): where you stopped, what's new since yesterday and what comes out today,
+  on one page; on the website also whose birthday it is.
 - **What can I finish?** (More, on the website): say how much time you have and see the series that fit, at your own
   reading speed. **Left behind** next to it lists what you began and stopped opening, and **Pick for me** chooses for you.
 - **Journal** and **Library check-up** (More, on the website): what you began and finished, month by month; and which of
   your manga miss chapters, went quiet or have nothing to read, with a search on your other sources.
 - **In the player** on the website: **Lines** lists everything that's said, to search and jump to, **Repeat** plays a part
   or a line again and again, **Sound** goes up to 300% and makes quiet voices clearer (not in Safari), and **Picture**
-  changes brightness, contrast and color and cuts off black bars.
+  changes brightness, contrast and color and cuts off black bars. **Skip openings** leaves openings and endings out by
+  themselves (also in the app), and **When would I be done?** in an anime's menu says when you'd finish it.
 - **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
   you watch update your list (see **Tracking** below).
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
@@ -81,6 +91,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Your year** (Statistics → Your year): the chapters and episodes of a year, the time, your longest streak, busiest month
   and top series, with a picture of it to save or send in Social. Leave any series out of the picture first. Each
   chapter or episode counts once, in the year you last opened it.
+- **When you read** (Statistics, on the website): your hours, your days of the week and your busiest day.
 - **Sequels** (More → Sequels, on the website): the new seasons, sequels, side stories and spin-offs of what you
   finished that aren't in your library, with a notification when there's a new one or an announced one starts. The server
   looks up the titles people finished on AniList once a week.
@@ -124,7 +135,8 @@ browser on any computer, on a tablet, or for your family, each with their own li
   **Guess the character** and the **Cover of the day** (Social → Games: the same cover for everyone, six tries, a streak
   to keep), forward a message, write a line about yourself, give a group a picture, and find your
   unsent drafts and where you stopped reading in each chat. Conversations show a line between days, and the time under the
-  last of a run of messages (the others on hover).
+  last of a run of messages (the others on hover). Select words you typed to make them bold, italic, struck out or a
+  spoiler; the app shows those too, and it also keeps your drafts and marks where the new messages begin.
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.

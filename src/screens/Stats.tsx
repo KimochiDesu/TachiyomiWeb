@@ -9,7 +9,7 @@ import { animePath, episodeLabel } from '../lib/anime';
 import { coverRef } from '../lib/images';
 import { mangaPath } from '../lib/routes';
 import { accountStore } from '../lib/account';
-import { onThisDay, yearOfDays } from '../lib/days';
+import { habits, onThisDay, yearOfDays } from '../lib/days';
 import { formatBytes, formatDuration } from '../lib/format';
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -62,6 +62,8 @@ export default function Stats() {
     const times = [...history.map((h) => h.lastRead), ...animeHistory.map((h) => h.lastWatched)];
     return {
       year: yearOfDays(times),
+      habits: habits(times),
+      longest: Math.max(0, ...history.map((h) => h.timeRead)),
       library: favs.length,
       completed,
       started: started.size,
@@ -106,6 +108,7 @@ export default function Stats() {
           </Card>
           <Weeks weeks={data.activity.weeks} />
           <Year weeks={data.year} />
+          {data.habits.best && <Habits {...data.habits} longest={data.longest} />}
           <OnThisDay />
           {me && (
             <div style={{ margin: '0 16px' }}>
@@ -231,6 +234,43 @@ function Year({ weeks }: { weeks: { at: number; n: number }[][] }) {
           </div>
         </div>
         <div className="muted small-text">{text}. Each chapter or episode counts on the day it was last opened.</div>
+      </div>
+    </section>
+  );
+}
+
+/** At what time of the day and on which days of the week you read and watch. */
+function Habits({ hours, weekdays, hour, weekday, best, longest }: ReturnType<typeof habits> & { longest: number }) {
+  // a Monday, for the names of the days in your language
+  const day = (i: number, style: 'long' | 'narrow') => new Date(2024, 0, 1 + i).toLocaleDateString([], { weekday: style });
+  const clock = (h: number) => new Date(2024, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+  const bars = (list: number[], label: (i: number) => string, under: (i: number) => string, text: string) => {
+    const max = Math.max(1, ...list);
+    return (
+      <div className="habit-bars" role="img" aria-label={text}>
+        {list.map((n, i) => (
+          <div key={i} title={`${label(i)}: ${n}`}>
+            <i className={n === max ? 'most' : undefined} style={{ height: `${n ? Math.max(4, (n / max) * 100) : 0}%` }} />
+            <span>{under(i)}</span>
+          </div>
+        ))}
+      </div>
+    );
+  };
+  return (
+    <section style={{ margin: '0 16px 16px' }}>
+      <div className="year-days">
+        <b>
+          Mostly around {clock(hour)}, and on a {day(weekday, 'long')}
+        </b>
+        <div className="habits">
+          {bars(hours, clock, (i) => (i % 6 ? '' : clock(i)), `By hour: most around ${clock(hour)}`)}
+          {bars(weekdays, (i) => day(i, 'long'), (i) => day(i, 'narrow'), `By day of the week: most on ${day(weekday, 'long')}`)}
+        </div>
+        <div className="muted small-text">
+          Your busiest day was {new Date(best!.at).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}, with {best!.n} chapters and episodes.
+          {longest > 60e3 && ` The longest you spent on one chapter: ${formatDuration(longest)}.`}
+        </div>
       </div>
     </section>
   );

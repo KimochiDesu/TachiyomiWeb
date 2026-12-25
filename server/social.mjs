@@ -287,6 +287,13 @@ function convPeople(key) {
 
 /** what a message looks like in a list or a notification */
 const messageText = (m) => (m.poll ? `Poll: ${m.text}` : m.text || (m.image ? 'Picture' : ''));
+/** For notifications and quotes: without the signs of **bold** and the like, and without giving a ||spoiler|| away (src/lib/marks.ts). */
+const plainText = (t) => {
+  let out = t.replace(/\|\|(?=\S)[\s\S]*?\S\|\|/g, '(spoiler)');
+  // one in another
+  for (let i = 0; i < 2; i++) out = out.replace(/(\*\*|~~|\*)(?=\S)([\s\S]*?\S)\1/g, '$2');
+  return out;
+};
 
 /** tells everyone in a conversation what changed about a message (pinned, plan, game) */
 function changed(key, msg, ...fields) {
@@ -497,7 +504,7 @@ function notifyMessage(to, other, key, message) {
       const last = (data.messages[key] ?? []).filter((m) => m.from !== to).at(-1) ?? message;
       return {
         title: shared ? (n > 1 ? titleOf(key) : `${nameOf(last.from)} · ${titleOf(key)}`) : nameOf(other),
-        body: n > 1 ? `${n} new messages` : messageText(last).slice(0, 200),
+        body: n > 1 ? `${n} new messages` : plainText(messageText(last)).slice(0, 200),
         url: `/social?tab=chat&with=${encodeURIComponent(other)}`,
         tag: `chat-${other}`,
       };
@@ -531,7 +538,7 @@ function notifyMention(to, key, message) {
       const last = (data.messages[key] ?? []).filter((m) => m.mentions?.includes(to)).at(-1) ?? message;
       return {
         title: n > 1 ? `${n} mentions in ${titleOf(key)}` : `${nameOf(last.from)} mentioned you`,
-        body: messageText(last).slice(0, 200),
+        body: plainText(messageText(last)).slice(0, 200),
         url: `/social?tab=chat&with=${encodeURIComponent(key)}`,
         tag: key === EVERYONE ? 'mention' : `mention-${key}`,
       };
@@ -1618,7 +1625,7 @@ export async function handleSocial(req, res, path) {
       if (typeof b.replyTo === 'string') {
         const orig = list.find((x) => x.id === b.replyTo);
         if (!orig) return send(res, 404, { error: 'The message you replied to is gone' });
-        message.reply = { id: orig.id, from: orig.from, text: messageText(orig).slice(0, 200) };
+        message.reply = { id: orig.id, from: orig.from, text: plainText(messageText(orig)).slice(0, 200) };
       }
       post(me, to, message);
       // the title of the cover on show?

@@ -47,6 +47,11 @@ object AnimePicks {
         get() = prefs.getBoolean("autoplay", true)
         set(value) = prefs.edit().putBoolean("autoplay", value).apply()
 
+    /** Openings and endings are left out by themselves, where their times are known. */
+    var autoSkip: Boolean
+        get() = prefs.getBoolean("autoSkip", false)
+        set(value) = prefs.edit().putBoolean("autoSkip", value).apply()
+
     var speed: Float
         get() = prefs.getFloat("speed", 1f)
         set(value) = prefs.edit().putFloat("speed", value).apply()

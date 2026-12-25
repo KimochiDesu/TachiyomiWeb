@@ -10,6 +10,7 @@ import { imageUrl, lastSeenText, personById, personName, reportUser, setStatus, 
 import { Avatar } from '../screens/AccountSettings';
 import { EmojiGlyph } from './EmojiPicker';
 import { rememberEmoji } from '../lib/emoji';
+import { parseMarks, type Marked } from '../lib/marks';
 import { Badges } from './Badges';
 import { PersonNote } from './PersonNote';
 
@@ -205,7 +206,38 @@ export function ReportDialog() {
  * A message's text: the server's own :emojis: as pictures and, in Everyone, the @names of people on the server as
  * mentions (yours stand out more).
  */
-export function RichText({ text, me, mentions, jumbo }: { text: string; me: string; mentions: boolean; jumbo?: boolean }) {
+export function RichText(props: { text: string; me: string; mentions: boolean; jumbo?: boolean }) {
+  const show = (list: Marked[]): React.ReactNode =>
+    list.map((x, i) => {
+      if (typeof x === 'string') return <Words key={i} {...props} text={x} />;
+      const inside = show(x.of);
+      if (x.mark === 'spoiler') return <Spoiler key={i}>{inside}</Spoiler>;
+      const Tag = x.mark === 'bold' ? 'b' : x.mark === 'italic' ? 'em' : 's';
+      return <Tag key={i}>{inside}</Tag>;
+    });
+  return <>{show(parseMarks(props.text))}</>;
+}
+
+/** Covered until it's tapped. */
+function Spoiler({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (open) return <span className="spoiler open">{children}</span>;
+  return (
+    <button
+      type="button"
+      className="spoiler"
+      aria-label="Spoiler: show it"
+      onClick={(e) => {
+        e.stopPropagation();
+        setOpen(true);
+      }}
+    >
+      <span aria-hidden="true">{children}</span>
+    </button>
+  );
+}
+
+function Words({ text, me, mentions, jumbo }: { text: string; me: string; mentions: boolean; jumbo?: boolean }) {
   const s = useSocial();
   const parts: React.ReactNode[] = [];
   const re = /(^|[^\w@])@([a-z0-9][a-z0-9_-]{0,31})(?![\w-])|:([a-z0-9_]{2,32}):/gi;

@@ -17,5 +17,5 @@ export function useProgressive(total: number, reset: unknown, step = 60) {
     io.observe(el);
     return () => io.disconnect();
   }, [more, step, shown]);
-  return { shown: Math.min(shown, total), sentinel };
+  return { shown: Math.min(shown, total), sentinel, atLeast: (n: number) => setShown((s) => Math.max(s, n)) };
 }

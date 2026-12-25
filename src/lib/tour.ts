@@ -1,0 +1,36 @@
+// What's new, step by step. Nobody has to take it: it never opens by itself, and closing it ends it.
+import { createStore } from './store';
+
+export interface Step {
+  title: string;
+  text: string;
+  icon: string;
+  /** the page it's shown on; none: wherever you are */
+  to?: string;
+  /** what's pointed at there */
+  at?: string;
+}
+
+/** Which news this is: More marks it until it was opened once. */
+export const NEWS = '2026-12';
+
+export const STEPS: Step[] = [
+  { icon: 'filter_list', title: 'Tags, and A to Z', text: 'Filter by tag: tap once for only these, twice to leave them out. A long library sorted by name has letters at its side.', to: '/library', at: 'main button[aria-label="Filter"]' },
+  { icon: 'chrome_reader_mode', title: 'New in the reader', text: 'Open the menu while you read: a list of the chapters, and with double pages a button to move the pairs by one page. Settings can show the time left in the chapter.' },
+  { icon: 'low_priority', title: 'Up next', text: 'Put what you want to read next in a list, in your order. The reader shows it when you have caught up with a series.', to: '/more/next' },
+  { icon: 'luggage', title: 'Ready for a trip', text: 'Say how long you are away, and it downloads enough chapters for that.', to: '/more/trip' },
+  { icon: 'fast_forward', title: 'No more openings', text: 'Under the video, turn on Skip openings: they are left out by themselves, and Undo brings one back. The menu of an anime tells you when you would be done with it.' },
+  { icon: 'redeem', title: 'Blind date', text: 'A story without its name and cover. Say yes to find out what it is.', to: '/browse', at: 'main button[aria-label="Blind date"]' },
+  { icon: 'query_stats', title: 'When you read', text: 'Your hours and days, and your busiest day, are in Statistics.', to: '/more/stats', at: '.habits' },
+  { icon: 'format_bold', title: 'Bold and spoilers', text: 'In a chat, select words you typed to make them bold or hide them as a spoiler.', to: '/social?tab=chat&with=everyone', at: '.chat-input textarea' },
+];
+
+/** the step it's at; null: closed */
+export const tourStore = createStore<number | null>(null);
+
+const KEY = 'tour:seen';
+export const newsStore = createStore(localStorage.getItem(KEY) !== NEWS);
+export function seenNews() {
+  localStorage.setItem(KEY, NEWS);
+  newsStore.set(false);
+}

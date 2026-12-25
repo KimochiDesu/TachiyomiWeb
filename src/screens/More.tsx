@@ -5,6 +5,7 @@ import { Icon, Switch } from '../components/ui';
 import { db } from '../db';
 import { setSettings, useSettings } from '../settings';
 import { accountStore } from '../lib/account';
+import { newsStore } from '../lib/tour';
 import { useVersionInfo } from '../lib/version';
 import { Avatar } from './AccountSettings';
 
@@ -22,6 +23,7 @@ export default function More() {
   const st = useSettings();
   const { me, admin } = accountStore.use();
   const [version] = useVersionInfo();
+  const news = newsStore.use();
   const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading', 'error').count(), []) ?? 0;
   const item = (icon: string, label: string, to: string, sub?: string) => (
     <div className="row" onClick={() => nav(to)}>
@@ -85,14 +87,18 @@ export default function More() {
         <Switch label="Incognito mode" checked={st.incognito} onChange={(v) => setSettings({ incognito: v })} />
       </div>
       <div className="divider" />
+      {item('tour', news ? "What's new · New" : "What's new", '/more/new', 'A list, and a short tour if you want one')}
       {item('wb_sunny', 'Today', '/more/today', 'Where you stopped, what’s new and what comes out')}
+      {item('low_priority', 'Up next', '/more/next', 'What you want to read and watch next, in your order')}
       {item('download', 'Download queue', '/more/downloads', queued ? `${queued} remaining` : undefined)}
       {item('label', 'Categories', '/more/categories')}
       {item('photo_library', 'Page bookmarks', '/more/pages')}
       {item('query_stats', 'Statistics', '/more/stats')}
       {item('hourglass_bottom', 'What can I finish?', '/more/finish', 'What fits in the time you have, series you left behind, or one picked for you')}
+      {item('luggage', 'Ready for a trip', '/more/trip', 'Enough chapters for a journey without a connection')}
       {item('auto_stories', 'Journal', '/more/journal', 'What you began and finished, month by month')}
       {item('fact_check', 'Library check-up', '/more/checkup', 'Missing chapters, and series that went quiet')}
+      {item('compare_arrows', 'Compare two series', '/more/compare')}
       {me && item('next_plan', 'Sequels and anime', '/more/sequels', 'What follows what you finished, and the anime of your manga')}
       {item('settings_backup_restore', 'Data and storage', '/more/settings/data')}
       {me && admin && item('admin_panel_settings', 'Admin', '/more/admin', 'Server, accounts, invite links, extension updates')}

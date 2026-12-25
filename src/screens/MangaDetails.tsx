@@ -16,6 +16,7 @@ import {
   type Manga,
 } from '../db';
 import { deleteDownloads, enqueueDownloads } from '../lib/downloads';
+import { toggleUpNext } from '../lib/upNext';
 import { chapterNumberText, formatDate } from '../lib/format';
 import { useCoverColor } from '../lib/coverColor';
 import { coverRef, useImageSrc } from '../lib/images';
@@ -190,6 +191,7 @@ export default function MangaDetails() {
                   { label: 'Download unread', icon: 'download', onClick: () => download(unreadNotDl), hidden: manga.sourceId === '0' },
                   { label: 'Download all', icon: 'download_for_offline', onClick: () => download(order.filter((c) => !downloaded?.has(c.id))), hidden: manga.sourceId === '0' },
                   { label: 'Delete downloaded chapters', icon: 'delete', onClick: () => deleteDownloads(order.map((c) => c.id)), hidden: manga.sourceId === '0' },
+                  { label: manga.queued ? 'Take off Up next' : 'Add to Up next', icon: 'low_priority', onClick: () => toggleUpNext('manga', manga.id, manga.queued), hidden: !manga.favorite },
                   { label: 'Edit categories', icon: 'label', onClick: () => setDialog('categories'), hidden: !manga.favorite },
                   { label: 'Migrate', icon: 'swap_horiz', onClick: () => nav(`/migrate/${encodeURIComponent(manga.id)}`), hidden: !manga.favorite },
                   { label: 'Edit info', icon: 'edit', onClick: () => setDialog('edit') },

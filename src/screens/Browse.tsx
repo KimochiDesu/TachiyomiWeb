@@ -84,6 +84,7 @@ export default function Browse() {
                 />
               )}
               {tab === 'sources' && <IconButton icon="trending_up" label="Charts" onClick={() => nav(`/browse/charts${anime ? '?kind=anime' : ''}`)} />}
+              {tab === 'sources' && <IconButton icon="redeem" label="Blind date" onClick={() => nav(`/browse/blind${anime ? '?kind=anime' : ''}`)} />}
               {tab === 'sources' && <IconButton icon="mood" label="Find by mood" onClick={() => nav(`/browse/mood${anime ? '?kind=anime' : ''}`)} />}
               {(tab === 'sources' || tab === 'extensions') && <IconButton icon="translate" label="Languages" onClick={() => setLangDialog(true)} />}
             </>

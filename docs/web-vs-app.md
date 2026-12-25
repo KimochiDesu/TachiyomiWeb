@@ -40,7 +40,15 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Charts (also by year, hidden gems, short and finished), made for you, reviews, everything else a studio made | Yes | No |
 | Recommendations for an anime | Yes | No |
 | What can I finish?, series left behind, pick for me | Yes | No |
-| Today, journal, library check-up | Yes | No |
+| Today (where you stopped, what's new, what comes out) | Yes | Yes (More → Today) |
+| Journal, library check-up | Yes | No |
+| List of the chapters while you read, time left in the chapter, when the next one probably comes | Yes | No |
+| Move double pages by one | Yes | Yes |
+| Filter the library by tags | Yes | By searching for them |
+| Letters A to Z beside the library, Undo after removing a series | Yes | No |
+| Up next, ready for a trip, what takes the space | Yes | No |
+| Blind date, compare two series, when you read | Yes | No |
+| What's new, with a tour if you want it | Yes | No |
 | Release dates as a file for your calendar app | Yes | No |
 | TV mode (remote or gamepad), a speed kept for each show | Yes | No |
 | Cover of the day, quiet hours for notifications | Yes | Quiet hours count for the app too |
@@ -60,6 +68,8 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Your own subtitle file | Yes | No |
 | All the lines to search, repeat a part, louder sound and clearer voices | Yes | No |
 | Brightness, contrast and color of the picture, no black bars | Yes | No |
+| Openings and endings skipped by themselves | Yes (**Skip openings**) | Yes (a switch in the player) |
+| When would I be done with this anime? | Yes | No |
 | Find an anime from a screenshot (trace.moe) | Yes | No |
 | Touch controls (brightness, volume, skip, hold for 2×) | Yes (swipes in full screen only; brightness darkens the picture), and keyboard shortcuts | Yes |
 | Downloads | No | Yes |
@@ -92,7 +102,9 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Group chats, editing a sent message | Yes | Yes |
 | Cover scoreboard, favorites on profiles | Yes | Yes |
 | Guess the character, group pictures, a line about yourself | Yes | No |
-| Forwarding, drafts, the "New messages" line | Yes | No |
+| Drafts, the "New messages" line | Yes | Yes |
+| Forwarding | Yes | No |
+| Bold, italic, struck out and spoilers in messages | Yes | Shows them |
 | Announcements from admins | Yes | Shows them; write them on the website |
 | @mentions in Everyone | Yes | Yes |
 | Delete your own message | Yes | Yes |

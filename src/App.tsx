@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Hotkeys } from './components/Hotkeys';
 import { QuickSearch } from './components/QuickSearch';
+import { Tour } from './components/Tour';
 import { TvMode } from './components/TvMode';
 import { Icon, SnackbarHost, Spinner } from './components/ui';
 import { db } from './db';
@@ -62,6 +63,12 @@ const Charts = lazy(() => import('./screens/Charts'));
 const Leftovers = lazy(() => import('./screens/Leftovers'));
 const Today = lazy(() => import('./screens/Today'));
 const Journal = lazy(() => import('./screens/Journal'));
+const News = lazy(() => import('./screens/News'));
+const Trip = lazy(() => import('./screens/Trip'));
+const UpNextScreen = lazy(() => import('./screens/UpNextScreen'));
+const StorageUse = lazy(() => import('./screens/StorageUse'));
+const Compare = lazy(() => import('./screens/Compare'));
+const BlindDate = lazy(() => import('./screens/BlindDate'));
 const Checkup = lazy(() => import('./screens/Checkup'));
 
 const TABS = [
@@ -183,6 +190,12 @@ export default function App() {
           <Route path="/more/today" element={<Today />} />
           <Route path="/more/journal" element={<Journal />} />
           <Route path="/more/checkup" element={<Checkup />} />
+          <Route path="/more/new" element={<News />} />
+          <Route path="/more/trip" element={<Trip />} />
+          <Route path="/more/next" element={<UpNextScreen />} />
+          <Route path="/more/storage" element={<StorageUse />} />
+          <Route path="/more/compare" element={<Compare />} />
+          <Route path="/browse/blind" element={<BlindDate />} />
           <Route path="/more/import-list" element={<ImportList />} />
           <Route path="/more/report" element={<ReportProblem />} />
           <Route path="/more/pages" element={<PageMarks />} />
@@ -202,6 +215,7 @@ export default function App() {
       <Hotkeys />
       <TvMode />
       <QuickSearch />
+      <Tour />
     </div>
   );
 }

@@ -229,8 +229,10 @@
 .reader-actions {
   display: flex;
   justify-content: space-around;
-  max-width: 480px;
+  max-width: 560px;
   margin: 4px auto 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 /* where one chapter ends and the next begins in the joined webtoon view */
@@ -251,4 +253,35 @@
   z-index: 1;
   pointer-events: none;
   mix-blend-mode: multiply;
+}
+
+.caught-up {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+}
+.caught-up-next {
+  display: flex;
+  gap: 12px;
+}
+.caught-up-next a {
+  width: 92px;
+  color: inherit;
+}
+.caught-up-next span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 4px;
+}
+/* all of them fit on a phone */
+@media (max-width: 480px) {
+  .reader-actions .icon-btn {
+    flex: 0 1 44px;
+    min-width: 34px;
+    padding-inline: 0;
+  }
 }

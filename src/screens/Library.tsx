@@ -1,11 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { CategoryPickerDialog, MangaCard, MangaGrid, type CardBadge } from '../components/manga';
 import {
   CheckRow,
   Dialog,
   Empty,
+  Icon,
   IconButton,
   OverflowMenu,
   RadioRow,
@@ -21,12 +23,15 @@ import {
 import { db, displayTitle, MangaStatus, STATUS_LABEL, type TriState } from '../db';
 import { deleteDownloads, enqueueDownloads } from '../lib/downloads';
 import { coverRef } from '../lib/images';
-import { cancelLibraryUpdate, libraryUpdate, markMangaRead, nextUnread, repairCover, setMangaCategories, updateLibrary } from '../lib/library';
+import { cancelLibraryUpdate, libraryUpdate, markMangaRead, nextUnread, removeFromLibrary, repairCover, setMangaCategories, updateLibrary } from '../lib/library';
 import { entryChapters, useLibrary, type LibraryEntry } from '../lib/libraryData';
 import { mangaPath, readerPath } from '../lib/routes';
 import { toast } from '../lib/store';
 import { accountStore } from '../lib/account';
 import { seriesOf } from '../lib/social';
+import { LetterStrip } from '../components/LetterStrip';
+import { firstOfLetters, fitsTags, tagsOf } from '../lib/shelf';
+import { setPlace } from '../lib/upNext';
 import { ShareDialog } from '../components/ShareDialog';
 import { useProgressive } from '../lib/useProgressive';
 import { setSettings, useSettings, type LibrarySort, type Settings } from '../settings';
@@ -84,6 +89,7 @@ export default function Library() {
       if (!tri(st.filterStarted, e.started)) return false;
       if (!tri(st.filterBookmarked, e.bookmarks > 0)) return false;
       if (!tri(st.filterCompleted, (m.custom?.status ?? m.status) === MangaStatus.Completed)) return false;
+      if (!fitsTags(m.custom?.genres ?? m.genres, st.filterTags)) return false;
       if (q) {
         const hay = [displayTitle(m), m.title, m.author, m.artist, ...(m.custom?.genres ?? m.genres), sourceName(m.sourceId)]
           .filter(Boolean)
@@ -166,6 +172,17 @@ export default function Library() {
 
   const current = groups.find((g) => g.key === tab) ?? groups[0];
   const progressive = useProgressive(current?.entries.length ?? 0, `${current?.key}|${query}|${st.librarySort}|${st.displayMode}`);
+  const gridBox = useRef<HTMLDivElement>(null);
+  const letters = useMemo(
+    () => (st.letters && st.librarySort === 'alpha' && (current?.entries.length ?? 0) >= 40 ? firstOfLetters(current!.entries.map((e) => displayTitle(e.manga))) : []),
+    [st.letters, st.librarySort, current],
+  );
+  const goTo = (index: number) => {
+    // a long library is drawn bit by bit: up to there first
+    flushSync(() => progressive.atLeast(index + 60));
+    const el = gridBox.current?.firstElementChild?.children[index];
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (showTabs ? 120 : 72) });
+  };
   const showTabs = st.showCategoryTabs && groups.length > 1;
   const selecting = selected.size > 0;
   const total = library?.length ?? 0;
@@ -197,7 +214,7 @@ export default function Library() {
     return out;
   };
 
-  const anyFilter = st.filterDownloaded || st.filterUnread || st.filterStarted || st.filterBookmarked || st.filterCompleted;
+  const anyFilter = st.filterDownloaded || st.filterUnread || st.filterStarted || st.filterBookmarked || st.filterCompleted || Object.keys(st.filterTags).length > 0;
 
   return (
     <div>
@@ -306,6 +323,7 @@ export default function Library() {
         <Empty message={query ? 'No matches found in your library.' : anyFilter ? 'No matches for the current filters.' : 'This category is empty.'} />
       ) : (
         <>
+        <div ref={gridBox} className={letters.length ? 'has-letters' : undefined}>
         <MangaGrid mode={st.displayMode} columns={st.columns}>
           {current.entries.slice(0, progressive.shown).map((e) => {
             return (
@@ -333,6 +351,8 @@ export default function Library() {
             );
           })}
         </MangaGrid>
+        </div>
+        {letters.length > 0 && !selecting && <LetterStrip letters={letters} onGo={goTo} />}
         <div ref={progressive.sentinel} />
         </>
       )}
@@ -363,6 +383,17 @@ export default function Library() {
               const ch = (await Promise.all(selectedEntries().map((e) => entryChapters(e.manga)))).flat().filter((c) => !c.read);
               await enqueueDownloads(ch);
               toast(`Queued ${ch.length} chapters`);
+              setSelected(new Set());
+            }}
+          />
+          <IconButton
+            icon="low_priority"
+            label="Add to Up next"
+            onClick={async () => {
+              const at = Date.now();
+              const add = selectedEntries().filter((e) => !e.manga.queued);
+              await Promise.all(add.map((e, i) => setPlace('manga', e.manga.id, at + i)));
+              toast(add.length ? 'Added to Up next: see More' : 'Already in Up next');
               setSelected(new Set());
             }}
           />
@@ -413,16 +444,12 @@ export default function Library() {
           onConfirm={async (removeFav, removeDl) => {
             const entries = selectedEntries();
             if (removeDl) await deleteDownloads((await Promise.all(entries.map((e) => entryChapters(e.manga)))).flat().map((c) => c.id));
-            if (removeFav) {
-              await db.transaction('rw', db.manga, async () => {
-                for (const e of entries) await db.manga.update(e.manga.id, { favorite: 0, categories: [] });
-              });
-            }
+            if (removeFav) await removeFromLibrary(entries.map((e) => e.manga));
             setSelected(new Set());
           }}
         />
       )}
-      {sheet && <LibrarySheet st={st} onClose={() => setSheet(false)} />}
+      {sheet && <LibrarySheet st={st} tags={tagsOf((library ?? []).map((e) => e.manga.custom?.genres ?? e.manga.genres))} onClose={() => setSheet(false)} />}
     </div>
   );
 }
@@ -461,9 +488,17 @@ function DeleteDialog({ count, onClose, onConfirm }: { count: number; onClose: (
   );
 }
 
-function LibrarySheet({ st, onClose }: { st: Settings; onClose: () => void }) {
+function LibrarySheet({ st, tags, onClose }: { st: Settings; tags: { tag: string; n: number }[]; onClose: () => void }) {
   const [tab, setTab] = useState<'filter' | 'sort' | 'display'>('filter');
   const set = (p: Partial<Settings>) => setSettings(p);
+  const [allTags, setAllTags] = useState(false);
+  // on: only these, once more: none of these, and off again
+  const nextTag = (tag: string) => {
+    const k = tag.toLowerCase();
+    const { [k]: now, ...rest } = st.filterTags;
+    set({ filterTags: now === 2 ? rest : { ...rest, [k]: now ? 2 : 1 } });
+  };
+  const chosen = (t: { tag: string }) => st.filterTags[t.tag.toLowerCase()];
   return (
     <Sheet
       onClose={onClose}
@@ -487,6 +522,37 @@ function LibrarySheet({ st, onClose }: { st: Settings; onClose: () => void }) {
           <TriRow label="Started" value={st.filterStarted} onChange={(v) => set({ filterStarted: v })} />
           <TriRow label="Bookmarked" value={st.filterBookmarked} onChange={(v) => set({ filterBookmarked: v })} />
           <TriRow label="Completed" value={st.filterCompleted} onChange={(v) => set({ filterCompleted: v })} />
+          {tags.length > 0 && (
+            <>
+              <div className="list-header" style={{ display: 'flex', alignItems: 'center' }}>
+                <span style={{ flex: 1 }}>Tags</span>
+                {Object.keys(st.filterTags).length > 0 && (
+                  <button className="btn text small" onClick={() => set({ filterTags: {} })}>
+                    Clear
+                  </button>
+                )}
+              </div>
+              <div className="chip-row" style={{ flexWrap: 'wrap' }}>
+                {tags
+                  .filter((t, i) => allTags || i < 18 || chosen(t))
+                  .map((t) => (
+                    <button key={t.tag} className={`chip${chosen(t) === 1 ? ' selected' : chosen(t) === 2 ? ' excluded' : ''}`} aria-label={`${t.tag}: ${chosen(t) === 1 ? 'only these' : chosen(t) === 2 ? 'left out' : 'any'}`} onClick={() => nextTag(t.tag)}>
+                      {chosen(t) === 1 && <Icon name="check" />}
+                      {chosen(t) === 2 && <Icon name="block" />}
+                      {t.tag} <span className="muted small-text">{t.n}</span>
+                    </button>
+                  ))}
+                {tags.length > 18 && (
+                  <button className="chip" onClick={() => setAllTags(!allTags)}>
+                    <Icon name={allTags ? 'expand_less' : 'expand_more'} /> {allTags ? 'Fewer' : `All ${tags.length}`}
+                  </button>
+                )}
+              </div>
+              <p className="muted small-text" style={{ padding: '0 16px 8px', margin: 0 }}>
+                Tap once for only these, twice to leave them out.
+              </p>
+            </>
+          )}
         </>
       )}
       {tab === 'sort' && (
@@ -549,6 +615,7 @@ function LibrarySheet({ st, onClose }: { st: Settings; onClose: () => void }) {
           <SwitchRow label="Show continue reading button" value={st.continueReadingButton} onChange={(v) => set({ continueReadingButton: v })} />
           <SwitchRow label="Show category tabs" value={st.showCategoryTabs} onChange={(v) => set({ showCategoryTabs: v })} />
           <SwitchRow label="Show number of items" value={st.showItemCount} onChange={(v) => set({ showItemCount: v })} />
+          <SwitchRow label="Letters at the side" sub="To jump to a name, when sorted by name" value={st.letters} onChange={(v) => set({ letters: v })} />
         </>
       )}
     </Sheet>

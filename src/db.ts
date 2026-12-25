@@ -75,6 +75,8 @@ export interface Manga {
   custom?: CustomInfo;
   merged?: string[]; // SY merged entries: ids of other manga whose chapters are shown here
   notes?: string;
+  /** its place in Up next; 0 or none: not in it */
+  queued?: number;
 }
 
 export interface Chapter {
@@ -141,6 +143,8 @@ export interface Anime {
   categories: number[];
   /** newest first, or oldest first */
   episodeOrder?: 'desc' | 'asc';
+  /** its place in Up next; 0 or none: not in it */
+  queued?: number;
 }
 
 export interface Episode {

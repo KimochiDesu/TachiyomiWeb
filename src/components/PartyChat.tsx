@@ -1,3 +1,4 @@
+import { RichText } from './SocialBits';
 import { useEffect, useRef, useState } from 'react';
 import { onPartyEvent, personById, personName, sendPartyChat, socialStore, type Message } from '../lib/social';
 import { errorMessage, toast } from '../lib/store';
@@ -47,7 +48,7 @@ export function PartyChat({ partyId }: { partyId: string }) {
         {!messages.length && <div className="muted small-text">Say something to the people watching with you.</div>}
         {messages.map((m) => (
           <div key={m.id} className={`party-chat-msg${m.from === me ? ' mine' : ''}`}>
-            <b>{m.from === me ? 'You' : personName(personById(m.from))}</b> {m.text}
+            <b>{m.from === me ? 'You' : personName(personById(m.from))}</b> <RichText text={m.text} me={me} mentions={false} />
           </div>
         ))}
       </div>

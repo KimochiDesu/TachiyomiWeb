@@ -438,6 +438,7 @@ function ReaderSettings() {
         ]}
       />
       {sw('Show page number', 'showPageNumber')}
+      {sw('Show the time left in the chapter', 'readerTimeLeft', 'Beside the page number, from how long your pages usually take')}
       {sw('Show the time and the battery', 'readerClock', "In the corner while you read. Some browsers don't tell the battery")}
       <ListPref
         title="Data saver: smaller pages"
@@ -514,10 +515,12 @@ function ReaderSettings() {
 
 function DownloadSettings() {
   const st = useSettings();
+  const nav = useNavigate();
   const usage = useStorage();
   return (
     <>
       <Pref title="Storage" sub={usage ? `${formatBytes(usage.usage)} used of ${formatBytes(usage.quota)} available to this site` : 'Calculating…'} icon="storage" />
+      <Pref title="What takes the space" sub="Downloaded chapters by series, to delete what you've read" onClick={() => nav('/more/storage')} icon="hard_drive" />
       <Header>Delete chapters</Header>
       <SwitchRow label="After marked as read" value={st.removeAfterRead} onChange={(v) => setSettings({ removeAfterRead: v })} />
       <Header>Auto-download</Header>

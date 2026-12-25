@@ -332,6 +332,20 @@ export async function updateChapterSettings(manga: Manga, patch: Partial<Chapter
   await db.manga.update(manga.id, { chapterSettings: { ...(manga.chapterSettings ?? DEFAULT_CHAPTER_SETTINGS), ...patch } });
 }
 
+/** Takes series out of the library, and offers to put them back as they were. */
+export async function removeFromLibrary(list: Manga[]) {
+  await db.transaction('rw', db.manga, async () => {
+    for (const m of list) await db.manga.update(m.id, { favorite: 0, categories: [] });
+  });
+  toast(list.length === 1 ? 'Removed from library' : `Removed ${list.length} series`, {
+    label: 'Undo',
+    run: () =>
+      void db.transaction('rw', db.manga, async () => {
+        for (const m of list) await db.manga.update(m.id, { favorite: 1, categories: m.categories, dateAdded: m.dateAdded });
+      }),
+  });
+}
+
 /** Remove everything about non-library manga (Settings → Data → Clear database). */
 export async function clearNonLibrary(): Promise<number> {
   const victims = await db.manga.where('favorite').equals(0).primaryKeys();

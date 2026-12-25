@@ -35,6 +35,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -118,6 +119,7 @@ import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.anime.TwMarks
 import eu.kanade.tachiyomi.data.anime.TwSocial
 import eu.kanade.tachiyomi.ui.anime.player.AnimePlayerActivity
 import eu.kanade.tachiyomi.util.system.toast
@@ -127,6 +129,8 @@ import androidx.compose.foundation.text.appendInlineContent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 /** Tachiyomi Web: what people on your server shared with you, watch parties you're invited to, and chat. */
 /** [inTab]: shown as the Social bottom tab, so without a back arrow. */
@@ -675,8 +679,11 @@ internal fun richText(
             ) { SocialImage(e.image, Modifier.fillMaxSize()) }
         }
     }
-    val body = remember(text, people, me, inline) {
-        androidx.compose.ui.text.buildAnnotatedString {
+    val spoilerBg = MaterialTheme.colorScheme.onSurfaceVariant
+    val spoilerFg = MaterialTheme.colorScheme.surface
+    var revealed by remember(text) { mutableStateOf(false) }
+    val body = remember(text, people, me, inline, revealed, primary, spoilerBg) {
+        fun androidx.compose.ui.text.AnnotatedString.Builder.words(text: String) {
             var last = 0
             for (hit in RICH.findAll(text)) {
                 val custom = hit.groups[3]
@@ -702,6 +709,26 @@ internal fun richText(
             }
             append(text.substring(last))
         }
+        fun androidx.compose.ui.text.AnnotatedString.Builder.parts(list: List<TwMarks.Part>) {
+            for (p in list) {
+                when (p) {
+                    is TwMarks.Words -> words(p.text)
+                    is TwMarks.Marked -> when (p.mark) {
+                        TwMarks.Mark.Bold -> withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)) { parts(p.of) }
+                        TwMarks.Mark.Italic -> withStyle(androidx.compose.ui.text.SpanStyle(fontStyle = FontStyle.Italic)) { parts(p.of) }
+                        TwMarks.Mark.Strike -> withStyle(androidx.compose.ui.text.SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)) { parts(p.of) }
+                        TwMarks.Mark.Spoiler -> if (revealed) {
+                            withStyle(androidx.compose.ui.text.SpanStyle(background = spoilerBg.copy(alpha = 0.2f))) { parts(p.of) }
+                        } else {
+                            withLink(androidx.compose.ui.text.LinkAnnotation.Clickable("spoiler") { revealed = true }) {
+                                withStyle(androidx.compose.ui.text.SpanStyle(color = spoilerFg, background = spoilerBg)) { append(" Spoiler, tap to show ") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        androidx.compose.ui.text.buildAnnotatedString { parts(TwMarks.parse(text)) }
     }
     return body to inline
 }
@@ -751,6 +778,7 @@ private fun SocialChatList(s: TwSocial.Snapshot, open: (String) -> Unit) {
         compareBy<TwSocial.Person>({ !it.online }, { -(conv(it.id)?.last?.at ?: 0L) }, { it.name.lowercase() }),
     )
     fun preview(m: TwSocial.Message) = "${if (m.from == s.me) "You" else TwSocial.name(m.from)}: ${m.preview}"
+    fun draft(with: String) = SocialDrafts.get(with).takeIf { it.isNotBlank() }?.let { "Draft: ${it.trim()}" }
     var newGroup by remember { mutableStateOf(false) }
     var scores by remember { mutableStateOf(false) }
     if (newGroup) NewGroupDialog(onDismiss = { newGroup = false }, onMade = open)
@@ -769,7 +797,7 @@ private fun SocialChatList(s: TwSocial.Snapshot, open: (String) -> Unit) {
         }
         item(key = TwSocial.EVERYONE) {
             ChatRow(
-                "Everyone", conv(TwSocial.EVERYONE)?.last?.let(::preview) ?: "Everyone on this server",
+                "Everyone", draft(TwSocial.EVERYONE) ?: conv(TwSocial.EVERYONE)?.last?.let(::preview) ?: "Everyone on this server",
                 conv(TwSocial.EVERYONE)?.unread ?: 0, TwSocial.EVERYONE in s.mutes, person = null, mentions = conv(TwSocial.EVERYONE)?.mentions ?: 0,
                 onClick = { open(TwSocial.EVERYONE) },
                 onMute = { m -> scope.launch { runCatching { TwSocial.setMuted(TwSocial.EVERYONE, m) }.onFailure { context.toast(it.message ?: "Couldn't change it") } } },
@@ -777,7 +805,7 @@ private fun SocialChatList(s: TwSocial.Snapshot, open: (String) -> Unit) {
         }
         items(s.groups.orEmpty().sortedWith(compareBy({ -(conv(it.id)?.last?.at ?: 0L) }, { it.name.lowercase() })), key = { it.id }) { g ->
             ChatRow(
-                g.name, conv(g.id)?.last?.let(::preview) ?: "${g.members.size} people",
+                g.name, draft(g.id) ?: conv(g.id)?.last?.let(::preview) ?: "${g.members.size} people",
                 conv(g.id)?.unread ?: 0, g.id in s.mutes, person = null, mentions = conv(g.id)?.mentions ?: 0,
                 onClick = { open(g.id) },
                 onMute = { m -> scope.launch { runCatching { TwSocial.setMuted(g.id, m) }.onFailure { context.toast(it.message ?: "Couldn't change it") } } },
@@ -785,7 +813,7 @@ private fun SocialChatList(s: TwSocial.Snapshot, open: (String) -> Unit) {
         }
         items(others, key = { it.id }) { p ->
             ChatRow(
-                p.name, s.typing[p.id]?.takeIf { it.second > System.currentTimeMillis() }?.let { "typing…" } ?: conv(p.id)?.last?.let(::preview) ?: TwSocial.lastSeenText(p),
+                p.name, s.typing[p.id]?.takeIf { it.second > System.currentTimeMillis() }?.let { "typing…" } ?: draft(p.id) ?: conv(p.id)?.last?.let(::preview) ?: TwSocial.lastSeenText(p),
                 conv(p.id)?.unread ?: 0, p.id in s.mutes, person = p,
                 onClick = { open(p.id) },
                 onMute = { m -> scope.launch { runCatching { TwSocial.setMuted(p.id, m) }.onFailure { context.toast(it.message ?: "Couldn't change it") } } },
@@ -795,6 +823,14 @@ private fun SocialChatList(s: TwSocial.Snapshot, open: (String) -> Unit) {
             item { Text("You're the only account on this server.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
+}
+
+/** What was typed in each chat and not sent, kept on this phone for each account. */
+private object SocialDrafts {
+    private val prefs by lazy { Injekt.get<android.app.Application>().getSharedPreferences("social_drafts", android.content.Context.MODE_PRIVATE) }
+    private fun key(with: String) = "${Injekt.get<eu.kanade.domain.sync.SyncPreferences>().accountName.get()}/$with"
+    fun get(with: String): String = prefs.getString(key(with), "").orEmpty()
+    fun set(with: String, text: String) = prefs.edit().apply { if (text.isBlank()) remove(key(with)) else putString(key(with), text) }.apply()
 }
 
 @Composable
@@ -870,7 +906,10 @@ class SocialChatScreen(private val with: String) : Screen() {
         // who can be @mentioned: they're all in it
         val among = if (group != null) s.people.filter { it.id in group.members } else s.people
         var info by remember { mutableStateOf(false) }
-        var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
+        var field by remember {
+            val draft = SocialDrafts.get(with)
+            mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length)))
+        }
         val text = field.text
         var sending by remember { mutableStateOf(false) }
         // @mentions in Everyone and groups: who matches what's typed after the @ before the cursor
@@ -902,6 +941,10 @@ class SocialChatScreen(private val with: String) : Screen() {
         var replying by remember { mutableStateOf<TwSocial.Message?>(null) }
         // the message of yours being changed
         var editing by remember { mutableStateOf<TwSocial.Message?>(null) }
+        // what you were typing is still there when you come back
+        LaunchedEffect(text, editing == null) { if (editing == null) SocialDrafts.set(with, text) }
+        // the first message you hadn't read when you came
+        var firstNew by remember { mutableStateOf<String?>(null) }
         // a message jumped to from its answer, lit up for a moment
         var flash by remember { mutableStateOf<String?>(null) }
         var picker by remember { mutableStateOf(false) }
@@ -941,7 +984,15 @@ class SocialChatScreen(private val with: String) : Screen() {
         WhileOnScreen(
             {
                 TwSocial.openThread = with
-                scope.launch { runCatching { TwSocial.openMessages(with) }.onFailure { context.toast(it.message ?: "Couldn't load the messages") } }
+                val unread = TwSocial.state.value.conversations.find { it.with == with }?.unread ?: 0
+                scope.launch {
+                    runCatching { TwSocial.openMessages(with) }
+                        .onSuccess {
+                            val now = TwSocial.state.value
+                            if (unread > 0) firstNew = now.threads[with]?.filter { it.from != now.me }?.takeLast(unread)?.firstOrNull()?.id
+                        }
+                        .onFailure { context.toast(it.message ?: "Couldn't load the messages") }
+                }
             },
             { if (TwSocial.openThread == with) TwSocial.openThread = null },
         )
@@ -996,7 +1047,8 @@ class SocialChatScreen(private val with: String) : Screen() {
         }
         fun stopEditing() {
             editing = null
-            field = androidx.compose.ui.text.input.TextFieldValue("")
+            val draft = SocialDrafts.get(with)
+            field = androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))
         }
         fun send() {
             if ((text.isBlank() && picture == null && editing?.image == null) || sending) return
@@ -1106,6 +1158,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                                 val newDay = before == null || !sameDay(before.at, m.at)
                                 val showName = shared && !mine && (newDay || before?.from != m.from)
                                 if (newDay) DayLine(m.at)
+                                if (m.id == firstNew) NewLine()
                                 Bubble(
                                     m, mine, with, if (showName) TwSocial.name(m.from) else null, among.takeIf { shared }, s.me, s.emojis,
                                     lit = flash == m.id,
@@ -1275,6 +1328,16 @@ class SocialChatScreen(private val with: String) : Screen() {
         }
     }
 
+    /** Above the first message you hadn't read. */
+    @Composable
+    private fun NewLine() {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+            Text("New messages", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            androidx.compose.material3.HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+        }
+    }
+
     /** A message: hold it to react, to answer it, to delete it (yours) or report it (someone else's). */
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
@@ -1345,7 +1408,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                             style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            r.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            TwMarks.plain(r.text), maxLines = 2, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

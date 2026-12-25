@@ -139,6 +139,12 @@ class AnimePlayerActivity : BaseActivity() {
     /** AniSkip's opening/ending times, for sources that give none */
     private val aniSkip = mutableStateOf<List<eu.kanade.tachiyomi.animesource.model.TimeStamp>>(emptyList())
     private var aniSkipFor: String? = null
+
+    /** the parts left out by themselves already, so going back to watch one works */
+    private val skipped = HashSet<Double>()
+
+    /** where it was before the last of them, while it can be taken back */
+    private val skippedFrom = mutableStateOf<Long?>(null)
     /** seconds before the next episode starts by itself */
     private val countdown = mutableStateOf<Int?>(null)
     private var countdownJob: Job? = null
@@ -412,6 +418,7 @@ class AnimePlayerActivity : BaseActivity() {
             while (isActive) {
                 delay(1000)
                 position.value = player.currentPosition
+                autoSkip()
                 if (player.isPlaying && System.currentTimeMillis() - lastSaved > 10_000) save()
             }
         }
@@ -497,6 +504,8 @@ class AnimePlayerActivity : BaseActivity() {
         note.value = null
         loading.value = true
         aniSkip.value = emptyList()
+        skipped.clear()
+        skippedFrom.value = null
         aniSkipFor = null
         countdownJob?.cancel()
         countdown.value = null
@@ -813,6 +822,24 @@ class AnimePlayerActivity : BaseActivity() {
         }
     }
 
+    private fun stampNow(at: Long) =
+        (current.value?.timestamps?.takeIf { it.isNotEmpty() } ?: aniSkip.value).firstOrNull { at / 1000.0 >= it.start && at / 1000.0 < it.end - 1 }
+
+    /** Leaves out what's playing now, when that's on. Never in a watch party: the others would be moved too. */
+    private fun autoSkip() {
+        if (!AnimePicks.autoSkip || partyId != null || !player.isPlaying) return
+        if (!player.isCurrentMediaItemSeekable) return // such a stream would start again from 0:00
+        val from = player.currentPosition
+        val stamp = stampNow(from) ?: return
+        if (!skipped.add(stamp.start)) return
+        player.seekTo((stamp.end * 1000).toLong())
+        skippedFrom.value = from
+        lifecycleScope.launch {
+            delay(6000)
+            if (skippedFrom.value == from) skippedFrom.value = null
+        }
+    }
+
     private fun startCountdown(n: EpisodeRec) {
         countdownJob?.cancel()
         countdownJob = lifecycleScope.launch {
@@ -1103,6 +1130,15 @@ class AnimePlayerActivity : BaseActivity() {
                             AnimePicks.autoplay = it
                         })
                     }
+                    var skips by androidx.compose.runtime.remember { mutableStateOf(AnimePicks.autoSkip) }
+                    fun setSkips(on: Boolean) {
+                        skips = on
+                        AnimePicks.autoSkip = on
+                    }
+                    Row(Modifier.fillMaxWidth().clickable { setSkips(!skips) }.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Skip openings and endings by itself", modifier = Modifier.weight(1f))
+                        androidx.compose.material3.Switch(checked = skips, onCheckedChange = ::setSkips)
+                    }
                     HorizontalDivider()
                     listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { s ->
                         val selected = speed.value == s
@@ -1130,9 +1166,17 @@ class AnimePlayerActivity : BaseActivity() {
     @Composable
     private fun SkipButton(modifier: Modifier) {
         val at by position
-        val stamps = current.value?.timestamps?.takeIf { it.isNotEmpty() } ?: aniSkip.value
-        val stamp = stamps.firstOrNull { at / 1000.0 >= it.start && at / 1000.0 < it.end - 1 }
-        if (stamp != null) {
+        val stamp = stampNow(at)
+        val back = skippedFrom.value
+        if (back != null) {
+            FilledTonalButton(
+                onClick = {
+                    skippedFrom.value = null
+                    player.seekTo(back)
+                },
+                modifier = modifier,
+            ) { Text("Skipped. Go back") }
+        } else if (stamp != null) {
             val name = when (stamp.type) {
                 ChapterType.Opening, ChapterType.MixedOp -> "Skip opening"
                 ChapterType.Ending -> "Skip ending"

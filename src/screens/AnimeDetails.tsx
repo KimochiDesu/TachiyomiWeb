@@ -1,3 +1,5 @@
+import { MarathonDialog } from "../components/MarathonDialog";
+import { toggleUpNext } from "../lib/upNext";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -62,6 +64,7 @@ export default function AnimeDetails() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState(false);
   const [picking, setPicking] = useState<"add" | "set" | null>(null);
+  const [marathon, setMarathon] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [tracking, setTracking] = useState(false);
   const comments = useComments("anime", anime?.title);
@@ -174,6 +177,18 @@ export default function AnimeDetails() {
                       }),
                   },
                   {
+                    label: "When would I be done?",
+                    icon: "flag",
+                    hidden: anime.fetchType === "seasons" || !episodes.length,
+                    onClick: () => setMarathon(true),
+                  },
+                  {
+                    label: anime.queued ? "Take off Up next" : "Add to Up next",
+                    icon: "low_priority",
+                    hidden: !anime.favorite,
+                    onClick: () => toggleUpNext("anime", anime.id, anime.queued),
+                  },
+                  {
                     label: "Set categories",
                     icon: "label",
                     hidden: !anime.favorite,
@@ -193,6 +208,7 @@ export default function AnimeDetails() {
       )}
 
       <AnimeHeader anime={anime} />
+      {marathon && <MarathonDialog episodes={episodes} onClose={() => setMarathon(false)} />}
       {sharing && (
         <ShareDialog
           items={[animeSeriesOf(anime)]}
@@ -247,7 +263,12 @@ export default function AnimeDetails() {
             // with categories, adding asks which ones (as Tachiyomi does)
             if (!anime.favorite && hasCategories) return setPicking("add");
             await setAnimeFavorite(anime, !anime.favorite);
-            toast(anime.favorite ? "Removed from library" : "Added to library");
+            if (!anime.favorite) return toast("Added to library");
+            const { categories, dateAdded } = anime;
+            toast("Removed from library", {
+              label: "Undo",
+              run: () => void db.anime.update(anime.id, { favorite: 1, categories, dateAdded }),
+            });
           }}
         >
           <Icon name="favorite" filled={!!anime.favorite} />

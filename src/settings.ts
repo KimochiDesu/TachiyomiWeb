@@ -32,6 +32,8 @@ export interface Settings {
   dateFormat: 'locale' | 'iso' | 'dmy' | 'mdy';
   // Library
   displayMode: DisplayMode;
+  /** letters at the side of a library sorted by name */
+  letters: boolean;
   columns: number; // 0 = auto
   librarySort: LibrarySort;
   librarySortDesc: boolean;
@@ -41,6 +43,8 @@ export interface Settings {
   filterStarted: TriState;
   filterBookmarked: TriState;
   filterCompleted: TriState;
+  /** tags a series must have (1) or must not have (2) */
+  filterTags: Record<string, TriState>;
   badgeUnread: boolean;
   badgeDownloaded: boolean;
   badgeLocal: boolean;
@@ -65,6 +69,8 @@ export interface Settings {
   scaleType: ScaleType;
   readerBg: ReaderBg;
   showPageNumber: boolean;
+  /** beside the page number, from how long your pages usually take */
+  readerTimeLeft: boolean;
   /** the time and the battery, where the page number is */
   readerClock: boolean;
   /** pages in fewer bytes: never, on mobile data (or when the browser asks to save), always */
@@ -122,6 +128,7 @@ export const DEFAULT_SETTINGS: Settings = {
   relativeTime: true,
   dateFormat: 'locale',
   displayMode: 'compact',
+  letters: true,
   columns: 0,
   librarySort: 'alpha',
   librarySortDesc: false,
@@ -131,6 +138,7 @@ export const DEFAULT_SETTINGS: Settings = {
   filterStarted: 0,
   filterBookmarked: 0,
   filterCompleted: 0,
+  filterTags: {},
   badgeUnread: true,
   badgeDownloaded: true,
   badgeLocal: true,
@@ -153,6 +161,7 @@ export const DEFAULT_SETTINGS: Settings = {
   scaleType: 'fitScreen',
   readerBg: 'black',
   showPageNumber: true,
+  readerTimeLeft: false,
   readerClock: false,
   dataSaver: 'off',
   keys: {},

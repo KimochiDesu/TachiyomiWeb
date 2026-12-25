@@ -18,6 +18,8 @@ import { switchManga } from '../lib/switchSource';
 import { chapterNumberText } from '../lib/format';
 import { addPageMark, cropCopy, cropCss, findBorders } from '../lib/pageImage';
 import { PageGrid } from '../components/PageGrid';
+import { CaughtUp, ChapterListDialog } from '../components/ReaderExtras';
+import { chapterLeftText, paceOf } from '../lib/timeLeft';
 import { PageSheet } from '../components/PageSheet';
 import './reader.css';
 
@@ -84,6 +86,9 @@ export default function Reader() {
   const nav = useNavigate();
   const st = useSettings();
   const [manga, setManga] = useState<Manga>();
+  const [chapterList, setChapterList] = useState(false);
+  // double pages begin with the first page beside the second, for chapters without a cover
+  const [shift, setShift] = useState(false);
   const [chapter, setChapter] = useState<Chapter>();
   const [order, setOrder] = useState<Chapter[]>([]);
   const [pages, setPages] = useState<string[] | null>(null);
@@ -137,6 +142,7 @@ export default function Reader() {
       if (!alive) return;
       setManga(m);
       setZoomLevel(savedZoom(m.id));
+      setShift(localStorage.getItem(SHIFT_KEY + m.id) === '1');
       setChapter(ch);
       setOrder(list);
       let p: string[];
@@ -266,10 +272,10 @@ export default function Reader() {
   const spreads = useMemo(() => {
     if (!pages) return [];
     if (!(st.doublePages && wide && mode !== 'vertical')) return pages.map((_, i) => [i]);
-    const out: number[][] = [[0]];
-    for (let i = 1; i < pages.length; i += 2) out.push(i + 1 < pages.length ? [i, i + 1] : [i]);
+    const out: number[][] = shift ? [] : [[0]];
+    for (let i = shift ? 0 : 1; i < pages.length; i += 2) out.push(i + 1 < pages.length ? [i, i + 1] : [i]);
     return out;
-  }, [pages, st.doublePages, wide, mode]);
+  }, [pages, st.doublePages, wide, mode, shift]);
   const spreadOf = (p: number) => {
     const s = spreads.findIndex((sp) => sp.includes(p));
     return s === -1 ? spreads.length : s;
@@ -400,6 +406,16 @@ export default function Reader() {
       return !a;
     });
   }, []);
+
+  // ---- time left in this chapter ----
+  const pagePace = useLiveQuery(async () => {
+    if (!manga || !st.readerTimeLeft) return 0;
+    const recent = (await db.history.orderBy('lastRead').reverse().limit(200).toArray()).filter((h) => h.timeRead > 20_000);
+    const read = await db.chapters.bulkGet(recent.map((h) => h.chapterId));
+    // a chapter that was read keeps its last page's number: that's how long it is
+    const each = recent.flatMap((h, i) => (read[i]?.read && read[i]!.lastPageRead > 0 ? [{ own: h.mangaId === manga.id, ms: h.timeRead / (read[i]!.lastPageRead + 1) }] : []));
+    return paceOf(each.filter((x) => x.own).map((x) => x.ms), each.map((x) => x.ms));
+  }, [manga?.id, chapterId, st.readerTimeLeft]);
 
   // ---- this page: bookmark, save, share ----
   const pageNow = Math.min(page, Math.max(0, (pages?.length ?? 0) - 1));
@@ -574,7 +590,7 @@ export default function Reader() {
           }}
         >
           {page >= total ? (
-            <Transition current={chapter} next={nextCh} prev={undefined} onGo={() => goChapter(nextCh)} />
+            <Transition current={chapter} next={nextCh} onGo={() => goChapter(nextCh)} manga={manga} />
           ) : (
             <div className={`spread${mode === 'rtl' ? ' rtl' : ''}`} key={`${chapterId}:${page}`}>
               {(spreads[spreadOf(page)] ?? [page]).map((i) => (
@@ -604,6 +620,7 @@ export default function Reader() {
           resetKey={resetKey}
           onPage={onWebtoonPage}
           onTap={onTap}
+          manga={manga}
           next={tailNext}
           autoNext={st.autoNextChapter}
           onNext={() => goChapter(tailNext)}
@@ -614,6 +631,7 @@ export default function Reader() {
       {pages && st.showPageNumber && !menu && page < total && (
         <div className="page-number">
           {shownPage + 1} / {total}
+          {st.readerTimeLeft && chapterLeftText(pagePace ?? 0, total - shownPage)}
         </div>
       )}
       {st.readerClock && !menu && <ReaderClock />}
@@ -668,13 +686,37 @@ export default function Reader() {
                 onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}
               />
               <IconButton icon={st.doublePages ? 'auto_stories' : 'menu_book'} label="Double pages" active={st.doublePages} onClick={() => setSettings({ doublePages: !st.doublePages })} />
+              {st.doublePages && wide && paged && mode !== 'vertical' && (
+                <IconButton
+                  icon="swap_horizontal_circle"
+                  label="Move the pairs by one page"
+                  active={shift}
+                  onClick={() => {
+                    if (manga) localStorage.setItem(SHIFT_KEY + manga.id, shift ? '0' : '1');
+                    setShift(!shift);
+                  }}
+                />
+              )}
               <IconButton icon={auto ? 'pause_circle' : 'slow_motion_video'} label={auto ? 'Stop auto-scroll' : 'Auto-scroll'} active={auto} onClick={toggleAuto} />
               <IconButton icon={marked ? 'photo_library' : 'image'} label="This page: bookmark, save, share" active={marked} filled={marked} onClick={() => setPageSheet(true)} />
+              <IconButton icon="format_list_bulleted" label="Chapters" onClick={() => setChapterList(true)} />
               <IconButton icon="grid_view" label="All pages" disabled={!total} onClick={() => setGrid(true)} />
               <IconButton icon="settings" label="Reader settings" onClick={() => setSheet(true)} />
             </div>
           </div>
         </>
+      )}
+      {chapterList && chapter && (
+        <ChapterListDialog
+          chapters={st.skipDuplicates ? withoutDuplicates(order, chapter) : order}
+          current={chapter.id}
+          onPick={(c) => {
+            setChapterList(false);
+            setMenu(false);
+            if (c.id !== chapter.id) goChapter(c);
+          }}
+          onClose={() => setChapterList(false)}
+        />
       )}
       {grid && pages && (
         <PageGrid
@@ -814,7 +856,7 @@ function ReaderImage({ src, index, double, crop }: { src: string; index: number;
   );
 }
 
-function Transition({ current, next, onGo }: { current?: Chapter; next?: Chapter; prev?: Chapter; onGo: () => void }) {
+function Transition({ current, next, onGo, manga }: { current?: Chapter; next?: Chapter; onGo: () => void; manga?: Manga }) {
   return (
     <div className="transition" onClick={(e) => next && e.stopPropagation()}>
       <div>
@@ -836,7 +878,10 @@ function Transition({ current, next, onGo }: { current?: Chapter; next?: Chapter
           </button>
         </>
       ) : (
-        <div style={{ opacity: 0.8 }}>There's no next chapter</div>
+        <>
+          <div style={{ opacity: 0.8 }}>There's no next chapter</div>
+          {manga && <CaughtUp manga={manga} />}
+        </>
       )}
     </div>
   );
@@ -848,6 +893,7 @@ interface Segment {
 }
 
 const ZOOM_KEY = 'readerZoom:';
+const SHIFT_KEY = 'readerShift:';
 /** The zoom last used for this entry, so the next chapter opens the same */
 function savedZoom(mangaId: string) {
   const v = Number(localStorage.getItem(ZOOM_KEY + mangaId));
@@ -858,6 +904,7 @@ const Webtoon = forwardRef<
   HTMLDivElement,
   {
     segments: Segment[];
+    manga?: Manga;
     crop: boolean;
     gap: boolean;
     padding: number;
@@ -872,7 +919,7 @@ const Webtoon = forwardRef<
     onNext: () => void;
     onPrev?: () => void;
   }
->(function Webtoon({ segments, crop, gap, padding, zoom, filter, startPage, resetKey, onPage, onTap, next, autoNext, onNext, onPrev }, ref) {
+>(function Webtoon({ segments, manga, crop, gap, padding, zoom, filter, startPage, resetKey, onPage, onTap, next, autoNext, onNext, onPrev }, ref) {
   const container = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const first = segments[0];
@@ -956,7 +1003,7 @@ const Webtoon = forwardRef<
         ))}
       </div>
       <div ref={endRef}>
-        <Transition current={last?.chapter} next={next} onGo={onNext} />
+        <Transition current={last?.chapter} next={next} onGo={onNext} manga={manga} />
       </div>
     </div>
   );
@@ -1066,6 +1113,7 @@ function ReaderSheet({ st, mangaMode, onMode, onClose }: { st: Settings; mangaMo
             <input type="range" min={1} max={10} aria-label="Auto-scroll speed" value={st.autoScrollSpeed} onChange={(e) => set({ autoScrollSpeed: Number(e.target.value) })} />
           </div>
           {row('Show page number', st.showPageNumber, 'showPageNumber')}
+          {row('Show the time left in the chapter', st.readerTimeLeft, 'readerTimeLeft')}
           {row('Keep screen on', st.keepScreenOn, 'keepScreenOn')}
           {row('Automatically go to next chapter (webtoon)', st.autoNextChapter, 'autoNextChapter')}
           {row('Skip chapters marked read', st.skipRead, 'skipRead')}
