@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -313,4 +314,54 @@ private fun BadgeArt(shapes: List<TwSocial.BadgeShape>) {
     Canvas(Modifier.size(56.dp)) {
         scale(size.width / 64f, pivot = Offset.Zero) { paths.forEach { (path, color, opacity) -> drawPath(path, color, opacity) } }
     }
+}
+
+/** Where to send a message on to: Everyone, your groups and people. */
+@Composable
+internal fun ForwardDialog(with: String, m: TwSocial.Message, onDismiss: () -> Unit) {
+    val s by TwSocial.state.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var to by remember { mutableStateOf(emptySet<String>()) }
+    var busy by remember { mutableStateOf(false) }
+    val places = (listOf(TwSocial.EVERYONE) + s.groups.orEmpty().map { it.id } + s.people.filter { it.id != s.me }.map { it.id }).filter { it != with }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Forward to") },
+        text = {
+            Column {
+                Text("“${m.preview}”", maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(places, key = { it }) { id ->
+                        Row(Modifier.fillMaxWidth().clickable { to = if (id in to) to - id else to + id }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = id in to, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+                            Text(TwSocial.title(id))
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && to.isNotEmpty(),
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        runCatching {
+                            // the ones it reached aren't sent it again
+                            to.forEach {
+                                TwSocial.forward(with, m.id, it)
+                                to = to - it
+                            }
+                        }.onSuccess {
+                            context.toast("Forwarded")
+                            onDismiss()
+                        }.onFailure { context.toast(it.message ?: "Couldn't send it on") }
+                        busy = false
+                    }
+                },
+            ) { Text("Send") }
+        },
+    )
 }

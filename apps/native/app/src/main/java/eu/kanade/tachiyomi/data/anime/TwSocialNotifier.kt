@@ -275,7 +275,26 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                 setContentText(text)
                 setStyle(NotificationCompat.BigTextStyle().bigText(if (many && c.mentions == 0) "$text\n${TwSocial.name(c.last.from)}: ${c.last.preview}" else text))
                 setWhen(c.last.at)
+                with(TwChatActions) { chatActions(context, c.with) }
             }
+        }
+
+        /** Android keeps a notification that was answered until it's posted again: it shows the answer for a moment, then goes. */
+        fun replied(context: Context, with: String, text: String) = show(context, "chat:$with", with) {
+            setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            setContentTitle(TwSocial.title(with))
+            setContentText("You: $text")
+            setSilent(true)
+            setTimeoutAfter(3000)
+        }
+
+        /** An answer typed in the notification that didn't go out: its words stay there, to try again. */
+        fun replyFailed(context: Context, with: String, text: String, why: String?) = show(context, "chat:$with", with) {
+            setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            setContentTitle("Not sent to ${TwSocial.title(with)}")
+            setContentText(text)
+            setStyle(NotificationCompat.BigTextStyle().bigText("$text\n${why ?: "The server couldn't be reached"}"))
+            with(TwChatActions) { chatActions(context, with) }
         }
 
         private fun notifyShares(context: Context, unseen: List<TwSocial.Share>) {

@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { RecentSearches } from '../components/RecentSearches';
 import { SourceCarousel } from '../components/SourceResults';
 import { Icon, IconButton, TopBar } from '../components/ui';
+import { searched } from '../lib/recentSearches';
 import { mangaPath, sourcePath } from '../lib/routes';
 import { useSettings } from '../settings';
 import { getEnabledSources, sourceName } from '../sources';
@@ -13,6 +15,12 @@ export default function GlobalSearch() {
   const st = useSettings();
   const q = params.get('q') ?? '';
   const [input, setInput] = useState(q);
+  const search = (text: string) => {
+    if (!text.trim()) return;
+    searched(text);
+    setInput(text.trim());
+    setParams({ q: text.trim() });
+  };
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [onlyResults, setOnlyResults] = useState(false);
   // sources with results first, then those still searching, then those without (as they come in)
@@ -33,9 +41,9 @@ export default function GlobalSearch() {
           autoFocus={!q}
           placeholder="Search all sources…"
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && input.trim() && setParams({ q: input.trim() })}
+          onKeyDown={(e) => e.key === 'Enter' && search(input)}
         />
-        <IconButton icon="search" label="Search" onClick={() => input.trim() && setParams({ q: input.trim() })} />
+        <IconButton icon="search" label="Search" onClick={() => search(input)} />
       </TopBar>
       <div className="chip-row">
         <button className={`chip${pinnedOnly ? ' selected' : ''}`} onClick={() => setPinnedOnly(!pinnedOnly)}>
@@ -45,6 +53,7 @@ export default function GlobalSearch() {
           <Icon name="filter_alt" /> Has results
         </button>
       </div>
+      {!q && <RecentSearches onPick={search} />}
       {q && (
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {sources.map((s) => (

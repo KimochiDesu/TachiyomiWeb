@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { ReadingMode, TriState } from './db';
+import { USUAL_TABS } from './lib/tabs';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type DisplayMode = 'compact' | 'comfortable' | 'cover' | 'list';
@@ -28,12 +29,18 @@ export interface Settings {
   amoled: boolean;
   /** bigger, and moved around with arrows or a gamepad (components/TvMode.tsx) */
   tvMode: boolean;
+  /** the bar's pages, in order (lib/tabs.ts) */
+  navTabs: string[];
+  /** the page the site opens with */
+  startPage: string;
   relativeTime: boolean;
   dateFormat: 'locale' | 'iso' | 'dmy' | 'mdy';
   // Library
   displayMode: DisplayMode;
   /** letters at the side of a library sorted by name */
   letters: boolean;
+  /** Updates: a series' new chapters of a day in one row */
+  groupUpdates: boolean;
   columns: number; // 0 = auto
   librarySort: LibrarySort;
   librarySortDesc: boolean;
@@ -100,6 +107,10 @@ export interface Settings {
   /** 1 (slow) - 10 (fast) */
   autoScrollSpeed: number;
   // Downloads
+  /** so many of the next chapters are kept on this device while you read; 0: none */
+  keepAhead: number;
+  /** downloads wait while you're on mobile data */
+  wifiOnly: boolean;
   removeAfterRead: boolean;
   downloadNewChapters: boolean;
   parallelPages: number;
@@ -125,10 +136,13 @@ export const DEFAULT_SETTINGS: Settings = {
   coverColors: true,
   amoled: false,
   tvMode: false,
+  navTabs: USUAL_TABS,
+  startPage: '/library',
   relativeTime: true,
   dateFormat: 'locale',
   displayMode: 'compact',
   letters: true,
+  groupUpdates: false,
   columns: 0,
   librarySort: 'alpha',
   librarySortDesc: false,
@@ -182,6 +196,8 @@ export const DEFAULT_SETTINGS: Settings = {
   warmth: 0,
   warmAtNight: true,
   preloadPages: 4,
+  keepAhead: 0,
+  wifiOnly: false,
   removeAfterRead: false,
   downloadNewChapters: false,
   parallelPages: 3,

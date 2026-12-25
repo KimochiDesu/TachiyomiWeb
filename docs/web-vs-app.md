@@ -43,6 +43,15 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Today (where you stopped, what's new, what comes out) | Yes | Yes (More → Today) |
 | Journal, library check-up | Yes | No |
 | List of the chapters while you read, time left in the chapter, when the next one probably comes | Yes | No |
+| Failed pages load again when the connection is back | Yes | No |
+| Talk about a chapter at its end | Yes | No (such comments show as spoilers) |
+| Go on here with what was open on another device | Yes | No |
+| Keep the next chapters on the device while you read | Yes (Settings → Downloads) | Yes (Mihon's Download ahead) |
+| Download only on Wi-Fi | In Chrome on Android | Yes |
+| Updates with one row per series | Yes | No |
+| Select a range | Yes (Shift and click) | Yes (long-press the last one) |
+| Choose the pages of the bar and the page it opens with | Yes | Can hide Updates and History |
+| Earlier searches of all sources | Yes | No |
 | Move double pages by one | Yes | Yes |
 | Filter the library by tags | Yes | By searching for them |
 | Letters A to Z beside the library, Undo after removing a series | Yes | No |
@@ -69,6 +78,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | All the lines to search, repeat a part, louder sound and clearer voices | Yes | No |
 | Brightness, contrast and color of the picture, no black bars | Yes | No |
 | Openings and endings skipped by themselves | Yes (**Skip openings**) | Yes (a switch in the player) |
+| Next episode at the credits | Yes | No |
 | When would I be done with this anime? | Yes | No |
 | Find an anime from a screenshot (trace.moe) | Yes | No |
 | Touch controls (brightness, volume, skip, hold for 2×) | Yes (swipes in full screen only; brightness darkens the picture), and keyboard shortcuts | Yes |
@@ -103,7 +113,8 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Cover scoreboard, favorites on profiles | Yes | Yes |
 | Guess the character, group pictures, a line about yourself | Yes | No |
 | Drafts, the "New messages" line | Yes | Yes |
-| Forwarding | Yes | No |
+| Forwarding | Yes | Yes |
+| Reply and mark as read from the notification | No | Yes |
 | Bold, italic, struck out and spoilers in messages | Yes | Shows them |
 | Announcements from admins | Yes | Shows them; write them on the website |
 | @mentions in Everyone | Yes | Yes |

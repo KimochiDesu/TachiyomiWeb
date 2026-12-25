@@ -5,7 +5,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Icon, IconButton, RadioRow, Sheet, Spinner, Switch, Tabs } from '../components/ui';
 import { db, displayTitle, pageId, type Chapter, type Manga, type ReadingMode } from '../db';
 import { withoutDuplicates } from '../lib/chapterVersions';
-import { getChapterPages } from '../lib/downloads';
+import { enqueueDownloads, getChapterPages } from '../lib/downloads';
+import { openedHere } from '../lib/goOn';
+import { ChapterTalk } from '../components/ChapterTalk';
 import { useImageSrc } from '../lib/images';
 import { getMangaChapters, markChapters, readingOrder, refreshManga } from '../lib/library';
 import { mangaPath, readerPath } from '../lib/routes';
@@ -119,6 +121,7 @@ export default function Reader() {
   useEffect(() => {
     let alive = true;
     setError(undefined);
+    openedHere(chapterId);
     // a chapter already joined below the one before it: just make it the current one
     const joined = pagedRef.current ? undefined : segmentsRef.current.find((x) => x.chapter.id === chapterId);
     if (joined) {
@@ -228,6 +231,24 @@ export default function Reader() {
   };
   const nextCh = neighbour(chapter, 1);
   const prevCh = neighbour(chapter, -1);
+
+  // ---- the next chapters on this device ----
+  const loaded = !!pages;
+  useEffect(() => {
+    if (!st.keepAhead || !loaded || !chapter) return;
+    const list = st.skipDuplicates ? withoutDuplicates(order, chapter) : order;
+    const i = list.findIndex((c) => c.id === chapter.id);
+    if (i >= 0) enqueueDownloads(list.slice(i + 1).filter((c) => !c.read).slice(0, st.keepAhead)).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapter?.id, loaded, st.keepAhead]);
+
+  // ---- the connection is back: a chapter that couldn't load tries again (pages do so themselves) ----
+  useEffect(() => {
+    if (!error) return;
+    const again = () => nav(0);
+    window.addEventListener('online', again);
+    return () => window.removeEventListener('online', again);
+  }, [error, nav]);
 
   // ---- progress saving ----
   const saveTimer = useRef<number>();
@@ -787,6 +808,8 @@ function Preload({ src }: { src: string }) {
   return s ? <img src={s} alt="" /> : null;
 }
 
+/** every failed page loads again */
+const RETRY = 'tw-retry-pages';
 function ReaderImage({ src, index, double, crop }: { src: string; index: number; double?: boolean; crop?: boolean }) {
   const resolved = useImageSrc(src);
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
@@ -795,6 +818,20 @@ function ReaderImage({ src, index, double, crop }: { src: string; index: number;
   const [cut, setCut] = useState<{ css?: string; src?: string } | null>(null);
   const url = resolved && attempt ? `${resolved}${resolved.includes('?') ? '&' : '?'}r=${attempt}` : resolved;
   const ready = state === 'ok';
+  // a page that failed: again when the connection is back, or when Retry is pressed on any of them
+  useEffect(() => {
+    if (state !== 'error') return;
+    const again = () => {
+      setState('loading');
+      setAttempt((a) => a + 1);
+    };
+    window.addEventListener('online', again);
+    window.addEventListener(RETRY, again);
+    return () => {
+      window.removeEventListener('online', again);
+      window.removeEventListener(RETRY, again);
+    };
+  }, [state]);
   useLayoutEffect(() => {
     if (!ready || !crop || !img.current) return;
     const edges = findBorders(img.current);
@@ -831,8 +868,7 @@ function ReaderImage({ src, index, double, crop }: { src: string; index: number;
                 className="btn tonal small"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setState('loading');
-                  setAttempt((a) => a + 1);
+                  window.dispatchEvent(new Event(RETRY));
                 }}
               >
                 Retry
@@ -857,6 +893,7 @@ function ReaderImage({ src, index, double, crop }: { src: string; index: number;
 }
 
 function Transition({ current, next, onGo, manga }: { current?: Chapter; next?: Chapter; onGo: () => void; manga?: Manga }) {
+  const talk = manga && current && manga.sourceId !== '0' && current.chapterNumber >= 0 && <ChapterTalk manga={manga} chapter={current} />;
   return (
     <div className="transition" onClick={(e) => next && e.stopPropagation()}>
       <div>
@@ -867,6 +904,7 @@ function Transition({ current, next, onGo, manga }: { current?: Chapter; next?: 
       </div>
       {next ? (
         <>
+          {talk}
           <div>
             <div className="small-text" style={{ opacity: 0.7 }}>
               Next:
@@ -880,6 +918,7 @@ function Transition({ current, next, onGo, manga }: { current?: Chapter; next?: 
       ) : (
         <>
           <div style={{ opacity: 0.8 }}>There's no next chapter</div>
+          {talk}
           {manga && <CaughtUp manga={manga} />}
         </>
       )}

@@ -50,14 +50,14 @@ export function MangaCard({
   badges?: CardBadge[];
   selected?: boolean;
   dim?: boolean;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent) => void;
   onLongPress?: () => void;
   onContinue?: () => void;
   /** the cover didn't load */
   onCoverBroken?: () => void;
   subtitle?: ReactNode;
 }) {
-  const press = useLongPress(onLongPress ?? onClick, onClick);
+  const press = useLongPress(onLongPress ?? (onClick as () => void), onClick);
   const badgeEl = badges.length > 0 && (
     <div className="badges">
       {badges.map((b) => (

@@ -17,6 +17,9 @@ import { runnerStore } from '../sources/runner';
 import { COLOR_SCHEMES, schemeOf } from '../theme';
 import { LanguagesDialog } from './Browse';
 import { SwitchRow } from './Library';
+import { BarDialog } from '../components/BarSettings';
+import { knowsConnection, resumeDownloads } from '../lib/downloads';
+import { chosenTabs, TABS } from '../lib/tabs';
 import { ShortcutsDialog } from '../components/Shortcuts';
 
 const SECTIONS = [
@@ -119,6 +122,7 @@ function Pref({ title, sub, onClick, icon }: { title: string; sub?: ReactNode; o
 
 function Appearance() {
   const st = useSettings();
+  const [bar, setBar] = useState(false);
   const scheme = (id: string) => schemeOf(id, st.customColor);
   const dark = document.documentElement.dataset.theme !== 'light';
   return (
@@ -193,6 +197,10 @@ function Appearance() {
       <SwitchRow label="Pure black dark mode" value={st.amoled} onChange={(v) => setSettings({ amoled: v })} />
       <SwitchRow label="TV mode" sub="Everything bigger, and moved around with a remote's arrows, the arrow keys or a gamepad. Back is Esc or the gamepad's B" value={st.tvMode} onChange={(v) => setSettings({ tvMode: v })} />
       <SwitchRow label="Color series pages by their cover" value={st.coverColors} onChange={(v) => setSettings({ coverColors: v })} />
+      <Header>Getting around</Header>
+      <Pref title="Your bar" sub={chosenTabs(st.navTabs).map((t) => t.label).join(', ')} icon="bottom_navigation" onClick={() => setBar(true)} />
+      {bar && <BarDialog onClose={() => setBar(false)} />}
+      <ListPref title="Opens with" value={st.startPage} onChange={(v) => setSettings({ startPage: v })} options={TABS.map((t): [string, string] => [t.to, t.label])} />
       <Header>Timestamps</Header>
       <SwitchRow label="Relative timestamps" sub='"Yesterday" instead of the date' value={st.relativeTime} onChange={(v) => setSettings({ relativeTime: v })} />
       <ListPref
@@ -521,6 +529,22 @@ function DownloadSettings() {
     <>
       <Pref title="Storage" sub={usage ? `${formatBytes(usage.usage)} used of ${formatBytes(usage.quota)} available to this site` : 'Calculating…'} icon="storage" />
       <Pref title="What takes the space" sub="Downloaded chapters by series, to delete what you've read" onClick={() => nav('/more/storage')} icon="hard_drive" />
+      <Header>While you read</Header>
+      <ListPref
+        title="Keep the next chapters on this device"
+        value={st.keepAhead}
+        onChange={(v) => setSettings({ keepAhead: v })}
+        options={[[0, 'Off'], ...[1, 2, 3, 5, 10].map((n): [number, string] => [n, n === 1 ? 'The next one' : `The next ${n}`])]}
+      />
+      <SwitchRow
+        label="Download only on Wi-Fi"
+        sub={knowsConnection ? 'On mobile data the queue waits, and goes on by itself' : "This browser doesn't say which connection it uses, so it can't wait (Chrome on Android does)"}
+        value={st.wifiOnly}
+        onChange={(v) => {
+          setSettings({ wifiOnly: v });
+          resumeDownloads();
+        }}
+      />
       <Header>Delete chapters</Header>
       <SwitchRow label="After marked as read" value={st.removeAfterRead} onChange={(v) => setSettings({ removeAfterRead: v })} />
       <Header>Auto-download</Header>

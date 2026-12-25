@@ -13,6 +13,7 @@ import { loadRepos } from './lib/repos';
 import { startSmartCategories } from './lib/smartCategories';
 import { startSync } from './lib/sync';
 import { loadAccount } from './lib/account';
+import { chosenTabs, TABS } from './lib/tabs';
 import { startSocial, useSocialBadge } from './lib/social';
 import { loadRunner, runnerStore } from './sources/runner';
 import Browse from './screens/Browse';
@@ -71,28 +72,20 @@ const Compare = lazy(() => import('./screens/Compare'));
 const BlindDate = lazy(() => import('./screens/BlindDate'));
 const Checkup = lazy(() => import('./screens/Checkup'));
 
-const TABS = [
-  { to: '/library', icon: 'collections_bookmark', label: 'Library' },
-  { to: '/updates', icon: 'new_releases', label: 'Updates' },
-  { to: '/history', icon: 'history', label: 'History' },
-  { to: '/browse', icon: 'explore', label: 'Browse' },
-  { to: '/anime', icon: 'movie', label: 'Anime' },
-  { to: '/social', icon: 'group', label: 'Social' },
-  { to: '/more', icon: 'more_horiz', label: 'More' },
-];
 const TOP_LEVEL = ['/library', '/updates', '/history', '/browse', '/anime', '/social', '/more'];
 
 export default function App() {
   useApplyTheme();
   const location = useLocation();
   const navigate = useNavigate();
-  const { downloadedOnly, incognito } = useSettings();
+  const { downloadedOnly, incognito, navTabs, startPage } = useSettings();
+  const tabs = chosenTabs(navTabs);
   const social = useSocialBadge();
   const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading').count(), []) ?? 0;
   const isReader = location.pathname.startsWith('/reader/') || location.pathname.startsWith('/watch/');
   // the five main pages show the bar everywhere; the pages under them show it only as the side bar of a wide
   // screen (on a phone they take the whole screen, as in the app); the reader never shows it
-  const topLevel = TOP_LEVEL.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/tab`)) || location.pathname === '/browse' || location.pathname === '/anime';
+  const topLevel = tabs.some((t) => t.to === location.pathname) || TOP_LEVEL.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/tab`)) || location.pathname === '/browse' || location.pathname === '/anime';
   // the player keeps the side bar of a wide screen, like the pages under the main ones; the reader has none
   const showNav = !location.pathname.startsWith('/reader/');
 
@@ -133,8 +126,8 @@ export default function App() {
           <Link to="/library" className="rail-logo-link" title="Library" aria-label="Home (Library)">
             <img src="/icon.svg" alt="Tachiyomi Web" className="rail-logo" />
           </Link>
-          {TABS.map((t) => (
-            <NavLink key={t.to} to={t.to} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+          {tabs.map((t) => (
+            <NavLink key={t.to} to={t.to} end={t.to === '/more' && tabs.some((x) => x.to === location.pathname)} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
               <span className="pill">
                 <Icon name={t.icon} />
                 {t.to === '/more' && queued > 0 && <span className="nav-badge">{queued}</span>}
@@ -149,7 +142,7 @@ export default function App() {
         {!isReader && <AnnouncementBar />}
         <Suspense fallback={<Spinner />}>
         <Routes>
-          <Route path="/" element={<Navigate to="/library" replace />} />
+          <Route path="/" element={<Navigate to={TABS.some((t) => t.to === startPage) ? startPage : '/library'} replace />} />
           <Route path="/library" element={<Library />} />
           <Route path="/updates" element={<Updates />} />
           <Route path="/anime/season" element={<Season />} />

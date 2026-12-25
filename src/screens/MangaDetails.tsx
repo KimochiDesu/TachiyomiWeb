@@ -17,6 +17,7 @@ import {
 } from '../db';
 import { deleteDownloads, enqueueDownloads } from '../lib/downloads';
 import { toggleUpNext } from '../lib/upNext';
+import { useToggle } from '../lib/range';
 import { chapterNumberText, formatDate } from '../lib/format';
 import { useCoverColor } from '../lib/coverColor';
 import { coverRef, useImageSrc } from '../lib/images';
@@ -128,6 +129,8 @@ export default function MangaDetails() {
     return sortChapters(list, cs, isMerged);
   }, [chapters, cs, downloaded, manga, isMerged, st.downloadedOnly]);
 
+  const toggleSel = useToggle(visible.map((c) => c.id), setSelected);
+
   if (!manga)
     return (
       <div>
@@ -140,12 +143,6 @@ export default function MangaDetails() {
   const next = chapters ? nextUnread(manga, chapters) : undefined;
   const anyRead = chapters?.some((c) => c.read || c.lastPageRead > 0);
   const selecting = selected.size > 0;
-  const toggleSel = (id: string) =>
-    setSelected((s) => {
-      const n = new Set(s);
-      n.has(id) ? n.delete(id) : n.add(id);
-      return n;
-    });
   const selectedChapters = () => (chapters ?? []).filter((c) => selected.has(c.id));
   const order = chapters ? readingOrder(manga, chapters) : [];
   const download = (list: Chapter[]) => {
@@ -319,7 +316,7 @@ export default function MangaDetails() {
               manga={manga}
               selected={selected.has(c.id)}
               showSource={isMerged}
-              onClick={() => (selecting ? toggleSel(c.id) : nav(readerPath(c.id)))}
+              onClick={(e) => (selecting || e.shiftKey ? toggleSel(c.id, e) : nav(readerPath(c.id)))}
               onLong={() => toggleSel(c.id)}
             />
           ))}
@@ -503,7 +500,7 @@ function ChapterRow({
   manga: Manga;
   selected: boolean;
   showSource: boolean;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent) => void;
   onLong: () => void;
 }) {
   const press = useLongPress(onLong, onClick);

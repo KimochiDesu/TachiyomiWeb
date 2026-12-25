@@ -112,6 +112,7 @@ object TwSocial {
         val pinnedAt: Long = 0,
         val pinnedBy: String = "",
         val edited: Boolean = false,
+        val forwarded: Boolean = false,
     ) {
         /** what it says in a list or a notification */
         val preview: String get() = when {
@@ -306,6 +307,7 @@ object TwSocial {
         pinnedAt = o.optJSONObject("pinned")?.optLong("at") ?: 0,
         pinnedBy = o.optJSONObject("pinned")?.optString("by").orEmpty(),
         edited = o.optLong("edited") > 0,
+        forwarded = o.optBoolean("forwarded"),
     )
 
     private fun group(o: JSONObject) = Group(o.getString("id"), o.optString("name"), o.optString("owner"), strings(o.optJSONArray("members")))
@@ -707,6 +709,11 @@ object TwSocial {
 
     suspend fun planParty(to: String, a: AnimeRec, time: Long, note: String) {
         withContext(Dispatchers.IO) { call("POST", "/plan", JSONObject().put("to", to).put("series", seriesOf(a).toJson()).put("when", time).put("note", note)) }
+    }
+
+    /** Sends a message on to another conversation: its words and picture, without who wrote it. */
+    suspend fun forward(with: String, id: String, to: String) {
+        withContext(Dispatchers.IO) { call("POST", "/forward", JSONObject().put("with", with).put("id", id).put("to", to)) }
     }
 
     /** Guess the cover: a blurred one from someone's library, for everyone in the conversation. */

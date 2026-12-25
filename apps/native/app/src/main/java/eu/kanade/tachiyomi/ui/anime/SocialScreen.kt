@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.Forward
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MoreVert
@@ -954,6 +955,7 @@ class SocialChatScreen(private val with: String) : Screen() {
         // null: closed; true: only the pinned ones
         var finding by remember { mutableStateOf<Boolean?>(null) }
         var reactFor by remember { mutableStateOf<String?>(null) }
+        var forwarding by remember { mutableStateOf<TwSocial.Message?>(null) }
         var viewing by remember { mutableStateOf<String?>(null) }
         val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) scope.launch { picture = preparePicture(context, uri) ?: run { context.toast("Couldn't read that picture"); null } }
@@ -1092,6 +1094,7 @@ class SocialChatScreen(private val with: String) : Screen() {
         }
         if (picker) EmojiPickerSheet(onPick = { e -> insert(e) }, onDismiss = { picker = false })
         reactFor?.let { id -> EmojiPickerSheet(onPick = { e -> react(id, e); reactFor = null }, onDismiss = { reactFor = null }) }
+        forwarding?.let { m -> ForwardDialog(with, m) { forwarding = null } }
         viewing?.let { id -> PictureViewer(id) { viewing = null } }
         Scaffold(
             topBar = {
@@ -1182,6 +1185,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                                     onPin = {
                                         scope.launch { runCatching { TwSocial.pin(with, m.id, m.pinnedAt == 0L) }.onFailure { context.toast(it.message ?: "Couldn't pin it") } }
                                     },
+                                    onForward = { forwarding = m }.takeIf { m.poll == null && m.plan == null && m.game == null },
                                 )
                                 if (m.id == seenId) {
                                     Text(
@@ -1359,6 +1363,8 @@ class SocialChatScreen(private val with: String) : Screen() {
         onDelete: () -> Unit,
         onOpenImage: (String) -> Unit,
         onPin: () -> Unit,
+        /** null: it can't be sent on */
+        onForward: (() -> Unit)?,
     ) {
         val mentionsMe = me.isNotEmpty() && me in m.mentions
         val jumbo = remember(m.text, emojis) { m.text.isNotBlank() && eu.kanade.tachiyomi.data.anime.TwEmoji.onlyEmoji(m.text, emojis) }
@@ -1395,6 +1401,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                         modifier = Modifier.padding(horizontal = if (m.image != null) 8.dp else 0.dp),
                     )
                 }
+                if (m.forwarded) Text("Forwarded", Modifier.padding(horizontal = if (m.image != null) 8.dp else 0.dp), style = MaterialTheme.typography.labelSmall, fontStyle = FontStyle.Italic)
                 // what it answers: tap to go there
                 m.reply?.let { r ->
                     Column(
@@ -1475,6 +1482,16 @@ class SocialChatScreen(private val with: String) : Screen() {
                         onPin()
                     },
                 )
+                if (onForward != null) {
+                    DropdownMenuItem(
+                        text = { Text("Forward") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Forward, contentDescription = null) },
+                        onClick = {
+                            menu = false
+                            onForward()
+                        },
+                    )
+                }
                 if (onEdit != null) {
                     DropdownMenuItem(
                         text = { Text("Edit") },

@@ -17,6 +17,8 @@ export const NEWS = '2026-12';
 export const STEPS: Step[] = [
   { icon: 'filter_list', title: 'Tags, and A to Z', text: 'Filter by tag: tap once for only these, twice to leave them out. A long library sorted by name has letters at its side.', to: '/library', at: 'main button[aria-label="Filter"]' },
   { icon: 'chrome_reader_mode', title: 'New in the reader', text: 'Open the menu while you read: a list of the chapters, and with double pages a button to move the pairs by one page. Settings can show the time left in the chapter.' },
+  { icon: 'bottom_navigation', title: 'Your bar', text: 'In Settings, Appearance: choose which pages the bar has, in which order, and which one the site opens with.' },
+  { icon: 'forum', title: 'Talk about a chapter', text: 'At the end of a chapter you can say what you think. It stays covered for whoever has not read that far.' },
   { icon: 'low_priority', title: 'Up next', text: 'Put what you want to read next in a list, in your order. The reader shows it when you have caught up with a series.', to: '/more/next' },
   { icon: 'luggage', title: 'Ready for a trip', text: 'Say how long you are away, and it downloads enough chapters for that.', to: '/more/trip' },
   { icon: 'fast_forward', title: 'No more openings', text: 'Under the video, turn on Skip openings: they are left out by themselves, and Undo brings one back. The menu of an anime tells you when you would be done with it.' },

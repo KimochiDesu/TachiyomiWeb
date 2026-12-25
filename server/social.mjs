@@ -719,7 +719,10 @@ async function handleComments(req, res, me, parts, url, admin) {
     data.commentThreads[key] = { title: b.title.trim(), kind: key.split(':')[0], series: series ?? data.commentThreads[key]?.series ?? null };
     const comment = { id: randomUUID(), from: me, text, at: now };
     if (parent) comment.parent = parent.id;
-    if (b.spoiler) comment.spoiler = true;
+    // about one chapter: covered until someone has read that far (a spoiler to clients that don't know chapters)
+    const chapter = parent ? parent.chapter : typeof b.chapter === 'number' && b.chapter >= 0 && b.chapter < 1e5 ? b.chapter : undefined;
+    if (chapter !== undefined) comment.chapter = chapter;
+    if (b.spoiler || chapter !== undefined) comment.spoiler = true;
     const mentions = mentionsIn(text, me);
     if (mentions.length) comment.mentions = mentions;
     list.push(comment);
@@ -759,7 +762,7 @@ async function handleComments(req, res, me, parts, url, admin) {
     c.text = text;
     c.edited = Date.now();
     if (raw.spoiler !== undefined) {
-      if (raw.spoiler) c.spoiler = true;
+      if (raw.spoiler || c.chapter !== undefined) c.spoiler = true;
       else delete c.spoiler;
     }
     const mentions = mentionsIn(text, me);

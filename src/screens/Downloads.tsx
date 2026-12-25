@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Empty, Icon, IconButton, OverflowMenu, TopBar } from '../components/ui';
 import { db, displayTitle } from '../db';
-import { cancelDownload, clearQueue, downloaderState, enqueueDownloads, pauseDownloads, reorderQueue } from '../lib/downloads';
+import { cancelDownload, clearQueue, downloadAnyway, downloaderState, enqueueDownloads, pauseDownloads, reorderQueue } from '../lib/downloads';
 
 export default function Downloads() {
   const state = downloaderState.use();
@@ -39,6 +39,15 @@ export default function Downloads() {
           />
         }
       />
+      {state.waiting && !!items?.length && (
+        <div className="row" style={{ cursor: 'default' }}>
+          <Icon name="wifi_off" className="lead" />
+          <div className="body">Waiting for Wi-Fi</div>
+          <button className="btn tonal small" onClick={downloadAnyway}>
+            Download now
+          </button>
+        </div>
+      )}
       {!items?.length ? (
         <Empty message="No downloads" />
       ) : (

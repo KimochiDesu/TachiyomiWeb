@@ -589,6 +589,8 @@ export interface Comment {
   at: number;
   parent?: string;
   spoiler?: boolean;
+  /** the number of the chapter it's about: covered until you've read that far */
+  chapter?: number;
   /** when it was last edited */
   edited?: number;
   /** removed, but kept for its replies */
@@ -637,7 +639,7 @@ export async function loadComments(kind: 'manga' | 'anime', title: string): Prom
   return r.key;
 }
 
-export async function postComment(kind: 'manga' | 'anime', title: string, series: SharedSeries, text: string, opts: { parent?: string; spoiler?: boolean } = {}) {
+export async function postComment(kind: 'manga' | 'anime', title: string, series: SharedSeries, text: string, opts: { parent?: string; spoiler?: boolean; chapter?: number } = {}) {
   const r = await call<{ key: string; comment: Comment }>('POST', '/comments', { kind, title, series, text, ...opts });
   upsertComment(r.key, r.comment);
   return r.comment;

@@ -4098,3 +4098,30 @@ html[data-tv] :is(.row, .nav-item):focus {
     width: 38px;
   }
 }
+/* a day's chapters of one series */
+.update-series.open {
+  background: var(--surface-container-low, var(--surface-container));
+}
+/* go on with what was open on another device */
+.go-on {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 16px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 16px;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.go-on .body {
+  flex: 1;
+  min-width: 0;
+}
+.recent-search {
+  display: flex;
+  align-items: center;
+}
+.recent-search .row {
+  flex: 1;
+  min-width: 0;
+}

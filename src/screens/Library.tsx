@@ -31,6 +31,8 @@ import { accountStore } from '../lib/account';
 import { seriesOf } from '../lib/social';
 import { LetterStrip } from '../components/LetterStrip';
 import { firstOfLetters, fitsTags, tagsOf } from '../lib/shelf';
+import { useToggle } from '../lib/range';
+import { GoOnBar } from '../components/GoOnBar';
 import { setPlace } from '../lib/upNext';
 import { ShareDialog } from '../components/ShareDialog';
 import { useProgressive } from '../lib/useProgressive';
@@ -187,12 +189,7 @@ export default function Library() {
   const selecting = selected.size > 0;
   const total = library?.length ?? 0;
 
-  const toggle = (id: string) =>
-    setSelected((s) => {
-      const n = new Set(s);
-      n.has(id) ? n.delete(id) : n.add(id);
-      return n;
-    });
+  const toggle = useToggle((current?.entries ?? []).map((e) => e.manga.id), setSelected);
 
   const selectedEntries = () => (library ?? []).filter((e) => selected.has(e.manga.id));
 
@@ -287,6 +284,8 @@ export default function Library() {
         />
       )}
 
+      {!searching && !selecting && <GoOnBar />}
+
       {showTabs && (
         <Tabs
           tabs={groups.map((g) => ({ value: g.key, label: g.name, count: st.showItemCount ? g.entries.length : undefined }))}
@@ -335,7 +334,7 @@ export default function Library() {
                 badges={badges(e)}
                 selected={selected.has(e.manga.id)}
                 subtitle={`${e.total} chapters · ${sourceName(e.manga.sourceId)}`}
-                onClick={() => (selecting ? toggle(e.manga.id) : nav(mangaPath(e.manga.id)))}
+                onClick={(ev) => (selecting || ev.shiftKey ? toggle(e.manga.id, ev) : nav(mangaPath(e.manga.id)))}
                 onLongPress={() => toggle(e.manga.id)}
                 onCoverBroken={() => repairCover(e.manga)}
                 onContinue={

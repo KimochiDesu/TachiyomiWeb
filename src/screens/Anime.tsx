@@ -2,6 +2,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Cover, MangaCard, MangaGrid } from "../components/manga";
+import { GoOnBar } from "../components/GoOnBar";
 import { useProgressive } from "../lib/useProgressive";
 import {
   CheckRow,
@@ -336,6 +337,7 @@ function AnimeLibrary({ q }: { q: string }) {
   return (
     <>
       {p.continueRow && !q && <ContinueWatching />}
+      <GoOnBar />
       {tabs.length > 1 && (
         <Tabs
           value={cat}

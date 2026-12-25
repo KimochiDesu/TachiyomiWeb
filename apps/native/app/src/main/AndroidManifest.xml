@@ -265,6 +265,11 @@
             android:name=".data.notification.NotificationReceiver"
             android:exported="false" />
 
+        <!-- Tachiyomi Web: Reply and Mark as read on a chat's notification -->
+        <receiver
+            android:name=".data.anime.TwChatActions"
+            android:exported="false" />
+
         <!-- Tachiyomi Web: anime episode downloads (Media3) -->
         <service
             android:name=".data.anime.AnimeDownloadService"

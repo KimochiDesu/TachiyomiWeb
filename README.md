@@ -39,11 +39,22 @@ browser on any computer, on a tablet, or for your family, each with their own li
   your battery can stay in the corner, **Data saver** sends smaller pages (always, or only on mobile data), and you can
   choose **your own shortcuts** for the reader and the player (all in Settings → Reader). A **list of the chapters** opens
   while you read, the page number can say how much **time is left** in the chapter, double pages can be moved by one, and
-  after the last chapter it says when the next one probably comes.
+  after the last chapter it says when the next one probably comes. Pages that failed load again by themselves when your
+  connection is back, and at the end of a chapter **Talk about this chapter** opens its comments, covered for whoever
+  hasn't read that far.
+- **Go on here** on the website: what you had open on another device a little while ago is offered in your library, at the
+  page you were on.
+- **Your bar** (Settings → Appearance, on the website): choose which pages the bar has and in which order, and which one the
+  site opens with.
 - **Your library** on the website: filter by **tags** (only these, or none of these), jump to a letter **A to Z**, take back
   a removal with **Undo**, and keep what you want next in **Up next**, in your own order (More → Up next).
+  Hold Shift and click to select a whole range, show **Updates** with one row per series, and pick from what you **searched
+  before** in the search of all sources.
 - **Ready for a trip** (More, on the website): say how long you're away and it downloads enough chapters for that. **What
   takes the space** (Settings → Downloads) lists downloaded chapters by series, to delete what you've read.
+- **The next chapters on this device** (Settings → Downloads, on the website): while you read, the next 1 to 10 chapters are
+  downloaded ahead. **Download only on Wi-Fi** makes downloads wait on mobile data (in Chrome on Android, the browser that
+  says which connection it uses).
 - **What's new** (More, on the website): the news as a list, with a short tour if you want one. It never opens by itself.
 - **Quick search** on the website (Ctrl+K, or More → Search everything): your library, pages, settings and people from one
   box, or your sources for what you typed.
@@ -69,7 +80,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **In the player** on the website: **Lines** lists everything that's said, to search and jump to, **Repeat** plays a part
   or a line again and again, **Sound** goes up to 300% and makes quiet voices clearer (not in Safari), and **Picture**
   changes brightness, contrast and color and cuts off black bars. **Skip openings** leaves openings and endings out by
-  themselves (also in the app), and **When would I be done?** in an anime's menu says when you'd finish it.
+  themselves (also in the app), at the credits a button goes to the **next episode**, and **When would I be done?** in an anime's menu says when you'd finish it.
 - **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
   you watch update your list (see **Tracking** below).
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
@@ -133,10 +144,12 @@ browser on any computer, on a tablet, or for your family, each with their own li
   days in a row, and up to six favorite series. Admins can put an announcement on every page until each person closes it.
   The app has all of this too; only writing an announcement is done on the website. On the website you can also play
   **Guess the character** and the **Cover of the day** (Social → Games: the same cover for everyone, six tries, a streak
-  to keep), forward a message, write a line about yourself, give a group a picture, and find your
+  to keep), write a line about yourself, give a group a picture, and find your
   unsent drafts and where you stopped reading in each chat. Conversations show a line between days, and the time under the
   last of a run of messages (the others on hover). Select words you typed to make them bold, italic, struck out or a
-  spoiler; the app shows those too, and it also keeps your drafts and marks where the new messages begin.
+  spoiler; the app shows those too, and it also keeps your drafts and marks where the new messages begin. **Forward** a
+  message to other chats, on the website and in the app. The app's chat notifications have **Reply** and **Mark as read**,
+  so you can answer without opening it.
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.

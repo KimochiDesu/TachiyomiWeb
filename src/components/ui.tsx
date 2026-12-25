@@ -420,7 +420,7 @@ export function SnackbarHost() {
 }
 
 /** Long press (touch) or right click to trigger selection, like the Android app. */
-export function useLongPress(onLong: () => void, onClick: () => void) {
+export function useLongPress(onLong: () => void, onClick: (e: React.MouseEvent) => void) {
   const timer = useRef<number>();
   const fired = useRef(false);
   const start = useRef<{ x: number; y: number }>();
@@ -450,7 +450,7 @@ export function useLongPress(onLong: () => void, onClick: () => void) {
         fired.current = false;
         return;
       }
-      onClick();
+      onClick(e);
     },
     onContextMenu(e: React.MouseEvent) {
       e.preventDefault();

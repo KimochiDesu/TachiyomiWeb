@@ -1,3 +1,5 @@
+import { isCredits } from "../lib/credits";
+import { openedHere } from "../lib/goOn";
 import { usualKey } from "../lib/keys";
 import { useLiveQuery } from "dexie-react-hooks";
 import type Hls from "hls.js";
@@ -459,6 +461,7 @@ export default function Watch() {
 
   // a new episode starts without the last one's AniSkip times or countdown
   useEffect(() => {
+    openedHere(episodeId);
     setAniSkip([]);
     setCountdown(null);
   }, [episodeId]);
@@ -733,6 +736,8 @@ export default function Watch() {
     const key = `${episodeId}:${skip.start}`;
     if (skipped.current.has(key)) return;
     skipped.current.add(key);
+    // the credits: on to the next episode, unless you say no
+    if (next && autoplay && isCredits(skip, el.duration)) return setCountdown(5);
     const from = el.currentTime;
     el.currentTime = Math.min(skip.end, el.duration || skip.end);
     toast(`Skipped the ${skipName}`, { label: "Undo", run: () => void (videoRef.current && (videoRef.current.currentTime = from)) });
@@ -943,7 +948,11 @@ export default function Watch() {
                 </div>
               </div>
             )}
-            {skip && (
+            {skip && next && !partyId && countdown === null && isCredits(skip, videoRef.current?.duration ?? 0) ? (
+              <button className="btn filled watch-skip" onClick={() => goEpisode(next.id)}>
+                Next episode <Icon name="skip_next" />
+              </button>
+            ) : skip && countdown === null && (
               <button
                 className="btn filled watch-skip"
                 onClick={() =>

@@ -1,11 +1,14 @@
 // Comments on a series, shared by everyone on the server: one thread per series title (any source), with replies one
 // level deep, reactions, @mentions, spoilers, editing and reporting. The series page shows a Comments button with the
 // count; the panel opens from it, or by itself when the page's address ends in #comments (a notification's link).
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Dialog, Icon, IconButton, Spinner } from './ui';
 import { EmojiPicker } from './EmojiPicker';
 import { PersonAvatar, Reactions, reportStore, RichText } from './SocialBits';
+import { db } from '../db';
+import { chapterNumberText } from '../lib/format';
 import { errorMessage, toast } from '../lib/store';
 import {
   commentsStore,
@@ -16,6 +19,7 @@ import {
   personName,
   postComment,
   reactToComment,
+  threadKeyOf,
   useSocial,
   type Comment,
   type SharedSeries,
@@ -48,9 +52,25 @@ export function useComments(kind: Kind, title: string | undefined) {
   return { available: s.available && !!title, key, list, count: list?.filter((c) => !c.deleted).length ?? 0 };
 }
 
-export function CommentsPanel({ kind, title, series, onClose }: { kind: Kind; title: string; series: SharedSeries; onClose: () => void }) {
+/** How far you've read this series, in any of the sources it's in your library from: the highest chapter number read. */
+function useReadTo(title: string) {
+  return (
+    useLiveQuery(async () => {
+      const key = threadKeyOf('manga', title);
+      const ids = (await db.manga.filter((m) => threadKeyOf('manga', m.title) === key).toArray()).flatMap((m) => [m.id, ...(m.merged ?? [])]);
+      let max = -1;
+      await db.chapters.where('mangaId').anyOf(ids).each((c) => void (c.read && (max = Math.max(max, c.chapterNumber))));
+      return max;
+    }, [title]) ?? -1
+  );
+}
+
+/** `chapter`: only what's said about that one, and what you write is about it. */
+export function CommentsPanel({ kind, title, series, chapter, onClose }: { kind: Kind; title: string; series: SharedSeries; chapter?: number; onClose: () => void }) {
   const s = useSocial();
-  const { key, list } = useComments(kind, title);
+  const { key, list: all } = useComments(kind, title);
+  const list = useMemo(() => (chapter === undefined ? all : all?.filter((c) => c.chapter === chapter)), [all, chapter]);
+  const readTo = useReadTo(title);
   const [sort, setSort] = useState<'new' | 'top'>('new');
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
   const [editing, setEditing] = useState<Comment | null>(null);
@@ -93,7 +113,7 @@ export function CommentsPanel({ kind, title, series, onClose }: { kind: Kind; ti
     setBusy(true);
     try {
       if (editing && key) await editComment(key, editing.id, t, spoiler);
-      else await postComment(kind, title, series, t, { parent: replyTo?.id, spoiler });
+      else await postComment(kind, title, series, t, { parent: replyTo?.id, spoiler, chapter });
       reset();
     } catch (e) {
       toast(errorMessage(e));
@@ -111,7 +131,8 @@ export function CommentsPanel({ kind, title, series, onClose }: { kind: Kind; ti
   const one = (c: Comment, reply = false) => {
     const p = personById(c.from);
     const mine = c.from === s.me;
-    const hidden = c.spoiler && !mine && !shown.has(c.id);
+    const ahead = c.chapter !== undefined && c.chapter > readTo && c.chapter !== chapter;
+    const hidden = (c.chapter !== undefined ? ahead : c.spoiler) && !mine && !shown.has(c.id);
     return (
       <div key={c.id} className={`comment${reply ? ' reply' : ''}${c.mentions?.includes(s.me) ? ' mentions-me' : ''}`}>
         <PersonAvatar person={p} size={reply ? 28 : 36} />
@@ -127,11 +148,11 @@ export function CommentsPanel({ kind, title, series, onClose }: { kind: Kind; ti
             <div className="comment-text muted">This comment was deleted.</div>
           ) : hidden ? (
             <button type="button" className="comment-spoiler" onClick={() => setShown((x) => new Set(x).add(c.id))}>
-              <Icon name="visibility_off" /> Spoiler: tap to show
+              <Icon name="visibility_off" /> {ahead ? `About chapter ${chapterNumberText(c.chapter!)}, which you haven't read: tap to show` : 'Spoiler: tap to show'}
             </button>
           ) : (
             <div className="comment-text">
-              {c.spoiler && <span className="spoiler-tag">Spoiler</span>}
+              {c.chapter !== undefined ? chapter === undefined && <span className="spoiler-tag">Chapter {chapterNumberText(c.chapter)}</span> : c.spoiler && <span className="spoiler-tag">Spoiler</span>}
               <RichText text={c.text} me={s.me} mentions />
             </div>
           )}
@@ -160,7 +181,8 @@ export function CommentsPanel({ kind, title, series, onClose }: { kind: Kind; ti
       title={
         <span className="comments-title">
           <span>
-            Comments{count ? ` · ${count}` : ''}
+            {chapter === undefined ? 'Comments' : `About chapter ${chapterNumberText(chapter)}`}
+            {count ? ` · ${count}` : ''}
             <span className="secondary-text comments-series">{title}</span>
           </span>
           <span className="comments-sort">
@@ -183,7 +205,9 @@ export function CommentsPanel({ kind, title, series, onClose }: { kind: Kind; ti
           </div>
         ) : !top.length ? (
           <p className="muted center" style={{ padding: '32px 16px' }}>
-            No comments yet. What did you think of it? Everyone on this server who reads {title} sees what you write here.
+            {chapter === undefined
+              ? `No comments yet. What did you think of it? Everyone on this server who reads ${title} sees what you write here.`
+              : 'Nobody has said anything yet. What you write here stays covered for whoever hasn’t read this far.'}
           </p>
         ) : (
           top.map((c) => (
@@ -227,9 +251,11 @@ export function CommentsPanel({ kind, title, series, onClose }: { kind: Kind; ti
           }}
         />
         <div className="comment-compose-row">
-          <label className="spoiler-toggle">
-            <input type="checkbox" checked={spoiler} onChange={(e) => setSpoiler(e.target.checked)} /> Spoiler
-          </label>
+          {chapter === undefined && (
+            <label className="spoiler-toggle">
+              <input type="checkbox" checked={spoiler} onChange={(e) => setSpoiler(e.target.checked)} /> Spoiler
+            </label>
+          )}
           <span className="secondary-text">{text.length > 1800 ? `${2000 - text.length} left` : 'Ctrl+Enter to post'}</span>
           <button className="btn filled small" disabled={!text.trim() || busy}>
             {editing ? 'Save' : replyTo ? 'Reply' : 'Post'}

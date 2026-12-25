@@ -259,3 +259,16 @@ test('a line about yourself, forwarding, and a picture for a group', async () =>
   assert.equal((await post('ann', `/groups/${group.id}`, { image: null })).group.image, undefined);
   assert.ok(!existsSync(join(dir, 'sync', 'social-images', own)));
 });
+
+test('a comment about a chapter, and its replies', async () => {
+  const series = { kind: 'manga', id: '1::/x', title: 'Berserk', sourceId: '1' };
+  const say = (b) => post('ann', '/comments', { kind: 'manga', title: 'Berserk', series, text: 'Wow', ...b });
+  const { comment, key } = await say({ chapter: 12.5 });
+  assert.deepEqual([comment.chapter, comment.spoiler], [12.5, true]);
+  const reply = (await say({ parent: comment.id, chapter: 3 })).comment;
+  assert.deepEqual([reply.chapter, reply.spoiler], [12.5, true]);
+  assert.deepEqual([(await say({ chapter: 'x' })).comment.chapter, (await say({ chapter: -1 })).comment.spoiler], [undefined, undefined]);
+  // editing can't uncover it
+  const edited = await call('ann', 'PATCH', `/__social/comments/${comment.id}`, { key, text: 'Wow!', spoiler: false });
+  assert.equal(edited.comment?.spoiler, true, JSON.stringify(edited));
+});

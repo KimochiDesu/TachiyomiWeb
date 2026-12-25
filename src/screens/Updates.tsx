@@ -37,8 +37,9 @@ import {
   markChapters,
   updateLibrary,
 } from "../lib/library";
+import { useToggle } from "../lib/range";
 import { mangaPath, readerPath } from "../lib/routes";
-import { useSettings } from "../settings";
+import { setSettings, useSettings } from "../settings";
 
 interface UpdateItem {
   chapter: Chapter;
@@ -76,7 +77,9 @@ export default function Updates() {
 function MangaUpdates({ tabs }: { tabs: React.ReactNode }) {
   const nav = useNavigate();
   const update = libraryUpdate.use();
-  const { lastLibraryUpdate, downloadedOnly } = useSettings();
+  const { lastLibraryUpdate, downloadedOnly, groupUpdates } = useSettings();
+  // rows of several chapters that were opened
+  const [opened, setOpened] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const items = useLiveQuery(async () => {
@@ -112,15 +115,26 @@ function MangaUpdates({ tabs }: { tabs: React.ReactNode }) {
     return out;
   }, [downloadedOnly]);
 
-  const toggle = (id: string) =>
-    setSelected((s) => {
-      const n = new Set(s);
-      n.has(id) ? n.delete(id) : n.add(id);
-      return n;
-    });
+  const toggle = useToggle((items ?? []).map((i) => i.chapter.id), setSelected);
   const sel = () => (items ?? []).filter((i) => selected.has(i.chapter.id));
 
   const groups: { day: number; items: UpdateItem[] }[] = [];
+  /** a day's chapters by series, in the order of their newest */
+  const bySeries = (list: UpdateItem[]) => {
+    const out = new Map<string, UpdateItem[]>();
+    for (const it of list) out.set(it.manga.id, [...(out.get(it.manga.id) ?? []), it]);
+    return [...out.values()];
+  };
+  const row = (it: UpdateItem) => (
+    <UpdateRow
+      key={it.chapter.id}
+      item={it}
+      selected={selected.has(it.chapter.id)}
+      onClick={(e) => (selected.size || e.shiftKey ? toggle(it.chapter.id, e) : nav(readerPath(it.chapter.id)))}
+      onLong={() => toggle(it.chapter.id)}
+      onCover={() => nav(mangaPath(it.manga.id))}
+    />
+  );
   for (const it of items ?? []) {
     const day = dayKey(it.chapter.dateFetch);
     if (groups.at(-1)?.day !== day) groups.push({ day, items: [] });
@@ -174,6 +188,12 @@ function MangaUpdates({ tabs }: { tabs: React.ReactNode }) {
           }
           actions={
             <>
+              <IconButton
+                icon="stacks"
+                label={groupUpdates ? "One row per chapter" : "One row per series"}
+                active={groupUpdates}
+                onClick={() => setSettings({ groupUpdates: !groupUpdates })}
+              />
               <IconButton
                 icon="calendar_month"
                 label="Release calendar"
@@ -233,20 +253,49 @@ function MangaUpdates({ tabs }: { tabs: React.ReactNode }) {
               <div className="list-header muted">
                 {formatDate(g.items[0].chapter.dateFetch)}
               </div>
-              {g.items.map((it) => (
-                <UpdateRow
-                  key={it.chapter.id}
-                  item={it}
-                  selected={selected.has(it.chapter.id)}
-                  onClick={() =>
-                    selected.size
-                      ? toggle(it.chapter.id)
-                      : nav(readerPath(it.chapter.id))
-                  }
-                  onLong={() => toggle(it.chapter.id)}
-                  onCover={() => nav(mangaPath(it.manga.id))}
-                />
-              ))}
+              {(groupUpdates ? bySeries(g.items) : [g.items]).map((list) => {
+                const key = `${g.day}|${list[0].manga.id}`;
+                if (!groupUpdates || list.length === 1) return list.map(row);
+                const open = opened.has(key);
+                const unread = list.filter((i) => !i.chapter.read);
+                return (
+                  <div key={key} className={open ? "update-series open" : "update-series"}>
+                    <div
+                      className={`row${unread.length ? "" : " dim"}`}
+                      role="button"
+                      aria-expanded={open}
+                      onClick={() =>
+                        setOpened((s) => {
+                          const n = new Set(s);
+                          if (!n.delete(key)) n.add(key);
+                          return n;
+                        })
+                      }
+                    >
+                      <Cover src={coverRef(list[0].manga)} className="thumb cover" />
+                      <div className="body">
+                        <div className="primary-text">{displayTitle(list[0].manga)}</div>
+                        <div className="secondary-text">
+                          {list.length} chapters
+                          {unread.length < list.length && ` · ${unread.length} unread`}
+                        </div>
+                      </div>
+                      {unread.length > 0 && (
+                        <IconButton
+                          icon="play_arrow"
+                          label="Read the first of them"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            nav(readerPath([...unread].sort((a, b) => a.chapter.chapterNumber - b.chapter.chapterNumber || b.chapter.sourceOrder - a.chapter.sourceOrder)[0].chapter.id));
+                          }}
+                        />
+                      )}
+                      <Icon name={open ? "expand_less" : "expand_more"} />
+                    </div>
+                    {open && list.map(row)}
+                  </div>
+                );
+              })}
             </div>
           ))}
         </div>
@@ -316,7 +365,7 @@ function UpdateRow({
 }: {
   item: UpdateItem;
   selected: boolean;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent) => void;
   onLong: () => void;
   onCover: () => void;
 }) {

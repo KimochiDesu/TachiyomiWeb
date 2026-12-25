@@ -16,6 +16,8 @@ import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1115,7 +1117,18 @@ class AnimePlayerActivity : BaseActivity() {
             confirmButton = { TextButton(onClick = { showSpeed.value = false }) { Text("Close") } },
             title = { Text("Playback speed") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    // in one row: as a list, a phone held sideways had no room for the faster ones
+                    Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { s ->
+                            androidx.compose.material3.FilterChip(selected = speed.value == s, label = { Text("${s.toString().removeSuffix(".0")}×") }, onClick = {
+                                speed.value = s
+                                AnimePicks.speed = s
+                                player.setPlaybackSpeed(s)
+                                showSpeed.value = false
+                            })
+                        }
+                    }
                     var auto by androidx.compose.runtime.remember { mutableStateOf(AnimePicks.autoplay) }
                     Row(
                         Modifier.fillMaxWidth().clickable {
@@ -1138,24 +1151,6 @@ class AnimePlayerActivity : BaseActivity() {
                     Row(Modifier.fillMaxWidth().clickable { setSkips(!skips) }.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Skip openings and endings by itself", modifier = Modifier.weight(1f))
                         androidx.compose.material3.Switch(checked = skips, onCheckedChange = ::setSkips)
-                    }
-                    HorizontalDivider()
-                    listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { s ->
-                        val selected = speed.value == s
-                        Text(
-                            "${s.toString().removeSuffix(".0")}×",
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    speed.value = s
-                                    AnimePicks.speed = s
-                                    player.setPlaybackSpeed(s)
-                                    showSpeed.value = false
-                                }
-                                .padding(vertical = 12.dp),
-                        )
                     }
                 }
             },

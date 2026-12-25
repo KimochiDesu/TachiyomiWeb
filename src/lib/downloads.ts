@@ -4,7 +4,20 @@ import { getSource } from '../sources';
 import { proxied } from './net';
 import { createStore, errorMessage, toast } from './store';
 
-export const downloaderState = createStore<{ paused: boolean; active?: string }>({ paused: false });
+export const downloaderState = createStore<{ paused: boolean; active?: string; waiting?: boolean }>({ paused: false });
+
+// ---- only on Wi-Fi ----
+const connection = (navigator as { connection?: EventTarget & { type?: string } }).connection;
+/** Chrome on Android says what it's connected with; other browsers don't. */
+export const knowsConnection = connection?.type !== undefined;
+let anyway = false;
+const needsWifi = () => getSettings().wifiOnly && !anyway && connection?.type === 'cellular';
+connection?.addEventListener('change', () => processQueue());
+/** This time also on mobile data (until the page is closed). */
+export function downloadAnyway() {
+  anyway = true;
+  processQueue();
+}
 
 export async function enqueueDownloads(chapters: Chapter[]) {
   const now = Date.now();
@@ -64,7 +77,7 @@ async function processQueue() {
   running = true;
   try {
     for (;;) {
-      if (downloaderState.get().paused) break;
+      if (downloaderState.get().paused || needsWifi()) break;
       const next = await db.downloads.where('status').anyOf('queued', 'downloading').sortBy('queuedAt');
       const d = next[0];
       if (!d) break;
@@ -79,7 +92,7 @@ async function processQueue() {
     }
   } finally {
     running = false;
-    downloaderState.set((s) => ({ ...s, active: undefined }));
+    downloaderState.set((s) => ({ ...s, active: undefined, waiting: needsWifi() }));
   }
 }
 
@@ -106,7 +119,7 @@ async function downloadChapter(chId: string) {
         continue;
       }
       if (!(await db.downloads.get(chId))) throw new Error('cancelled');
-      if (downloaderState.get().paused) throw new Error('paused');
+      if (downloaderState.get().paused || needsWifi()) throw new Error('paused');
       const blob = await fetchImage(urls[i]);
       await db.pages.put({ id, chapterId: chId, index: i, blob });
       done++;
