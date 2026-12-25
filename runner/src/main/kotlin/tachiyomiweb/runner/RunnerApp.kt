@@ -3,6 +3,7 @@ package tachiyomiweb.runner
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Resources
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -47,6 +48,12 @@ class RunnerApp(
     override fun getApplicationContext(): Context = this
 
     override fun getPackageName(): String = "app.tachiyomiweb"
+
+    // extensions only ask for this to draw a window (a captcha); without it they'd fail with a bare NullPointerException
+    override fun getResources(): Resources =
+        throw IllegalStateException(
+            "The site wants a check done by a person, usually a captcha, and the server has no screen to show it on. Try again later, or open this series in the Android app.",
+        )
 
     companion object {
         fun safeName(name: String) = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
