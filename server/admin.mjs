@@ -9,8 +9,11 @@
 //   POST   /__admin/source-checks              { enabled }: see server/sourcecheck.mjs
 //   POST   /__admin/source-checks/run
 //   GET    /__admin/invites                    see server/invites.mjs
-//   POST   /__admin/invites                    { uses?, days?, note? }
+//   POST   /__admin/invites                    { uses?, days?, note?, group? }
 //   DELETE /__admin/invites/<id>
+//   POST   /__admin/groups                     { name, people: [userId] }  a new group: people see only their own (and admins)
+//   POST   /__admin/groups/<id>                { name, people? }  renames it, sets who's in it ("main": the name only)
+//   DELETE /__admin/groups/<id>                its people go back to the main one
 //   GET    /__admin/problems                   see server/problems.mjs
 import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
@@ -21,10 +24,10 @@ import { extensionUpdatesStatus, runExtensionUpdates, setExtensionUpdates } from
 import { createInvite, listInvites, openInviteCount, revokeInvite } from './invites.mjs';
 import { recentFailures, runnerInfo, serverExtensions, sourceNames } from './runner.mjs';
 import { adminProblems } from './problems.mjs';
-import { presence } from './social.mjs';
+import { circlesChanged, forgetCircle, presence } from './social.mjs';
 import { runSourceChecks, setSourceChecks, sourceChecksStatus } from './sourcecheck.mjs';
 import { updateStatus } from './updater.mjs';
-import { listUsers, USERS_FILE, UserError } from './users.mjs';
+import { listCircles, listUsers, removeCircle, saveCircle, USERS_FILE, UserError } from './users.mjs';
 import { VERSION } from './version.mjs';
 
 const started = Date.now();
@@ -104,7 +107,7 @@ async function failingSources() {
 }
 
 async function overview() {
-  const users = listUsers().map((u) => ({ id: u.id, name: u.name, displayName: u.displayName, avatar: u.avatar, admin: u.admin, created: u.created, ...presence(u.id), updates: updateStatus(u.name) }));
+  const users = listUsers().map((u) => ({ id: u.id, name: u.name, displayName: u.displayName, avatar: u.avatar, admin: u.admin, created: u.created, group: u.circle, ...presence(u.id), updates: updateStatus(u.name) }));
   let extensions = null;
   try {
     const list = await serverExtensions();
@@ -115,6 +118,7 @@ async function overview() {
     server: { version: VERSION, startedAt: started, node: process.version, platform: process.platform, memory: mem.rss, heap: mem.heapUsed, systemFree: freemem(), systemTotal: totalmem() },
     runner: runnerInfo(),
     users,
+    groups: listCircles(),
     online: users.filter((u) => u.online).length,
     extensions,
     extensionUpdates: extensionUpdatesStatus(),
@@ -153,6 +157,17 @@ export async function handleAdmin(req, res, path) {
     if (path === '/__admin/invites') {
       if (req.method === 'GET') return send(res, 200, { invites: listInvites() });
       if (req.method === 'POST') return send(res, 200, { invite: createInvite(req.user.id, await readJson(req)) });
+    }
+    const g = /^\/__admin\/groups(?:\/(main|[a-f0-9]{12}))?$/.exec(path);
+    if (g && req.method === 'POST') {
+      const { id, moved } = saveCircle(g[1], await readJson(req));
+      circlesChanged(moved);
+      return send(res, 200, { id, groups: listCircles() });
+    }
+    if (g?.[1] && req.method === 'DELETE') {
+      circlesChanged(removeCircle(g[1]));
+      forgetCircle(g[1]);
+      return send(res, 200, { groups: listCircles() });
     }
     const m = /^\/__admin\/invites\/([\w-]{1,20})$/.exec(path);
     if (m && req.method === 'DELETE') return send(res, revokeInvite(m[1]) ? 200 : 404, { invites: listInvites() });

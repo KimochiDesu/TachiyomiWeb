@@ -6,12 +6,12 @@
 //   POST /__invite/<token>     { name, password, password2 }  makes it and signs this device in to it
 // For admins (server/admin.mjs):
 //   GET    /__admin/invites            the open invites (and the ones used up or expired in the last week)
-//   POST   /__admin/invites            { uses?, days?, note? }  a new invite: { invite } with its token
+//   POST   /__admin/invites            { uses?, days?, note?, group? }  a new invite: { invite } with its token
 //   DELETE /__admin/invites/<id>       takes it back
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { addUser, USERS_FILE, UserError } from './users.mjs';
+import { addUser, listCircles, MAIN_CIRCLE, USERS_FILE, UserError } from './users.mjs';
 
 const FILE = () => join(dirname(USERS_FILE), 'invites.json');
 const USES = [1, 2, 3, 5, 10, 25];
@@ -55,6 +55,7 @@ const view = (i) => ({
   id: i.id,
   token: i.token,
   note: i.note,
+  group: i.group ?? MAIN_CIRCLE,
   uses: i.uses,
   used: i.used,
   created: i.created,
@@ -74,13 +75,15 @@ export function openInviteCount() {
   return read().invites.filter((i) => isOpen(i)).length;
 }
 
-export function createInvite(by, { uses, days, note } = {}) {
+export function createInvite(by, { uses, days, note, group = MAIN_CIRCLE } = {}) {
+  if (!listCircles().some((c) => c.id === group)) throw new UserError("That group isn't there anymore");
   const d = read();
   if (d.invites.filter((i) => isOpen(i)).length >= 50) throw new UserError('There are already 50 open invites: take some back first');
   const i = {
     id: randomBytes(6).toString('base64url'),
     token: randomBytes(18).toString('base64url'),
     note: String(note ?? '').trim().slice(0, 80),
+    group,
     uses: USES.includes(Number(uses)) ? Number(uses) : 1,
     used: [],
     created: Date.now(),
@@ -174,7 +177,7 @@ export async function handleInvite(req, res, token, { signIn, tooMany, recordFai
   if (!fresh || !isOpen(fresh)) return page(res, 410, { token, closed: true });
   let user;
   try {
-    user = addUser(name, password, false);
+    user = addUser(name, password, false, fresh.group);
   } catch (e) {
     if (e instanceof UserError) return page(res, 400, { token, by, address, name, message: e.message });
     throw e;

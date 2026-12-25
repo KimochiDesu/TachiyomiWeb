@@ -155,6 +155,9 @@ browser on any computer, on a tablet, or for your family, each with their own li
   website. It installs your server's extensions for you.
 - **Accounts**: everyone on the server has their own library; admins add people, or send an **invite link** that
   lets someone make their own account (the page also gives the server address and links to the Android and Windows apps).
+- **Groups of people** (More → Admin): put people in groups you name, and each group sees only its own people and the
+  admins, in Social, chat, comments and scores, with an Everyone chat of its own. An invite link can put someone straight in
+  one. Extensions and sources stay the same for everyone.
 - **An admin page** (More → Admin): accounts and who's online, the extension runner, sources that failed today, storage,
   backups, invite links, and **extension updates** that the server installs by itself. Once a day the server also opens a
   chapter or episode from each source people use, and tells the admins when a source **stops working**.

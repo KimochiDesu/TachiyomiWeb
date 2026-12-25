@@ -3,9 +3,9 @@
 import { AnnouncementEditor } from '../components/Announcement';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Dialog, Icon, IconButton, Spinner, Switch, TopBar } from '../components/ui';
+import { ConfirmDialog, Dialog, Icon, IconButton, Spinner, Switch, TopBar } from '../components/ui';
 import { accountStore } from '../lib/account';
-import { adminApi, inviteLink, type Invite, type Overview, type Problem, type SourceChecks } from '../lib/admin';
+import { adminApi, inviteLink, MAIN_GROUP, type AdminUser, type Invite, type Overview, type PeopleGroup, type Problem, type SourceChecks } from '../lib/admin';
 import { formatBytes, formatDate, formatTime } from '../lib/format';
 import { errorMessage, toast } from '../lib/store';
 import { Avatar } from './AccountSettings';
@@ -95,6 +95,8 @@ export default function Admin() {
   const [invites, setInvites] = useState<Invite[] | null>(null);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [newInvite, setNewInvite] = useState(false);
+  const [group, setGroup] = useState<PeopleGroup | 'new' | null>(null);
+  const [dropGroup, setDropGroup] = useState<PeopleGroup | null>(null);
   const [busy, setBusy] = useState('');
   const social = useSocial();
   const [noteFor, setNoteFor] = useState<{ id: string; name: string } | null>(null);
@@ -127,6 +129,7 @@ export default function Admin() {
       (s) => setData((d) => d && { ...d, extensionUpdates: s }),
       (e) => toast(errorMessage(e)),
     );
+  const groupName = (id: string) => data?.groups.find((g) => g.id === id)?.name ?? 'a deleted group';
   const copy = (i: Invite) =>
     navigator.clipboard.writeText(inviteLink(i)).then(
       () => toast('Invite link copied'),
@@ -204,7 +207,7 @@ export default function Admin() {
                 title={
                   <>
                     {u.displayName || u.name}
-                    {u.admin && <span className="muted"> · admin</span>}
+                    {u.admin ? <span className="muted"> · admin</span> : data.groups.length > 1 && <span className="muted"> · {groupName(u.group)}</span>}
                   </>
                 }
                 sub={
@@ -228,6 +231,27 @@ export default function Admin() {
             ))}
           </Card>
 
+          <Card title="Groups of people" action={<button className="btn small tonal" onClick={() => setGroup('new')}><Icon name="group_add" /> New group</button>}>
+            {data.groups.map((g) => {
+              const names = data.users.filter((u) => !u.admin && u.group === g.id).map((u) => u.displayName || u.name);
+              return (
+                <Row
+                  key={g.id}
+                  icon="groups"
+                  title={g.name}
+                  sub={`${names.length} ${names.length === 1 ? 'person' : 'people'}${names.length ? `: ${names.join(', ')}` : ''}${g.id === MAIN_GROUP ? '. New accounts start here.' : ''}`}
+                  trailing={
+                    <div style={{ display: 'flex' }}>
+                      <IconButton icon="edit" label={g.id === MAIN_GROUP ? `Rename ${g.name}` : `Rename ${g.name}, or choose who is in it`} onClick={() => setGroup(g)} />
+                      {g.id !== MAIN_GROUP && <IconButton icon="delete" label={`Delete ${g.name}`} onClick={() => setDropGroup(g)} />}
+                    </div>
+                  }
+                />
+              );
+            })}
+            <Row icon="visibility" title="Who sees whom" sub="People see only those in their own group, and the admins: in Social, chat, comments and scores. Each group has its own Everyone chat. Admins see everyone." />
+          </Card>
+
           <Card title="Invite links" action={<button className="btn small tonal" onClick={() => setNewInvite(true)}><Icon name="add_link" /> New link</button>}>
             {invites === null && <Spinner small />}
             {invites?.length === 0 && <Row icon="link" title="No invite links" sub="An invite link lets someone make their own account: they pick the name and password. Nobody has to tell you a password." />}
@@ -238,7 +262,7 @@ export default function Admin() {
                 title={
                   <>
                     {i.note || 'Invite link'}
-                    <span className="muted"> · {i.used.length} of {i.uses} used</span>
+                    <span className="muted"> · {i.used.length} of {i.uses} used{i.group !== MAIN_GROUP && ` · for ${groupName(i.group)}`}</span>
                   </>
                 }
                 sub={
@@ -452,8 +476,27 @@ export default function Admin() {
           <PersonNote personId={noteFor.id} autoFocus />
         </Dialog>
       )}
+      {group && data && (
+        <PeopleGroupDialog
+          group={group === 'new' ? null : group}
+          users={data.users}
+          groupName={groupName}
+          onClose={() => setGroup(null)}
+          onSaved={() => (setGroup(null), load())}
+        />
+      )}
+      {dropGroup && (
+        <ConfirmDialog
+          title={`Delete ${dropGroup.name}?`}
+          message={`Its people go back to ${groupName(MAIN_GROUP)}, and see everyone there again. Its Everyone chat and invite links stop working, and the chat's messages are deleted.`}
+          confirmLabel="Delete"
+          onClose={() => setDropGroup(null)}
+          onConfirm={() => adminApi.deleteGroup(dropGroup.id).then(() => (setDropGroup(null), load()), (e) => toast(errorMessage(e)))}
+        />
+      )}
       {newInvite && (
         <NewInviteDialog
+          groups={data?.groups ?? []}
           onClose={() => setNewInvite(false)}
           onMade={(i) => {
             setInvites((list) => [i, ...(list ?? [])]);
@@ -466,10 +509,68 @@ export default function Admin() {
   );
 }
 
-function NewInviteDialog({ onClose, onMade }: { onClose: () => void; onMade: (i: Invite) => void }) {
+/** A new group, or an existing one's name and people (the main one: only its name, it has whoever isn't in another). */
+function PeopleGroupDialog({ group, users, groupName, onClose, onSaved }: { group: PeopleGroup | null; users: AdminUser[]; groupName: (id: string) => string; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(group?.name ?? '');
+  const [people, setPeople] = useState(() => users.filter((u) => group && !u.admin && u.group === group.id).map((u) => u.id));
+  const [saving, setSaving] = useState(false);
+  const main = group?.id === MAIN_GROUP;
+  const toggle = (id: string) => setPeople((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  return (
+    <Dialog
+      title={group ? `Edit ${group.name}` : 'New group'}
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn text" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="btn text"
+            disabled={saving || !name.trim()}
+            onClick={() => {
+              setSaving(true);
+              adminApi.saveGroup(group?.id ?? null, { name, people: main ? undefined : people }).then(onSaved, (e) => (toast(errorMessage(e)), setSaving(false)));
+            }}
+          >
+            Save
+          </button>
+        </>
+      }
+    >
+      <label style={{ display: 'block', marginBottom: 12 }}>
+        <div className="field-label">Name (only admins see it)</div>
+        <input className="textfield" autoFocus maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Group B" />
+      </label>
+      {!main && (
+        <>
+          <div className="field-label">Who is in it</div>
+          {users
+            .filter((u) => !u.admin)
+            .map((u) => (
+              <label key={u.id} className="row" style={{ padding: '8px 0' }}>
+                <Avatar user={u} size={32} />
+                <span className="body">
+                  <span className="primary-text">{u.displayName || u.name}</span>
+                  {u.group !== MAIN_GROUP && u.group !== group?.id && <span className="secondary-text"> in {groupName(u.group)} now</span>}
+                </span>
+                <input type="checkbox" checked={people.includes(u.id)} onChange={() => toggle(u.id)} style={{ width: 20, height: 20, accentColor: 'var(--primary)' }} />
+              </label>
+            ))}
+          <p className="small-text muted" style={{ margin: '8px 0 0' }}>
+            Chats and shares between people who end up in different groups are hidden, not deleted. They come back if you put them together again.
+          </p>
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+function NewInviteDialog({ groups, onClose, onMade }: { groups: PeopleGroup[]; onClose: () => void; onMade: (i: Invite) => void }) {
   const [uses, setUses] = useState(1);
   const [days, setDays] = useState(7);
   const [note, setNote] = useState('');
+  const [group, setGroup] = useState(MAIN_GROUP);
   const [saving, setSaving] = useState(false);
   return (
     <Dialog
@@ -485,7 +586,7 @@ function NewInviteDialog({ onClose, onMade }: { onClose: () => void; onMade: (i:
             disabled={saving}
             onClick={() => {
               setSaving(true);
-              adminApi.createInvite({ uses, days, note }).then(
+              adminApi.createInvite({ uses, days, note, group }).then(
                 (r) => onMade(r.invite),
                 (e) => (toast(errorMessage(e)), setSaving(false)),
               );
@@ -504,6 +605,18 @@ function NewInviteDialog({ onClose, onMade }: { onClose: () => void; onMade: (i:
       <Chips values={USES} value={uses} label={(n) => String(n)} onChange={setUses} />
       <div className="field-label">Works for</div>
       <Chips values={DAYS} value={days} label={(d) => (d === 1 ? '1 day' : `${d} days`)} onChange={setDays} />
+      {groups.length > 1 && (
+        <>
+          <div className="field-label">Puts them in</div>
+          <div className="chips" style={{ padding: '4px 16px 12px' }}>
+            {groups.map((g) => (
+              <button key={g.id} className={`chip${g.id === group ? ' selected' : ''}`} onClick={() => setGroup(g.id)}>
+                {g.name}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <p className="small-text muted" style={{ margin: 0 }}>
         The new accounts aren't admins. Anyone with the link can use it, so send it only to who it's for.
       </p>

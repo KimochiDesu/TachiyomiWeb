@@ -6,10 +6,18 @@ export interface AdminUser {
   avatar: number;
   admin: boolean;
   created: number;
+  /** the group of people they're in ("main" until an admin moves them) */
+  group: string;
   online: boolean;
   lastSeen: number;
   updates: { enabled: boolean; lastRun: number; lastResult: { checked?: number; newChapters?: number; failed?: number } | null; devices: number };
 }
+/** People see only those in their own group, and the admins. */
+export interface PeopleGroup {
+  id: string;
+  name: string;
+}
+export const MAIN_GROUP = 'main';
 export interface ExtensionUpdateEntry {
   at: number;
   pkg: string;
@@ -50,6 +58,7 @@ export interface Invite {
   id: string;
   token: string;
   note: string;
+  group: string;
   uses: number;
   used: string[];
   created: number;
@@ -69,6 +78,7 @@ export interface Overview {
   server: { version: string; startedAt: number; node: string; platform: string; memory: number; heap: number; systemFree: number; systemTotal: number };
   runner: { status: string; error: string | null; startedAt: number; restarts: number; memory: number | null; memoryLimit: string };
   users: AdminUser[];
+  groups: PeopleGroup[];
   online: number;
   extensions: { count: number; anime: number; unknownRepo: number } | null;
   extensionUpdates: ExtensionUpdates;
@@ -102,7 +112,10 @@ export const adminApi = {
   problems: () => call<{ problems: Problem[] }>('GET', '/problems'),
   deleteProblem: (id: string) => call<{ problems: Problem[] }>('DELETE', `/problems/${id}`),
   invites: () => call<{ invites: Invite[] }>('GET', '/invites'),
-  createInvite: (o: { uses: number; days: number; note: string }) => call<{ invite: Invite }>('POST', '/invites', o),
+  createInvite: (o: { uses: number; days: number; note: string; group: string }) => call<{ invite: Invite }>('POST', '/invites', o),
+  /** no `id`: a new group. `people` (ids): who's in it; whoever is left out goes back to the main one */
+  saveGroup: (id: string | null, o: { name: string; people?: string[] }) => call<{ id: string; groups: PeopleGroup[] }>('POST', `/groups${id ? `/${id}` : ''}`, o),
+  deleteGroup: (id: string) => call<{ groups: PeopleGroup[] }>('DELETE', `/groups/${id}`),
   revokeInvite: (id: string) => call<{ invites: Invite[] }>('DELETE', `/invites/${id}`),
 };
 

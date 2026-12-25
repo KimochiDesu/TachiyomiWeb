@@ -120,9 +120,11 @@ export function GroupDialog({ group, onClose }: { group: Group; onClose: () => v
       onClose={onClose}
       actions={
         <>
-          <button className="btn text" style={{ marginRight: 'auto' }} onClick={() => setAsking(s.me)}>
-            Leave
-          </button>
+          {!group.everyone && (
+            <button className="btn text" style={{ marginRight: 'auto' }} onClick={() => setAsking(s.me)}>
+              Leave
+            </button>
+          )}
           <button className="btn text" onClick={onClose}>
             Close
           </button>
@@ -167,7 +169,7 @@ export function GroupDialog({ group, onClose }: { group: Group; onClose: () => v
           />
         </div>
       )}
-      {outside.length > 0 && (
+      {!group.everyone && outside.length > 0 && (
         <div className="row" onClick={() => setAdding([])}>
           <Icon name="person_add" className="lead" />
           <div className="body">Add people</div>

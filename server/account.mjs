@@ -16,6 +16,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clientAddress, issueSession, recordFailure, tooManyFailures } from './access.mjs';
+import { circlesChanged } from './social.mjs';
 import { forgetStore } from './sync.mjs';
 import {
   AVATAR_DIR,
@@ -27,6 +28,7 @@ import {
   removeAppTokens,
   removeUser,
   renameUser,
+  sees,
   setAdmin,
   setAvatarVersion,
   setDisplayName,
@@ -179,7 +181,7 @@ export async function handleAccount(req, res) {
     if (parts[0] === 'avatar' && parts.length === 2 && m === 'GET') {
       const id = parts[1];
       const file = join(AVATAR_DIR(), id);
-      if (!/^u_[A-Za-z0-9_-]{6,32}$/.test(id) || !existsSync(file)) return send(res, 404, { error: 'No picture' });
+      if (!/^u_[A-Za-z0-9_-]{6,32}$/.test(id) || !sees(req.user.id, id) || !existsSync(file)) return send(res, 404, { error: 'No picture' });
       const buf = readFileSync(file);
       res.writeHead(200, { 'Content-Type': imageType(buf) ?? 'application/octet-stream', 'Cache-Control': 'private, max-age=31536000', 'X-Content-Type-Options': 'nosniff' });
       return res.end(buf);
@@ -198,7 +200,10 @@ export async function handleAccount(req, res) {
         const self = target === req.user.name;
         let u = getUser(target);
         if (!u) throw new UserError(`There's no account "${target}"`);
-        if (body.admin !== undefined) u = setAdmin(target, !!body.admin);
+        if (body.admin !== undefined && !!body.admin !== u.admin) {
+          u = setAdmin(target, !!body.admin);
+          circlesChanged([u.id]); // admins see everyone
+        }
         if (body.password) u = setPassword(target, body.password);
         if (body.name && body.name !== target) u = rename(target, body.name);
         if (self && (body.password || (body.name && body.name !== target))) {

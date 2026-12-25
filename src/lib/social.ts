@@ -120,6 +120,8 @@ export interface Group {
   owner: string;
   members: string[];
   image?: string;
+  /** for admins: the Everyone chat of another group of people (Admin → Groups of people) */
+  everyone?: boolean;
 }
 
 export interface Conversation {

@@ -116,6 +116,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Forwarding | Yes | Yes |
 | Reply and mark as read from the notification | No | Yes |
 | Bold, italic, struck out and spoilers in messages | Yes | Shows them |
+| Groups of people who see only each other and the admins | Yes (admins set them on the admin page) | Follows them; set them on the website |
 | Announcements from admins | Yes | Shows them; write them on the website |
 | @mentions in Everyone | Yes | Yes |
 | Delete your own message | Yes | Yes |

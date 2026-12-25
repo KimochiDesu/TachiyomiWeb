@@ -116,8 +116,69 @@ export function getUser(name) {
 
 export function listUsers() {
   return Object.entries(readUsers()?.users ?? {})
-    .map(([name, u]) => ({ name, id: u.id, admin: !!u.admin, created: u.created ?? 0, displayName: u.displayName ?? '', avatar: u.avatar ?? 0 }))
+    .map(([name, u]) => ({ name, id: u.id, admin: !!u.admin, created: u.created ?? 0, displayName: u.displayName ?? '', avatar: u.avatar ?? 0, circle: u.circle ?? MAIN_CIRCLE }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---------- groups of people ----------
+// People see only those in their own group, and the admins; admins see everyone (server/social.mjs). Called "circles"
+// here: "groups" are the group chats. Everyone is in the main one until an admin moves them.
+export const MAIN_CIRCLE = 'main';
+const MAX_CIRCLES = 20;
+
+/** [{ id, name }], the main one first */
+export function listCircles() {
+  const data = readUsers();
+  return [{ id: MAIN_CIRCLE, name: data?.mainCircle ?? 'Group A' }, ...Object.entries(data?.circles ?? {}).map(([id, name]) => ({ id, name }))];
+}
+
+/** Whether these two accounts (ids) may know of each other. One that's gone hides nobody. */
+export function sees(a, b) {
+  if (a === b) return true;
+  const all = Object.values(readUsers()?.users ?? {});
+  const [x, y] = [a, b].map((id) => all.find((u) => u.id === id));
+  return !x || !y || !!x.admin || !!y.admin || (x.circle ?? MAIN_CIRCLE) === (y.circle ?? MAIN_CIRCLE);
+}
+
+/**
+ * Makes a group (no `id`) or changes one: its name, and who's in it (`people`: ids; whoever is left out goes back to the
+ * main one). Admins aren't put in groups. Returns { id, moved: the ids of who changed groups }.
+ */
+export function saveCircle(id, { name, people }) {
+  const n = String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (!n || n.length > 40) throw new UserError('Give the group a name of at most 40 characters');
+  if (people !== undefined && !Array.isArray(people)) throw new UserError('Choose who is in the group');
+  if (listCircles().some((c) => c.id !== id && c.name.toLowerCase() === n.toLowerCase())) throw new UserError(`There's already a group called "${n}"`);
+  return update((data) => {
+    if (id === MAIN_CIRCLE) {
+      data.mainCircle = n;
+      return { id, moved: [] };
+    }
+    data.circles ??= {};
+    if (id && !Object.hasOwn(data.circles, id)) throw new UserError("That group isn't there anymore");
+    if (!id && Object.keys(data.circles).length >= MAX_CIRCLES) throw new UserError(`At most ${MAX_CIRCLES} groups`);
+    const key = id ?? randomBytes(6).toString('hex');
+    data.circles[key] = n;
+    const moved = [];
+    for (const u of people ? Object.values(data.users) : []) {
+      if (u.admin || people.includes(u.id) === (u.circle === key)) continue;
+      if (u.circle === key) delete u.circle;
+      else u.circle = key;
+      moved.push(u.id);
+    }
+    return { id: key, moved };
+  });
+}
+
+/** Deletes a group; its people go back to the main one. Returns their ids. */
+export function removeCircle(id) {
+  return update((data) => {
+    if (!Object.hasOwn(data.circles ?? {}, id)) throw new UserError("That group isn't there anymore");
+    delete data.circles[id];
+    const back = Object.values(data.users).filter((u) => u.circle === id);
+    for (const u of back) delete u.circle;
+    return back.map((u) => u.id);
+  });
 }
 
 function checkName(name) {
@@ -140,13 +201,14 @@ const existing = (data, name) => {
 };
 const admins = (data) => Object.values(data.users).filter((u) => u.admin).length;
 
-export function addUser(name, password, admin = false) {
+export function addUser(name, password, admin = false, circle = MAIN_CIRCLE) {
   const n = checkName(name);
   const p = checkPassword(password);
   return update((data) => {
     if (data.users[n]) throw new UserError(`"${n}" is already taken`);
+    if (circle !== MAIN_CIRCLE && !Object.hasOwn(data.circles ?? {}, circle)) throw new UserError('The group this invite was for is gone. Ask for a new link.');
     const first = Object.keys(data.users).length === 0;
-    data.users[n] = { id: newId(), ...hashPassword(p), admin: admin || first, v: 1, created: Date.now() };
+    data.users[n] = { id: newId(), ...hashPassword(p), admin: admin || first, v: 1, created: Date.now(), ...(circle !== MAIN_CIRCLE && { circle }) };
     if (first && !data.legacySyncOwner) data.legacySyncOwner = n;
     return publicUser(n, data.users[n]);
   });

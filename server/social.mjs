@@ -85,7 +85,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { listUsers } from './users.mjs';
+import { listCircles, listUsers, MAIN_CIRCLE, sees } from './users.mjs';
 import { onNotification, pushToAccount } from './updater.mjs';
 import { badgesOf } from './badges.mjs';
 import { hintOf, isName, isTitle, pickCharacter, pickCover } from './covergame.mjs';
@@ -238,6 +238,37 @@ function readJson(req) {
 }
 
 const accounts = () => listUsers();
+/** the accounts `me` may know of: their group's and the admins (server/users.mjs) */
+const visible = (me) => accounts().filter((u) => sees(me, u.id));
+/** whether these accounts, admins aside, are all from one group: people of two never end up in one place */
+const oneCircle = (ids) => new Set(accounts().filter((u) => ids.includes(u.id) && !u.admin).map((u) => u.circle)).size < 2;
+const MIXED = 'These people are in different groups on this server, so they can’t be in one place';
+
+/** After people changed groups (or became admins): out of shared watch parties, and every open page loads its people again. */
+export function circlesChanged(ids) {
+  if (!ids.length) return;
+  for (const p of [...parties.values()]) {
+    for (const id of ids) {
+      p.invited.delete(id);
+      if (p.members.has(id)) leaveParty(p, id);
+    }
+  }
+  // a closed event stream reconnects by itself, and that's when pages catch up
+  for (const mine of streams.values()) {
+    for (const res of mine) res.end();
+    mine.clear();
+  }
+}
+
+/** A deleted group's Everyone chat goes with it. */
+export function forgetCircle(id) {
+  load();
+  const key = everyKey(id);
+  for (const m of data.messages[key] ?? []) dropMessageFiles(m);
+  delete data.messages[key];
+  for (const r of Object.values(data.reads)) delete r[key];
+  save();
+}
 
 // ---- pictures, reactions, emojis ----
 
@@ -267,7 +298,7 @@ function sweepImages() {
 
 /** who may see a picture: the people of its conversation (everyone for Everyone and emojis), or who uploaded it */
 function canSee(me, i) {
-  if (i.owner === me || i.used === EVERYONE || i.used === 'emoji') return true;
+  if (i.owner === me || i.used === 'emoji' || i === data.images[data.daily?.image]) return true;
   return !!i.used && inConv(i.used, me);
 }
 
@@ -427,8 +458,12 @@ onNotification((name, notification) => {
   if (u) emit(u.id, { type: 'notify', notification });
 });
 
-function emitAll(event, except) {
-  for (const id of streams.keys()) if (id !== except) emit(id, event);
+function emitAll(event) {
+  for (const id of streams.keys()) emit(id, event);
+}
+/** tells whoever may know of `who` */
+function emitAbout(who, event) {
+  for (const id of streams.keys()) if (sees(id, who)) emit(id, event);
 }
 
 /** Whether an account has a tab open now, and when it last used the site (for the admin page). */
@@ -503,7 +538,7 @@ function notifyMessage(to, other, key, message) {
       const n = unreadOf(to, key);
       const last = (data.messages[key] ?? []).filter((m) => m.from !== to).at(-1) ?? message;
       return {
-        title: shared ? (n > 1 ? titleOf(key) : `${nameOf(last.from)} · ${titleOf(key)}`) : nameOf(other),
+        title: shared ? (n > 1 ? titleOf(key, to) : `${nameOf(last.from)} · ${titleOf(key, to)}`) : nameOf(other),
         body: n > 1 ? `${n} new messages` : plainText(messageText(last)).slice(0, 200),
         url: `/social?tab=chat&with=${encodeURIComponent(other)}`,
         tag: `chat-${other}`,
@@ -517,10 +552,10 @@ function notifyMessage(to, other, key, message) {
  * The accounts a message in Everyone or a group mentions: @name, by sign-in name (the one in the address, a–z 0–9 - _).
  * They're told even with it muted.
  */
-function mentionsIn(text, me, among = null) {
+function mentionsIn(text, me, among) {
   const names = new Set([...text.matchAll(/(?:^|[^\w@])@([a-z0-9][a-z0-9_-]{0,31})(?![\w-])/gi)].map((x) => x[1].toLowerCase()));
   if (!names.size) return [];
-  return accounts().filter((u) => names.has(u.name) && u.id !== me && (!among || among.includes(u.id))).map((u) => u.id).slice(0, 20);
+  return visible(me).filter((u) => names.has(u.name) && u.id !== me && (!among || among.includes(u.id))).map((u) => u.id).slice(0, 20);
 }
 
 /** unread messages of a conversation that mention `me` */
@@ -537,10 +572,10 @@ function notifyMention(to, key, message) {
       const n = unreadMentions(to, key);
       const last = (data.messages[key] ?? []).filter((m) => m.mentions?.includes(to)).at(-1) ?? message;
       return {
-        title: n > 1 ? `${n} mentions in ${titleOf(key)}` : `${nameOf(last.from)} mentioned you`,
+        title: n > 1 ? `${n} mentions in ${titleOf(key, to)}` : `${nameOf(last.from)} mentioned you`,
         body: plainText(messageText(last)).slice(0, 200),
-        url: `/social?tab=chat&with=${encodeURIComponent(key)}`,
-        tag: key === EVERYONE ? 'mention' : `mention-${key}`,
+        url: `/social?tab=chat&with=${encodeURIComponent(otherOf(key, to))}`,
+        tag: otherOf(key, to) === EVERYONE ? 'mention' : `mention-${key}`,
       };
     },
     () => unreadMentions(to, key) > 0,
@@ -566,31 +601,58 @@ function notifyShares(to, from) {
   );
 }
 
+const circleOf = (id) => accounts().find((u) => u.id === id)?.circle ?? MAIN_CIRCLE;
+const isAdmin = (id) => !!accounts().find((u) => u.id === id)?.admin;
+/** Each group of people has its own Everyone chat, called "everyone" by its people. Admins are in all of them. */
+const everyKey = (circle) => (circle === MAIN_CIRCLE ? EVERYONE : `${EVERYONE}:${circle}`);
+const isEveryone = (key) => key === EVERYONE || key.startsWith(`${EVERYONE}:`);
+const circleOfKey = (key) => key.slice(EVERYONE.length + 1) || MAIN_CIRCLE;
 /** Everyone or a group: more than two people, and called the same by all of them */
-const isShared = (key) => key === EVERYONE || !!data.groups[key];
-const convKey = (a, b) => (isShared(b) ? b : [a, b].sort().join(':'));
+const isShared = (key) => isEveryone(key) || !!data.groups[key];
+const convKey = (a, b) => (b === EVERYONE ? everyKey(circleOf(a)) : isEveryone(b) ? everyKey(circleOfKey(b)) : isShared(b) ? b : [a, b].sort().join(':'));
 /** what a conversation is called by one of its people: the other person's id, or its own (Everyone, a group) */
-const otherOf = (key, me) => (isShared(key) ? key : key.split(':').find((x) => x !== me) ?? me);
-const inConv = (key, me) => key === EVERYONE || (data.groups[key]?.members ?? key.split(':')).includes(me);
-const peopleOf = (key) => {
-  if (key === EVERYONE) return accounts().map((u) => u.id);
-  return data.groups[key]?.members ?? key.split(':');
+const otherOf = (key, me) => {
+  if (isEveryone(key)) return circleOfKey(key) === circleOf(me) ? EVERYONE : `${EVERYONE}:${circleOfKey(key)}`;
+  return isShared(key) ? key : key.split(':').find((x) => x !== me) ?? me;
 };
-const titleOf = (key) => (key === EVERYONE ? 'Everyone' : data.groups[key]?.name ?? '');
+/** who's in a group chat now: whoever changed groups since is out of it, until they're moved back */
+const membersOf = (g) => g.members.filter((x) => isAdmin(x) || circleOf(x) === (g.circle ?? MAIN_CIRCLE));
+const peopleOf = (key) => {
+  if (isEveryone(key)) return accounts().filter((u) => u.admin || u.circle === circleOfKey(key)).map((u) => u.id);
+  if (data.groups[key]) return membersOf(data.groups[key]);
+  const two = key.split(':');
+  return sees(...two) ? two : [];
+};
+const inConv = (key, me) => (!isEveryone(key) || listCircles().some((c) => c.id === circleOfKey(key))) && peopleOf(key).includes(me);
+const everyoneName = (circle) => `Everyone · ${listCircles().find((c) => c.id === circle)?.name ?? ''}`;
+const titleOf = (key, me) => (isEveryone(key) ? (otherOf(key, me) === EVERYONE ? 'Everyone' : everyoneName(circleOfKey(key))) : data.groups[key]?.name ?? '');
 /** who `me` writes to by this id: Everyone, a group they're in or an account; null when there's none */
-const target = (me, id) => (id === EVERYONE || (data.groups[id] && inConv(id, me)) ? id : accounts().find((u) => u.id === id)?.id ?? null);
+const target = (me, id) => {
+  if (typeof id !== 'string') return null;
+  if (id === EVERYONE || ((isEveryone(id) || data.groups[id]) && inConv(convKey(me, id), me))) return id;
+  return visible(me).find((u) => u.id === id)?.id ?? null;
+};
 
 // ---- group chats ----
-const groupView = ({ id, name, owner, members, image }) => ({ id, name, owner, members, image });
-const groupsOf = (me) => Object.values(data.groups).filter((g) => g.members.includes(me)).map(groupView);
+/** whoever runs it, or the first one in it while they aren't */
+const ownerOf = (g) => (membersOf(g).includes(g.owner) ? g.owner : membersOf(g)[0]);
+const groupView = (g) => ({ id: g.id, name: g.name, owner: ownerOf(g), members: membersOf(g), image: g.image });
+const groupsOf = (me) => Object.values(data.groups).filter((g) => inConv(g.id, me)).map(groupView);
+/** For admins: the other groups' Everyone chats, which pages (and older apps) show like a group chat. */
+const otherEveryones = (me) =>
+  (isAdmin(me) ? listCircles() : [])
+    .filter((c) => c.id !== circleOf(me))
+    .map((c) => ({ id: `${EVERYONE}:${c.id}`, name: everyoneName(c.id), owner: '', members: peopleOf(everyKey(c.id)), everyone: true }));
+const allGroupsOf = (me) => [...groupsOf(me), ...otherEveryones(me)];
 const tellGroups = (ids) => {
   save();
-  for (const id of new Set(ids)) emit(id, { type: 'groups', groups: groupsOf(id) });
+  for (const id of new Set(ids)) emit(id, { type: 'groups', groups: allGroupsOf(id) });
 };
 const cleanName = (n) => (typeof n === 'string' ? n.trim().replace(/\s+/g, ' ').slice(0, MAX_GROUP_NAME) : '');
 
 function handleGroups(res, me, id, b) {
-  const known = new Set(accounts().map((u) => u.id));
+  const known = new Set(visible(me).map((u) => u.id));
+  const exists = new Set(accounts().map((u) => u.id));
   const people = (list) => [...new Set(Array.isArray(list) ? list : [])].filter((x) => known.has(x));
   const full = (who) => who.find((x) => groupsOf(x).length >= MAX_GROUPS);
   if (!id) {
@@ -598,24 +660,30 @@ function handleGroups(res, me, id, b) {
     const members = [...new Set([me, ...people(b.members)])];
     if (!name) return send(res, 400, { error: 'Give the group a name' });
     if (members.length < 2) return send(res, 400, { error: 'Choose who to add' });
+    if (!oneCircle(members)) return send(res, 400, { error: MIXED });
     if (full(members)) return send(res, 400, { error: `${nameOf(full(members))} is in too many groups` });
-    const g = { id: `g-${randomUUID()}`, name, owner: me, members, at: nowMs() };
+    const g = { id: `g-${randomUUID()}`, name, owner: me, members, circle: circleOf(members.find((x) => !isAdmin(x)) ?? me), at: nowMs() };
     data.groups[g.id] = g;
     tellGroups(members);
     for (const x of members) if (x !== me) notify(x, `group:${g.id}`, () => ({ title: `${nameOf(me)} added you to a group`, body: g.name, url: `/social?tab=chat&with=${encodeURIComponent(g.id)}`, tag: `group-${g.id}` }));
     return send(res, 200, { group: groupView(g) });
   }
+  if (isEveryone(id)) return send(res, 400, { error: 'This is the chat of everyone in that group. Groups are managed on the Admin page.' });
   const g = data.groups[id];
-  if (!g?.members.includes(me)) return send(res, 404, { error: 'No such group' });
+  if (!g || !inConv(id, me)) return send(res, 404, { error: 'No such group' });
+  const owner = ownerOf(g);
   const remove = people(b.remove).filter((x) => g.members.includes(x));
   const add = people(b.add).filter((x) => !g.members.includes(x));
   const name = b.name === undefined ? g.name : cleanName(b.name);
   if (!name) return send(res, 400, { error: 'Give the group a name' });
-  if (g.owner !== me && (name !== g.name || remove.some((x) => x !== me))) return send(res, 403, { error: `Only ${nameOf(g.owner)}, who runs this group, can do that` });
+  if (owner !== me && (name !== g.name || remove.some((x) => x !== me))) return send(res, 403, { error: `Only ${nameOf(owner)}, who runs this group, can do that` });
+  // only admins in it so far: it becomes a chat of the first others' group
+  const circle = g.members.every((x) => isAdmin(x) || !exists.has(x)) ? circleOf(add.find((x) => !isAdmin(x)) ?? me) : g.circle ?? MAIN_CIRCLE;
+  if (add.some((x) => !isAdmin(x) && circleOf(x) !== circle)) return send(res, 400, { error: MIXED });
   if (full(add)) return send(res, 400, { error: `${nameOf(full(add))} is in too many groups` });
   // a picture: one you uploaded and haven't sent; null takes it away
   if (b.image !== undefined) {
-    if (g.owner !== me) return send(res, 403, { error: `Only ${nameOf(g.owner)}, who runs this group, can do that` });
+    if (owner !== me) return send(res, 403, { error: `Only ${nameOf(owner)}, who runs this group, can do that` });
     const i = typeof b.image === 'string' ? data.images[b.image] : null;
     if (b.image !== null && (!i || i.owner !== me || i.used)) return send(res, 400, { error: 'Add the picture again' });
     dropImage(g.image);
@@ -626,10 +694,11 @@ function handleGroups(res, me, id, b) {
   }
   const before = g.members;
   g.name = name;
+  g.circle = circle;
   g.members = [...before.filter((x) => !remove.includes(x)), ...add];
   // whoever has been in it longest runs it next
-  if (!g.members.includes(g.owner)) g.owner = g.members.find((x) => known.has(x)) ?? g.members[0];
-  if (!g.members.some((x) => known.has(x))) {
+  if (!g.members.includes(g.owner)) g.owner = g.members.find((x) => exists.has(x)) ?? g.members[0];
+  if (!g.members.some((x) => exists.has(x))) {
     for (const m of data.messages[id] ?? []) dropMessageFiles(m);
     dropImage(g.image);
     delete data.messages[id];
@@ -678,6 +747,18 @@ function threadLink(key) {
   return `/series/open?${q}#comments`;
 }
 
+/** Whether `me` sees a comment: written by someone they may know of, and not a reply to one they don't see. */
+function seesComment(me, list, c) {
+  const parent = c.parent && list.find((x) => x.id === c.parent);
+  return sees(me, c.from) && (!parent || sees(me, parent.from));
+}
+const reactionsFor = (me, c) =>
+  Object.fromEntries(Object.entries(c.reactions ?? {}).map(([e, who]) => [e, who.filter((x) => sees(me, x))]).filter(([, who]) => who.length));
+const commentFor = (me, c) => (c.reactions ? { ...c, reactions: reactionsFor(me, c) } : c);
+function emitComment(key, c) {
+  for (const id of streams.keys()) if (seesComment(id, data.comments[key] ?? [], c)) emit(id, { type: 'comment', key, comment: commentFor(id, c) });
+}
+
 const commentSent = new Map(); // userId -> recent comment times
 
 async function handleComments(req, res, me, parts, url, admin) {
@@ -687,7 +768,7 @@ async function handleComments(req, res, me, parts, url, admin) {
     const all = [];
     for (const [key, list] of Object.entries(data.comments)) {
       const t = data.commentThreads[key];
-      for (const c of list) if (!c.deleted) all.push({ key, title: t?.title ?? '', kind: t?.kind ?? 'manga', thumbnailUrl: t?.series?.thumbnailUrl ?? null, link: threadLink(key), comment: c });
+      for (const c of list) if (!c.deleted && seesComment(me, list, c)) all.push({ key, title: t?.title ?? '', kind: t?.kind ?? 'manga', thumbnailUrl: t?.series?.thumbnailUrl ?? null, link: threadLink(key), comment: commentFor(me, c) });
     }
     all.sort((a, b) => b.comment.at - a.comment.at);
     return send(res, 200, { comments: all.slice(0, 100) });
@@ -695,7 +776,8 @@ async function handleComments(req, res, me, parts, url, admin) {
   if (!parts[1] && m === 'GET') {
     const key = threadKey(url.searchParams.get('kind'), url.searchParams.get('title'));
     if (!key) return send(res, 400, { error: 'Which series?' });
-    return send(res, 200, { key, comments: data.comments[key] ?? [] });
+    const list = data.comments[key] ?? [];
+    return send(res, 200, { key, comments: list.filter((c) => seesComment(me, list, c)).map((c) => commentFor(me, c)) });
   }
 
   if (!parts[1] && m === 'POST') {
@@ -708,7 +790,7 @@ async function handleComments(req, res, me, parts, url, admin) {
     const list = (data.comments[key] ??= []);
     let parent = null;
     if (b.parent != null) {
-      parent = list.find((c) => c.id === b.parent && !c.parent);
+      parent = list.find((c) => c.id === b.parent && !c.parent && seesComment(me, list, c));
       if (!parent) return send(res, 404, { error: 'That comment is gone' });
     }
     const now = Date.now();
@@ -728,11 +810,11 @@ async function handleComments(req, res, me, parts, url, admin) {
     list.push(comment);
     if (list.length > KEEP_COMMENTS) list.splice(0, list.length - KEEP_COMMENTS);
     save();
-    emitAll({ type: 'comment', key, comment });
+    emitComment(key, comment);
     const title = data.commentThreads[key].title;
     const told = new Set([me]);
     const tell = (to, what) => {
-      if (told.has(to)) return;
+      if (told.has(to) || !seesComment(to, list, comment)) return;
       told.add(to);
       notify(to, `c:${key}`, () => ({
         title: `${nameOf(me)} ${what}`,
@@ -752,7 +834,7 @@ async function handleComments(req, res, me, parts, url, admin) {
   const key = typeof raw.key === 'string' ? raw.key : url.searchParams.get('key');
   const list = data.comments[key] ?? [];
   const c = list.find((x) => x.id === parts[1]);
-  if (!c || c.deleted) return send(res, 404, { error: 'That comment is gone' });
+  if (!c || c.deleted || !seesComment(me, list, c)) return send(res, 404, { error: 'That comment is gone' });
 
   if (parts.length === 2 && m === 'PATCH') {
     if (c.from !== me) return send(res, 403, { error: 'You can edit only your own comments' });
@@ -769,8 +851,8 @@ async function handleComments(req, res, me, parts, url, admin) {
     if (mentions.length) c.mentions = mentions;
     else delete c.mentions;
     save();
-    emitAll({ type: 'comment', key, comment: c });
-    return send(res, 200, { comment: c });
+    emitComment(key, c);
+    return send(res, 200, { comment: commentFor(me, c) });
   }
 
   if (parts.length === 2 && m === 'DELETE') {
@@ -793,8 +875,8 @@ async function handleComments(req, res, me, parts, url, admin) {
     }
     if (!Object.keys(r).length) delete c.reactions;
     save();
-    emitAll({ type: 'comment-reaction', key, id: c.id, reactions: c.reactions ?? {} });
-    return send(res, 200, { reactions: c.reactions ?? {} });
+    for (const id of streams.keys()) if (seesComment(id, list, c)) emit(id, { type: 'comment-reaction', key, id: c.id, reactions: reactionsFor(id, c) });
+    return send(res, 200, { reactions: reactionsFor(me, c) });
   }
   return send(res, 404, { error: 'Not found' });
 }
@@ -808,7 +890,7 @@ function removeComment(key, c) {
     delete c.reactions;
     delete c.mentions;
     delete c.spoiler;
-    emitAll({ type: 'comment', key, comment: c });
+    emitComment(key, c);
   } else {
     list.splice(list.indexOf(c), 1);
     // a deleted parent with no replies left goes too
@@ -880,9 +962,10 @@ async function handleParty(req, res, me, parts) {
     const series = cleanSeries(b.series);
     const episode = cleanEpisode(b.episode);
     if (!series || !episode) return send(res, 400, { error: 'Nothing to watch' });
-    const ids = new Set(accounts().map((u) => u.id));
+    const ids = new Set(visible(me).map((u) => u.id));
     const to = [...new Set(Array.isArray(b.to) ? b.to : [])].filter((id) => typeof id === 'string' && ids.has(id) && id !== me);
     if (!to.length) return send(res, 400, { error: 'Choose who to watch with' });
+    if (!oneCircle([me, ...to])) return send(res, 400, { error: MIXED });
     if ([...parties.values()].filter((p) => p.host === me).length >= 5) return send(res, 429, { error: 'Too many watch parties' });
     const p = {
       id: randomUUID(),
@@ -984,11 +1067,11 @@ export async function handleSocial(req, res, path) {
     if (parts[0] === 'state' && m === 'GET') {
       return send(res, 200, {
         me,
-        people: accounts().map(person),
-        shares: data.shares.filter((s) => s.to === me).sort((a, b) => b.at - a.at),
-        sent: data.shares.filter((s) => s.from === me).sort((a, b) => b.at - a.at).slice(0, 100),
+        people: visible(me).map(person),
+        shares: data.shares.filter((s) => s.to === me && sees(me, s.from)).sort((a, b) => b.at - a.at),
+        sent: data.shares.filter((s) => s.from === me && sees(me, s.to)).sort((a, b) => b.at - a.at).slice(0, 100),
         conversations: conversations(me),
-        groups: groupsOf(me),
+        groups: allGroupsOf(me),
         announcement: announcementFor(me),
         mutes: data.mutes[me] ?? [],
         notes: data.notes[me] ?? {},
@@ -1019,7 +1102,7 @@ export async function handleSocial(req, res, path) {
         tabs.get(me).set(tabId, url.searchParams.get('visible') === '1');
       }
       lastSeen.set(me, Date.now());
-      if (cameOnline) emitAll({ type: 'presence', id: me, online: true, lastSeen: Date.now() }, me);
+      if (cameOnline) emitAbout(me, { type: 'presence', id: me, online: true, lastSeen: Date.now() });
       const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
       const close = () => {
         clearInterval(ping);
@@ -1034,7 +1117,7 @@ export async function handleSocial(req, res, path) {
         if (mine.size === 0)
           setTimeout(() => {
             if (online(me)) return;
-            emitAll({ type: 'presence', id: me, online: false, lastSeen: lastSeen.get(me) }, me);
+            emitAbout(me, { type: 'presence', id: me, online: false, lastSeen: lastSeen.get(me) });
             // gone for good: out of any watch party
             for (const p of [...parties.values()]) if (p.members.has(me)) leaveParty(p, me);
           }, 8000);
@@ -1066,7 +1149,7 @@ export async function handleSocial(req, res, path) {
 
     if (parts[0] === 'report' && m === 'POST') {
       const b = await readJson(req);
-      const user = accounts().find((u) => u.id === b.user && u.id !== me);
+      const user = visible(me).find((u) => u.id === b.user && u.id !== me);
       if (!user) return send(res, 404, { error: 'No such account' });
       const reason = typeof b.reason === 'string' ? b.reason.trim().slice(0, MAX_REASON) : '';
       // a reported message is copied into the report: the admins see it even if it's gone from the chat later
@@ -1075,11 +1158,11 @@ export async function handleSocial(req, res, path) {
         for (const [key, list] of Object.entries(data.messages)) {
           if (!inConv(key, me)) continue;
           const found = list.find((x) => x.id === b.message && x.from === user.id);
-          if (found) message = { id: found.id, text: messageText(found), at: found.at, conversation: key === EVERYONE ? EVERYONE : data.groups[key] ? 'group' : 'direct' };
+          if (found) message = { id: found.id, text: messageText(found), at: found.at, conversation: isEveryone(key) ? EVERYONE : data.groups[key] ? 'group' : 'direct' };
         }
         if (!message) return send(res, 404, { error: 'No such message' });
       } else if (typeof b.comment === 'string' && typeof b.commentKey === 'string') {
-        const found = (data.comments[b.commentKey] ?? []).find((x) => x.id === b.comment && x.from === user.id && !x.deleted);
+        const found = (data.comments[b.commentKey] ?? []).find((x) => x.id === b.comment && x.from === user.id && !x.deleted && seesComment(me, data.comments[b.commentKey], x));
         if (!found) return send(res, 404, { error: 'No such comment' });
         const t = data.commentThreads[b.commentKey];
         message = { id: found.id, text: found.text, at: found.at, conversation: 'comment', commentKey: b.commentKey, series: t?.title ?? '' };
@@ -1220,7 +1303,7 @@ export async function handleSocial(req, res, path) {
 
     if (parts[0] === 'note' && m === 'POST') {
       const b = await readJson(req);
-      const other = accounts().find((u) => u.id === b.user && u.id !== me)?.id;
+      const other = visible(me).find((u) => u.id === b.user && u.id !== me)?.id;
       if (!other) return send(res, 404, { error: 'No such account' });
       const text = typeof b.text === 'string' ? b.text.trim().slice(0, MAX_PERSON_NOTE) : '';
       const notes = { ...(data.notes[me] ?? {}) };
@@ -1240,7 +1323,7 @@ export async function handleSocial(req, res, path) {
 
     if (parts[0] === 'share' && m === 'POST') {
       const b = await readJson(req);
-      const ids = new Set(accounts().map((u) => u.id));
+      const ids = new Set(visible(me).map((u) => u.id));
       const to = [...new Set(Array.isArray(b.to) ? b.to : [])].filter((id) => typeof id === 'string' && ids.has(id) && id !== me);
       const items = (Array.isArray(b.items) ? b.items : []).slice(0, MAX_ITEMS).map(cleanSeries).filter(Boolean);
       if (!to.length) return send(res, 400, { error: 'Choose who to send it to' });
@@ -1287,7 +1370,7 @@ export async function handleSocial(req, res, path) {
 
     if (parts[0] === 'shares' && parts[1] && parts[2] === 'react' && m === 'POST') {
       const b = await readJson(req);
-      const share = data.shares.find((x) => x.id === parts[1] && x.to === me);
+      const share = data.shares.find((x) => x.id === parts[1] && x.to === me && sees(me, x.from));
       if (!share) return send(res, 404, { error: 'No such recommendation' });
       const reaction = REACTIONS.includes(b.reaction) ? b.reaction : null;
       if (share.reaction === reaction) return send(res, 200, { share });
@@ -1356,7 +1439,10 @@ export async function handleSocial(req, res, path) {
       return res.end(readFileSync(imageFile(parts[1])));
     }
 
-    if (parts[0] === 'daily' && (m === 'GET' || m === 'POST')) return send(res, 200, await handleDaily({ data, save, dropImage, keepImage: (c) => keepImage(c, null, EVERYONE) }, me, m === 'POST' ? await readJson(req) : null));
+    if (parts[0] === 'daily' && (m === 'GET' || m === 'POST')) {
+      const day = await handleDaily({ data, save, dropImage, keepImage: (c) => keepImage(c, null, EVERYONE) }, me, m === 'POST' ? await readJson(req) : null);
+      return send(res, 200, day.players ? { ...day, players: day.players.filter((p) => sees(me, p.id)) } : day);
+    }
 
     if (parts[0] === 'emojis' && parts.length === 1 && m === 'GET') return send(res, 200, { emojis: emojiView() });
 
@@ -1389,13 +1475,13 @@ export async function handleSocial(req, res, path) {
     }
 
     if (parts[0] === 'badges' && m === 'GET') {
-      const u = accounts().find((x) => x.id === parts[1]);
+      const u = visible(me).find((x) => x.id === parts[1]);
       if (!u) return send(res, 404, { error: 'No such account' });
       return send(res, 200, { badges: badgesOf(u.name, data.wins[u.id]), favorites: data.favorites[u.id] ?? [] });
     }
 
     if (parts[0] === 'scores' && m === 'GET') {
-      const known = new Set(accounts().map((u) => u.id));
+      const known = new Set(visible(me).map((u) => u.id));
       const best = (all) => Object.entries(all).filter(([id]) => known.has(id)).map(([id, wins]) => ({ id, wins })).sort((a, b) => b.wins - a.wins);
       return send(res, 200, { scores: best(data.wins), characters: best(data.characterWins) });
     }
@@ -1407,7 +1493,7 @@ export async function handleSocial(req, res, path) {
       if (text) data.statuses[me] = text;
       else delete data.statuses[me];
       save();
-      emitAll({ type: 'status', id: me, status: text });
+      emitAbout(me, { type: 'status', id: me, status: text });
       return send(res, 200, { status: text });
     }
 
@@ -1514,7 +1600,7 @@ export async function handleSocial(req, res, path) {
           msg.text = text;
           msg.edited = Date.now();
           // someone new in it sees it as a mention, but isn't notified
-          msg.mentions = isShared(key) ? mentionsIn(text, me, data.groups[key]?.members) : [];
+          msg.mentions = isShared(key) ? mentionsIn(text, me, peopleOf(key)) : [];
           changed(key, msg, 'text', 'edited', 'mentions');
         }
         return send(res, 200, { message: msg });
@@ -1621,7 +1707,7 @@ export async function handleSocial(req, res, path) {
         message.image = image;
         data.images[image].used = key;
       }
-      const mentions = isShared(key) ? mentionsIn(text, me, data.groups[key]?.members) : [];
+      const mentions = isShared(key) ? mentionsIn(text, me, peopleOf(key)) : [];
       if (mentions.length) message.mentions = mentions;
       const list = data.messages[key] ?? [];
       // a reply carries a short copy of what it answers (in the same conversation), shown even if that one goes
