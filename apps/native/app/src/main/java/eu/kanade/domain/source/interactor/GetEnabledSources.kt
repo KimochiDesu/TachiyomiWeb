@@ -1,5 +1,6 @@
 package eu.kanade.domain.source.interactor
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import eu.kanade.domain.source.service.SourcePreferences
 import exh.source.BlacklistedSources
 import kotlinx.coroutines.flow.Flow
@@ -78,6 +79,8 @@ class GetEnabledSources(
                     toFlatten
                 }
         }
+            // Tachiyomi Web: without what the NSFW filter hides
+            .combine(TwNsfw.changes) { list, _ -> list.filter { TwNsfw.sourceShown(it.id) } }
             .distinctUntilChanged()
     }
 }

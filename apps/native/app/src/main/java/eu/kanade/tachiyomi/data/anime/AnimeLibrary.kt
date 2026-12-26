@@ -251,7 +251,7 @@ object AnimeLibrary {
             db.put(AnimeDb.Table.ANIME, anime.id, obj("favorite" to 1, "dateAdded" to System.currentTimeMillis()))
             if (!anime.initialized || db.episodes(anime.id).isEmpty()) runCatching { refresh(db.anime(anime.id) ?: anime) }
         } else {
-            db.put(AnimeDb.Table.ANIME, anime.id, obj("favorite" to 0, "categories" to emptyList<Long>()))
+            db.put(AnimeDb.Table.ANIME, anime.id, obj("favorite" to 0, "categories" to emptyList<Long>(), "leftCategories" to (db.anime(anime.id) ?: anime).categories))
         }
     }
 
@@ -295,7 +295,7 @@ object AnimeLibrary {
                     "episodeOrder" to old.episodeOrder,
                 ),
             )
-            db.put(AnimeDb.Table.ANIME, old.id, obj("favorite" to 0, "categories" to emptyList<Long>()))
+            db.put(AnimeDb.Table.ANIME, old.id, obj("favorite" to 0, "categories" to emptyList<Long>(), "leftCategories" to old.categories))
         }
         return db.anime(target.id) ?: target
     }
@@ -315,6 +315,19 @@ object AnimeLibrary {
 
     fun renameCategory(id: Long, name: String) {
         db.put(AnimeDb.Table.CATEGORIES, id.toString(), obj("name" to name.trim()))
+    }
+
+    fun tagCategory(id: Long, nsfw: Boolean) {
+        db.put(AnimeDb.Table.CATEGORIES, id.toString(), obj("nsfw" to nsfw))
+    }
+
+    /** What the screens show: without what the NSFW filter hides. */
+    fun shownLibrary(nsfw: Boolean = TwNsfw.on.value) = db.library().filter(TwNsfw.anime(nsfw))
+
+    fun shownHistory(nsfw: Boolean = TwNsfw.on.value): List<AnimeHistoryRec> {
+        val shown = TwNsfw.anime(nsfw)
+        val of = HashMap<String, Boolean>()
+        return db.history().filter { h -> of.getOrPut(h.animeId) { db.anime(h.animeId)?.let(shown) ?: !nsfw } }
     }
 
     fun moveCategory(id: Long, by: Int) {

@@ -64,6 +64,8 @@ fun AppStateBanners(
     incognitoMode: Boolean,
     indexing: Boolean,
     modifier: Modifier = Modifier,
+    // Tachiyomi Web: the NSFW view
+    nsfw: Boolean = false,
 ) {
     val density = LocalDensity.current
     val mainInsets = WindowInsets.statusBars
@@ -98,12 +100,13 @@ fun AppStateBanners(
 
         val incognitoPlaceable = subcompose(2) {
             AnimatedVisibility(
-                visible = incognitoMode,
+                visible = incognitoMode || nsfw,
                 enter = expandVertically(),
                 exit = shrinkVertically(),
             ) {
                 val top = (mainInsetsTop - indexingHeight - downloadedOnlyHeight).coerceAtLeast(0)
                 IncognitoModeBanner(
+                    listOfNotNull(stringResource(MR.strings.pref_incognito_mode).takeIf { incognitoMode }, "NSFW".takeIf { nsfw }).joinToString(" · "),
                     modifier = Modifier.windowInsetsPadding(WindowInsets(top = top)),
                 )
             }
@@ -140,9 +143,9 @@ private fun DownloadedOnlyModeBanner(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun IncognitoModeBanner(modifier: Modifier = Modifier) {
+private fun IncognitoModeBanner(text: String, modifier: Modifier = Modifier) {
     Text(
-        text = stringResource(MR.strings.pref_incognito_mode),
+        text = text,
         modifier = Modifier
             .background(IncognitoModeBannerBackgroundColor)
             .fillMaxWidth()

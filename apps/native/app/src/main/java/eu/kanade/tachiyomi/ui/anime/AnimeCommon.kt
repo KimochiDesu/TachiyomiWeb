@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.anime
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
+import kotlinx.coroutines.flow.combine
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -94,7 +96,7 @@ fun statusLabel(status: Int): String? = when (status) {
 fun <T> rememberAnimeQuery(vararg keys: Any?, query: () -> T): State<T?> {
     val db = AnimeLibrary.db
     return produceState<T?>(null, *keys) {
-        db.changes.collect { value = withContext(Dispatchers.IO) { query() } }
+        combine(db.changes, TwNsfw.changes) { _, _ -> }.collect { value = withContext(Dispatchers.IO) { query() } }
     }
 }
 

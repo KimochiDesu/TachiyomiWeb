@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Immutable
@@ -445,7 +446,9 @@ class LibraryScreenModel(
                     }
                 }
 
-                return categories.filter { showSystemCategory || !it.isSystemCategory }
+                return categories.filter { c ->
+                    if (c.isSystemCategory) showSystemCategory else TwNsfw.tabShown(c.name) || any { c.id in it.libraryManga.categories }
+                }
                     .associateWith { groupCache[it.id]?.toList().orEmpty() }
             }
             // SY -->
@@ -652,8 +655,9 @@ class LibraryScreenModel(
             getLibraryManga.subscribe(),
             getLibraryItemPreferencesFlow(),
             extensionsLoaded(),
-        ) { libraryManga, preferences, extensionsLoaded ->
-            libraryManga.map { manga ->
+            TwNsfw.shown,
+        ) { libraryManga, preferences, extensionsLoaded, shown ->
+            libraryManga.filter { shown.manga(it.id, it.manga.source) }.map { manga ->
                 // SY -->
                 val downloadCount = if (!extensionsLoaded) {
                     0

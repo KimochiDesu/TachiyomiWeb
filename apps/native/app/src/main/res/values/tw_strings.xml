@@ -6,4 +6,6 @@
     <!-- the home screen widget -->
     <string name="tw_continue_widget">Continue</string>
     <string name="tw_continue_widget_description">Go on with the chapter or episode where you stopped</string>
+    <string name="tw_out_today_widget">Out today</string>
+    <string name="tw_out_today_widget_description">The episodes that come out today, and when they air</string>
 </resources>

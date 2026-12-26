@@ -1,9 +1,12 @@
 package eu.kanade.tachiyomi.data.anime
 
+import kotlinx.coroutines.withTimeoutOrNull
+import java.text.DateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.Date
 
 /**
  * Tachiyomi Web: when each show in the library is likely to have its next episode, from how often it has come out so
@@ -32,15 +35,27 @@ object AnimeCalendar {
     /** completed, licensed, finished airing, cancelled, on hiatus */
     private val ended = setOf(2, 3, 4, 5, 6)
 
-    fun load(airing: List<TwAniList.Airing> = emptyList(), today: LocalDate = LocalDate.now()): List<Upcoming> {
+    fun load(airing: List<TwAniList.Airing> = emptyList(), today: LocalDate = LocalDate.now(), nsfw: Boolean = TwNsfw.on.value): List<Upcoming> {
         val db = AnimeLibrary.db
         val byName = HashMap<String, MutableList<TwAniList.Airing>>()
         airing.filter { dayOf(it.at) >= today }.forEach { x -> x.names.forEach { byName.getOrPut(it) { mutableListOf() } += x } }
-        val (exact, guessed) = db.library().filter { it.fetchType != "seasons" }.map { it to byName[TwAniList.fold(it.title)] }.partition { it.second != null }
+        val (exact, guessed) = AnimeLibrary.shownLibrary(nsfw).filter { it.fetchType != "seasons" }.map { it to byName[TwAniList.fold(it.title)] }.partition { it.second != null }
         return (
             exact.flatMap { (a, list) -> list!!.map { Upcoming(a, dayOf(it.at), 7, -1.0, it) } } +
                 guessed.map { it.first }.filter { it.status !in ended }.mapNotNull { a -> guess(a, db.episodes(a.id), today) }
             ).sortedWith(compareBy({ it.date }, { it.airs?.at ?: Long.MAX_VALUE }, { it.anime.title.lowercase() }))
+    }
+
+    /** What comes out today, with what to say about it: the Today page and the widget. */
+    suspend fun outToday(nsfw: Boolean = TwNsfw.on.value): List<Pair<Upcoming, String>> {
+        val airing = withTimeoutOrNull(5000) { runCatching { TwAniList.airing() }.getOrNull() }.orEmpty()
+        val now = System.currentTimeMillis()
+        return load(airing, nsfw = nsfw).filter { it.date == LocalDate.now() }.map { u ->
+            u to (
+                u.airs?.let { "Episode ${it.episode} ${if (it.at > now) "airs" else "aired"} at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at))}" }
+                    ?: "Probably a new episode"
+                )
+        }
     }
 
     private fun dayOf(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()

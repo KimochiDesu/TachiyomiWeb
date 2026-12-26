@@ -169,6 +169,8 @@ object TwSocial {
     data class Snapshot(
         val available: Boolean = false,
         val me: String = "",
+        /** a series sent from the website to open here: its title, and when */
+        val open: Pair<String, Long>? = null,
         val people: List<Person> = emptyList(),
         val shares: List<Share> = emptyList(),
         val invites: List<Party> = emptyList(),
@@ -406,6 +408,7 @@ object TwSocial {
                 notes = notes(o.optJSONObject("notes")),
                 groups = groups(o.optJSONArray("groups")),
                 announcement = announcement(o.optJSONObject("announcement")),
+                open = o.optJSONObject("open")?.let { it.getJSONObject("series").optString("title") to it.optLong("at") },
             )
         }.onFailure { _state.value = _state.value.copy(available = false) }
     }
@@ -428,6 +431,8 @@ object TwSocial {
                         val source = r.body.source()
                         while (isActive && users > 0) {
                             val line = source.readUtf8Line() ?: break
+                            // the read outlives disconnect(): what comes then is for the background check
+                            if (!isActive || users == 0) break
                             if (line.startsWith("data:")) runCatching { onEvent(JSONObject(line.removePrefix("data:").trim())) }
                         }
                     }
@@ -448,12 +453,24 @@ object TwSocial {
 
     private val app get() = Injekt.get<android.app.Application>()
 
+    /** "Open on your phone", pressed on the website: MainActivity opens it. */
+    val toOpen = MutableStateFlow<Series?>(null)
+
+    /** Takes what waits to be opened here: the server gives it once. */
+    private fun takeOpen() = scope.launch {
+        runCatching { call("POST", "/open/take").optJSONObject("series")?.let { toOpen.value = Series.from(it) } }
+        TwSocialNotifier.cancelOpen(app)
+    }
+
     private fun notifyNew() = scope.launch { runCatching { TwSocialNotifier.check(app) } }
 
     private fun onEvent(ev: JSONObject) {
         when (ev.optString("type")) {
             // (re)connected: catch up, and tell about anything that came while away
+            "open" -> takeOpen()
             "hello" -> scope.launch {
+                takeOpen()
+                TwNsfw.load()
                 load()
                 runCatching { TwSocialNotifier.check(app) }
             }
@@ -996,9 +1013,12 @@ object TwSocial {
      */
     suspend fun localManga(series: Series): Long? = withContext(Dispatchers.IO) {
         val sourceId = series.sourceId.toLongOrNull() ?: return@withContext null
-        val sources = Injekt.get<tachiyomi.domain.source.service.SourceManager>()
-        if (sources.get(sourceId) == null || sources.get(sourceId) is tachiyomi.domain.source.model.StubSource) return@withContext null
-        Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(series.url, sourceId)?.let { return@withContext it.id }
+        val here = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(series.url, sourceId)
+        // what's in the library opens without its extension too
+        if (here?.favorite == true) return@withContext here.id
+        val source = Injekt.get<tachiyomi.domain.source.service.SourceManager>().get(sourceId)
+        if (source == null || source is tachiyomi.domain.source.model.StubSource) return@withContext null
+        here?.let { return@withContext it.id }
         Injekt.get<tachiyomi.domain.manga.interactor.NetworkToLocalManga>()(
             tachiyomi.domain.manga.model.Manga.create().copy(
                 url = series.url,

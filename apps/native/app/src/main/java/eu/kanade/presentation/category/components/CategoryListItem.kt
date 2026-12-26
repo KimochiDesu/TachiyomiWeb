@@ -1,5 +1,17 @@
 package eu.kanade.presentation.category.components
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
+import androidx.compose.material.icons.outlined.Explicit
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import eu.kanade.tachiyomi.util.system.toast
+import android.widget.Toast
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +64,18 @@ fun ReorderableCollectionItemScope.CategoryListItem(
                 text = category.name,
                 modifier = Modifier.weight(1f),
             )
+            val tags by TwNsfw.tags.collectAsState()
+            val scope = rememberCoroutineScope()
+            val context = LocalContext.current
+            val nsfw = category.name in tags.categories
+            NsfwButton(nsfw) {
+                // not this row's scope alone: a tagged one leaves the list
+                scope.launch {
+                    runCatching { withContext(NonCancellable) { TwNsfw.tagCategory(category.name, !nsfw) } }
+                        .onSuccess { if (!nsfw) context.toast("${category.name} ${TwNsfw.HIDDEN}", Toast.LENGTH_LONG) }
+                        .onFailure { context.toast(it.message) }
+                }
+            }
             IconButton(onClick = onRename) {
                 Icon(
                     imageVector = Icons.Outlined.Edit,
@@ -65,5 +89,17 @@ fun ReorderableCollectionItemScope.CategoryListItem(
                 )
             }
         }
+    }
+}
+
+/** Tachiyomi Web: tags a category for the NSFW filter ([TwNsfw]). */
+@Composable
+fun NsfwButton(on: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            imageVector = Icons.Outlined.Explicit,
+            contentDescription = if (on) "NSFW: tap to untag" else "Tag as NSFW",
+            tint = if (on) MaterialTheme.colorScheme.error else LocalContentColor.current.copy(alpha = 0.5f),
+        )
     }
 }

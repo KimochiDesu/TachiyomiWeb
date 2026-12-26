@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.category
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
+import kotlinx.coroutines.flow.combine
 import androidx.compose.runtime.Immutable
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
@@ -32,12 +34,14 @@ class CategoryScreenModel(
 
     init {
         screenModelScope.launch {
-            getCategories.subscribe()
+            combine(getCategories.subscribe(), TwNsfw.changes) { list, _ -> list }
                 .collectLatest { categories ->
                     mutableState.update {
                         CategoryScreenState.Success(
                             categories = categories
-                                .filterNot(Category::isSystemCategory),
+                                .filterNot(Category::isSystemCategory)
+                                .filter { TwNsfw.categoryShown(it.name) },
+                            names = categories.map { it.name },
                         )
                     }
                 }
@@ -64,7 +68,11 @@ class CategoryScreenModel(
 
     fun changeOrder(category: Category, newIndex: Int) {
         screenModelScope.launch {
-            when (reorderCategory.await(category, newIndex)) {
+            // Tachiyomi Web: the place among all of them, with those the NSFW filter leaves out of the list
+            val target = (state.value as? CategoryScreenState.Success)?.categories?.getOrNull(newIndex) ?: return@launch
+            val index = getCategories.await().filterNot(Category::isSystemCategory).indexOfFirst { it.id == target.id }
+            if (index < 0) return@launch
+            when (reorderCategory.await(category, index)) {
                 is ReorderCategory.Result.InternalError -> _events.send(CategoryEvent.InternalError)
                 else -> {}
             }
@@ -72,6 +80,7 @@ class CategoryScreenModel(
     }
 
     fun renameCategory(category: Category, name: String) {
+        TwNsfw.renamed(category.name, name)
         screenModelScope.launch {
             when (renameCategory.await(category, name)) {
                 is RenameCategory.Result.InternalError -> _events.send(CategoryEvent.InternalError)
@@ -118,6 +127,8 @@ sealed interface CategoryScreenState {
     @Immutable
     data class Success(
         val categories: List<Category>,
+        /** every name that's taken, those not listed too */
+        val names: List<String>,
         val dialog: CategoryDialog? = null,
     ) : CategoryScreenState {
 

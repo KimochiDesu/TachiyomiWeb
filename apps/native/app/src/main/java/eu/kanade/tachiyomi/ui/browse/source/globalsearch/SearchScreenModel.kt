@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.browse.source.globalsearch
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.produceState
@@ -81,7 +82,7 @@ abstract class SearchScreenModel(
 
     open fun getEnabledSources(): List<Source> {
         return sourceManager.getVisibleSources()
-            .filter { it.lang in enabledLanguages && "${it.id}" !in disabledSources }
+            .filter { it.lang in enabledLanguages && "${it.id}" !in disabledSources && TwNsfw.sourceShown(it.id) }
             .sortedWith(
                 compareBy(
                     { "${it.id}" !in pinnedSources },

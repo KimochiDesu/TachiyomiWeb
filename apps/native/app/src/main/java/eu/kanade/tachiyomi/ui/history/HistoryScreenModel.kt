@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.history
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Immutable
 import cafe.adriel.voyager.core.model.StateScreenModel
@@ -66,7 +69,7 @@ class HistoryScreenModel(
             state.map { it.searchQuery }
                 .distinctUntilChanged()
                 .flatMapLatest { query ->
-                    getHistory.subscribe(query ?: "")
+                    combine(getHistory.subscribe(query ?: ""), TwNsfw.shown) { list, shown -> list.filter { shown.manga(it.mangaId, it.coverData.sourceId) } }
                         .distinctUntilChanged()
                         .catch { error ->
                             logcat(LogPriority.ERROR, error)
@@ -121,8 +124,13 @@ class HistoryScreenModel(
 
     fun removeAllHistory() {
         screenModelScope.launchIO {
-            val result = removeHistory.awaitAll()
-            if (!result) return@launchIO
+            if (TwNsfw.tags.value.any) {
+                // only what this list shows: the other of the normal and the NSFW history stays
+                val shown = TwNsfw.now()
+                getHistory.subscribe("").first().filter { shown.manga(it.mangaId, it.coverData.sourceId) }.distinctBy { it.mangaId }.forEach { removeHistory.await(it.mangaId) }
+            } else if (!removeHistory.awaitAll()) {
+                return@launchIO
+            }
             _events.send(Event.HistoryCleared)
         }
     }

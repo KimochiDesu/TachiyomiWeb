@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.stats
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -165,12 +166,16 @@ private suspend fun loadWrapped(year: Int): Wrapped = withContext(Dispatchers.IO
     }
 
     val byManga = HashMap<Long, Sum>()
+    val getManga = Injekt.get<GetManga>()
+    val shown = TwNsfw.now()
+    val keep = HashMap<Long, Boolean>()
     Injekt.get<Database>().historyQueries.getReadBetween(Date(from), Date(to)).awaitAsList().forEach {
+        if (!keep.getOrPut(it.manga_id) { shown.manga(it.manga_id, getManga.await(it.manga_id)?.source ?: 0L) }) return@forEach
         add(byManga.getOrPut(it.manga_id) { Sum() }, it.last_read!!.time, it.read, it.time_read)
     }
     val db = AnimeLibrary.db
     val byAnime = HashMap<String, Sum>()
-    db.history().filter { it.lastWatched in from until to }.groupBy { it.animeId }.forEach { (id, list) ->
+    AnimeLibrary.shownHistory().filter { it.lastWatched in from until to }.groupBy { it.animeId }.forEach { (id, list) ->
         val episodes = db.episodes(id).associateBy { it.id }
         val sum = byAnime.getOrPut(id) { Sum() }
         for (h in list) {
@@ -189,7 +194,6 @@ private suspend fun loadWrapped(year: Int): Wrapped = withContext(Dispatchers.IO
     }
 
     val best = compareByDescending<TopSeries> { it.count }.thenByDescending { it.ms }
-    val getManga = Injekt.get<GetManga>()
     val manga = byManga.filterValues { it.count > 0 }.mapNotNull { (id, s) -> getManga.await(id)?.let { TopSeries(it, null, s.count, s.ms) } }.sortedWith(best)
     val anime = byAnime.filterValues { it.count > 0 }.mapNotNull { (id, s) -> db.anime(id)?.let { TopSeries(null, it, s.count, s.ms) } }.sortedWith(best)
     val genres = (manga + anime).flatMap { s -> s.genres.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() } }

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.updates
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import android.app.Application
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Immutable
@@ -91,7 +92,7 @@ class UpdatesScreenModel(
 
             combine(
                 // needed for SQL filters (unread, started, bookmarked, etc)
-                getUpdatesItemPreferenceFlow()
+                combine(getUpdatesItemPreferenceFlow()
                     .distinctUntilChanged()
                     .flatMapLatest {
                         getUpdates.subscribe(
@@ -101,7 +102,7 @@ class UpdatesScreenModel(
                             bookmarked = it.filterBookmarked.toBooleanOrNull(),
                             hideExcludedScanlators = it.filterExcludedScanlators,
                         ).distinctUntilChanged()
-                    },
+                    }, TwNsfw.shown) { list, shown -> list.filter { shown.manga(it.mangaId, it.sourceId) } },
                 downloadCache.changes,
                 downloadManager.queueState,
                 // needed for Kotlin filters (downloaded)

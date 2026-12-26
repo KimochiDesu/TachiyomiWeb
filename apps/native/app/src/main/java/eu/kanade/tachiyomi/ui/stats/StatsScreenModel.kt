@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.stats
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import androidx.compose.ui.util.fastDistinctBy
 import androidx.compose.ui.util.fastFilter
 import cafe.adriel.voyager.core.model.StateScreenModel
@@ -59,7 +60,8 @@ class StatsScreenModel(
             }
             // SY <--
 
-            val distinctLibraryManga = libraryManga.fastDistinctBy { it.id }
+            val shown = TwNsfw.now()
+            val distinctLibraryManga = libraryManga.fastDistinctBy { it.id }.filter { shown.manga(it.id, it.manga.source) }
 
             val mangaTrackMap = getMangaTrackMap(distinctLibraryManga)
             val scoredMangaTrackerMap = getScoredMangaTrackMap(mangaTrackMap)

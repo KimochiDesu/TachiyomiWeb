@@ -193,6 +193,20 @@
                 android:resource="@xml/tw_continue_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".ui.widget.TwOutTodayWidgetReceiver"
+            android:enabled="@bool/glance_appwidget_available"
+            android:exported="false"
+            android:label="@string/tw_out_today_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_out_today_widget_info" />
+        </receiver>
+
         <activity
             android:name=".ui.reader.ReaderActivity"
             android:exported="false"

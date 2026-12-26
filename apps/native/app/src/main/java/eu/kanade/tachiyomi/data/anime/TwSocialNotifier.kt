@@ -36,6 +36,7 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
         if (!TwSocial.enabled) return Result.success()
         TwSocial.load()
         runCatching { check(applicationContext) }
+        runCatching { checkOpen(applicationContext) }
         runCatching { checkServerUpdates(applicationContext) }
         return Result.success()
     }
@@ -157,6 +158,20 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
             edit.apply()
         }
 
+        /** "Open on your phone" pressed while the app was closed: Android doesn't let it open itself, a tap does. */
+        private fun checkOpen(context: Context) {
+            val (title, at) = TwSocial.state.value.open ?: return cancelOpen(context)
+            if (at <= prefs.getLong("open", 0L)) return
+            prefs.edit().putLong("open", at).apply()
+            val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            showOn(context, Notifications.CHANNEL_SOCIAL, "open", to = PendingIntent.getActivity(context, "open".hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)) {
+                setContentTitle("Open $title")
+                setContentText("Sent from your computer")
+            }
+        }
+
+        fun cancelOpen(context: Context) = cancelTag(context, "open")
+
         /**
          * New chapters your server found (its library update, Settings → Library on the website): told once per
          * run, as the website's notification. They reach the app's library at its next sync.
@@ -235,7 +250,7 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
         private fun show(context: Context, tag: String, with: String?, block: NotificationCompat.Builder.() -> Unit) =
             showOn(context, Notifications.CHANNEL_SOCIAL, tag, with, block = block)
 
-        private fun showOn(context: Context, channel: String, tag: String, with: String? = null, updates: Boolean = false, block: NotificationCompat.Builder.() -> Unit) {
+        private fun showOn(context: Context, channel: String, tag: String, with: String? = null, updates: Boolean = false, to: PendingIntent? = null, block: NotificationCompat.Builder.() -> Unit) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 PermissionChecker.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PermissionChecker.PERMISSION_GRANTED
             ) {
@@ -243,7 +258,7 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
             }
             val n = NotificationCompat.Builder(context, channel).apply {
                 setSmallIcon(R.drawable.ic_tachi)
-                setContentIntent(if (updates) openUpdates(context) else open(context, tag, with))
+                setContentIntent(to ?: if (updates) openUpdates(context) else open(context, tag, with))
                 setAutoCancel(true)
                 // a burst ("3 new messages") updates it quietly
                 setOnlyAlertOnce(true)

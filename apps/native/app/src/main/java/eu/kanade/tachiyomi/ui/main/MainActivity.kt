@@ -1,5 +1,10 @@
 package eu.kanade.tachiyomi.ui.main
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
+import eu.kanade.tachiyomi.data.anime.TwSocial
+import eu.kanade.tachiyomi.ui.anime.openSeries
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.flow.filterNotNull
 import android.animation.ValueAnimator
 import android.app.SearchManager
 import android.app.assist.AssistContent
@@ -190,6 +195,7 @@ class MainActivity : BaseActivity() {
         setComposeContent {
             val context = LocalContext.current
 
+            val nsfw by TwNsfw.on.collectAsState()
             var incognito by remember { mutableStateOf(getIncognitoState.await(null)) }
             val downloadOnly by preferences.downloadedOnly.collectAsState()
             // Tachiyomi Web: the download cache waits for the installed extensions to load; got off the main thread,
@@ -202,7 +208,7 @@ class MainActivity : BaseActivity() {
             val statusBarBackgroundColor = when {
                 indexing -> IndexingBannerBackgroundColor
                 downloadOnly -> DownloadedOnlyBannerBackgroundColor
-                incognito -> IncognitoModeBannerBackgroundColor
+                incognito || nsfw -> IncognitoModeBannerBackgroundColor
                 else -> MaterialTheme.colorScheme.surface
             }
             LaunchedEffect(isSystemInDarkTheme, statusBarBackgroundColor) {
@@ -256,6 +262,7 @@ class MainActivity : BaseActivity() {
                         AppStateBanners(
                             downloadedOnlyMode = downloadOnly,
                             incognitoMode = incognito,
+                            nsfw = nsfw,
                             indexing = indexing,
                             modifier = Modifier.windowInsetsPadding(scaffoldInsets),
                         )
@@ -303,6 +310,18 @@ class MainActivity : BaseActivity() {
                 }
 
                 HandleOnNewIntent(context = context, navigator = navigator)
+                // Tachiyomi Web: "Open on your phone", pressed on the website
+                LaunchedEffect(Unit) {
+                    TwSocial.toOpen.filterNotNull().collect { series ->
+                        TwSocial.toOpen.value = null
+                        // from the reader or the player too
+                        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                        }
+                        navigator.popUntilRoot()
+                        runCatching { openSeries(navigator, context, series) }.onFailure { context.toast(it.message) }
+                    }
+                }
 
                 if (!isBenchmarkBuildType) {
                     CheckForUpdates()
@@ -510,6 +529,12 @@ class MainActivity : BaseActivity() {
                 navigator.push(SettingsScreen())
                 null
             }
+            // Tachiyomi Web: an anime from a widget
+            INTENT_ANIME -> {
+                navigator.popUntilRoot()
+                navigator.push(eu.kanade.tachiyomi.ui.anime.AnimeDetailsScreen(intent.getStringExtra(INTENT_ANIME) ?: return false))
+                null
+            }
             Intent.ACTION_SEARCH, Intent.ACTION_SEND, "com.google.android.gms.actions.SEARCH_ACTION" -> {
                 // If the intent match the "standard" Android search intent
                 // or the Google-specific search intent (triggered by saying or typing "search *query* on *Tachiyomi*" in Google Search/Google Assistant)
@@ -579,6 +604,7 @@ class MainActivity : BaseActivity() {
     companion object {
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
         const val INTENT_SOCIAL = "cloud.k1mochi.tachiyomiweb.SOCIAL"
+        const val INTENT_ANIME = "cloud.k1mochi.tachiyomiweb.ANIME"
         const val INTENT_SEARCH_QUERY = "query"
         const val INTENT_SEARCH_FILTER = "filter"
     }

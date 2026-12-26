@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.anime
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -358,8 +359,9 @@ private fun ChooseFavorites(now: List<TwSocial.Series>, onDismiss: () -> Unit, o
     val library by produceState<List<TwSocial.Series>?>(null) {
         value = withContext(Dispatchers.IO) {
             // files on this phone can't be opened by others
-            val manga = Injekt.get<tachiyomi.domain.manga.interactor.GetFavorites>().await().filter { it.source != 0L }.map { TwSocial.seriesOf(it) }
-            (manga + AnimeLibrary.db.library().map { TwSocial.seriesOf(it) }).distinctBy { it.key }.sortedBy { it.title.lowercase() }
+            val shown = TwNsfw.now()
+            val manga = Injekt.get<tachiyomi.domain.manga.interactor.GetFavorites>().await().filter { it.source != 0L && shown.manga(it.id, it.source) }.map { TwSocial.seriesOf(it) }
+            (manga + AnimeLibrary.shownLibrary().map { TwSocial.seriesOf(it) }).distinctBy { it.key }.sortedBy { it.title.lowercase() }
         }
     }
     val found = library.orEmpty().filter { it.title.contains(query.trim(), ignoreCase = true) }

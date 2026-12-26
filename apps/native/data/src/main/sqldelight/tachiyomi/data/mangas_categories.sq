@@ -25,3 +25,16 @@ VALUES (:mangaId, :categoryId);
 deleteMangaCategoryByMangaId:
 DELETE FROM mangas_categories
 WHERE manga_id = :mangaId;
+
+-- Tachiyomi Web: the entries in these categories, and those merged into them, for the NSFW filter
+getMangaIdsIn:
+SELECT MC.manga_id
+FROM mangas_categories MC
+JOIN categories C ON C._id = MC.category_id
+WHERE C.name IN :names
+UNION
+SELECT M.manga_id
+FROM merged M
+JOIN mangas_categories MC ON MC.manga_id = M.merge_id
+JOIN categories C ON C._id = MC.category_id
+WHERE C.name IN :names AND M.manga_id IS NOT NULL;

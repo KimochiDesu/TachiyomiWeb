@@ -63,8 +63,8 @@ private suspend fun loadTwStats(): TwStats = withContext(Dispatchers.IO) {
         Injekt.get<Database>().historyQueries.getAllReadAt().awaitAsList().mapNotNull { it.last_read?.time }
     }.getOrDefault(emptyList())
     val db = AnimeLibrary.db
-    val watched = db.history().map { it.lastWatched }.filter { it > 0 }
-    val library = db.library()
+    val watched = AnimeLibrary.shownHistory().map { it.lastWatched }.filter { it > 0 }
+    val library = AnimeLibrary.shownLibrary()
     val episodes = library.flatMap { db.episodes(it.id) }
 
     // weeks start on Monday, as on the website

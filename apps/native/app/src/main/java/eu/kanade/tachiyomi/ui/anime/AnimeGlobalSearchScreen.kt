@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.anime
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -90,7 +91,7 @@ class AnimeGlobalSearchScreen(private val initial: String = "", private val migr
         LaunchedEffect(query) {
             rows.clear()
             if (query.isBlank()) return@LaunchedEffect
-            val list = AnimeSources.entries.value.map { it.source }.filter { old == null || it.id != old.source }
+            val list = AnimeSources.entries.value.map { it.source }.filter { TwNsfw.sourceShown(it.id) }.filter { old == null || it.id != old.source }
             rows.addAll(list.map { Row(it) })
             val gate = Semaphore(4)
             rows.toList().forEach { r ->

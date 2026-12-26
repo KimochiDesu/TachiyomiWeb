@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.anime
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -336,13 +337,13 @@ private fun LibraryPage(onBrowse: () -> Unit) {
     val context = LocalContext.current
     val library by rememberAnimeQuery {
         val db = AnimeLibrary.db
-        val history = db.history()
+        val history = AnimeLibrary.shownHistory()
         val watched = HashMap<String, Long>()
         history.forEach { h -> if (h.lastWatched > (watched[h.animeId] ?: 0L)) watched[h.animeId] = h.lastWatched }
-        val entries = db.library().map { a -> AnimeLibraryOptions.Entry(a, db.episodes(a.id), watched[a.id] ?: 0L) }
+        val entries = AnimeLibrary.shownLibrary().map { a -> AnimeLibraryOptions.Entry(a, db.episodes(a.id), watched[a.id] ?: 0L) }
         // Continue watching: the episode you stopped in, or the next one not watched yet, latest shows first
         val resume = AnimeLibrary.resume(history, 12).map { it.first to it.second }
-        Triple(entries, db.categories().filter { !it.hidden }, resume)
+        Triple(entries, db.categories().filter { c -> !c.hidden && (c.nsfw == TwNsfw.on.value || entries.any { c.id in it.anime.categories }) }, resume)
     }
     val (all, categories, resume) = library ?: return
     if (all.isEmpty()) {
@@ -448,7 +449,7 @@ private fun UpdatesPage() {
     val navigator = LocalNavigator.currentOrThrow
     val rows by rememberAnimeQuery {
         val db = AnimeLibrary.db
-        db.library().flatMap { a -> db.episodes(a.id).filter { it.dateFetch > a.dateAdded }.map { a to it } }
+        AnimeLibrary.shownLibrary().flatMap { a -> db.episodes(a.id).filter { it.dateFetch > a.dateAdded }.map { a to it } }
             .sortedWith(compareByDescending<Pair<eu.kanade.tachiyomi.data.anime.AnimeRec, eu.kanade.tachiyomi.data.anime.EpisodeRec>> { it.second.dateFetch }.thenBy { it.second.sourceOrder })
             .take(500)
     }
@@ -506,7 +507,7 @@ private fun HistoryPage() {
     val rows by rememberAnimeQuery {
         val db = AnimeLibrary.db
         val seen = HashSet<String>()
-        db.history().filter { seen.add(it.animeId) }.mapNotNull { h ->
+        AnimeLibrary.shownHistory().filter { seen.add(it.animeId) }.mapNotNull { h ->
             val a = db.anime(h.animeId) ?: return@mapNotNull null
             Triple(h, a, db.episode(h.episodeId))
         }
@@ -556,7 +557,9 @@ private fun HistoryPage() {
 @Composable
 private fun SourcesPage(openExtensions: () -> Unit) {
     val navigator = LocalNavigator.currentOrThrow
-    val entries by AnimeSources.entries.collectAsState()
+    val installed by AnimeSources.entries.collectAsState()
+    val nsfw by TwNsfw.changes.collectAsState(null)
+    val entries = remember(installed, nsfw) { installed.filter { TwNsfw.sourceShown(it.source.id) } }
     if (entries.isEmpty()) {
         Empty(
             "No anime extensions yet",

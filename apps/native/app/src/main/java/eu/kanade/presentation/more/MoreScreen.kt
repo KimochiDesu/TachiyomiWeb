@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more
 
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -83,7 +84,8 @@ fun MoreScreen(
             modifier = Modifier.padding(contentPadding),
         ) {
             item {
-                LogoHeader()
+                // Tachiyomi Web: the way into the NSFW view and out of it, which nothing on the screen gives away
+                LogoHeader(onHold = { TwNsfw.show(!TwNsfw.on.value) })
             }
             // Tachiyomi Web: your account, with your picture
             item {

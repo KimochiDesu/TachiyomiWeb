@@ -187,7 +187,7 @@ class SeasonScreen : Screen() {
                     error = it.message ?: "Couldn't ask AniList"
                 }
         }
-        val mine by rememberAnimeQuery { eu.kanade.tachiyomi.data.anime.AnimeLibrary.db.library().associate { TwAniList.fold(it.title) to it.id } }
+        val mine by rememberAnimeQuery { eu.kanade.tachiyomi.data.anime.AnimeLibrary.shownLibrary().associate { TwAniList.fold(it.title) to it.id } }
         fun inLibrary(s: TwAniList.Show) = s.names.firstNotNullOfOrNull { mine?.get(it) }
         Scaffold(
             topBar = {

@@ -32,6 +32,8 @@ data class AnimeRec(
     val initialized: Boolean = false,
     // the website's category ids are big random numbers (src/lib/sync.ts randomId)
     val categories: List<Long> = emptyList(),
+    /** the ones it was in when it left the library, for the NSFW filter ([TwNsfw]) */
+    val leftCategories: List<Long> = emptyList(),
     /** 'desc' newest first, 'asc' oldest first */
     val episodeOrder: String? = null,
 ) {
@@ -104,4 +106,6 @@ data class AnimeCategoryRec(
     val name: String,
     val order: Int = 0,
     val hidden: Boolean = false,
+    /** its shows are only in the NSFW view ([TwNsfw]) */
+    val nsfw: Boolean = false,
 )

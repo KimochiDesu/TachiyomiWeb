@@ -1,5 +1,10 @@
 package eu.kanade.tachiyomi.ui.anime
 
+import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.data.anime.TwNsfw
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.collectAsState
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,7 +60,12 @@ class AnimeCategoriesScreen : Screen() {
         var editing by remember { mutableStateOf<AnimeCategoryRec?>(null) }
         var adding by remember { mutableStateOf(false) }
         var deleting by remember { mutableStateOf<AnimeCategoryRec?>(null) }
-        val list = categories.orEmpty()
+        val all = categories.orEmpty()
+        val nsfw by TwNsfw.on.collectAsState()
+        // the tagged ones are named only in the NSFW view
+        val list = all.filter { nsfw || !it.nsfw }
+        val context = LocalContext.current
+        fun move(from: Int, to: Int) = AnimeLibrary.moveCategory(list[from].id, all.indexOf(list[to]) - all.indexOf(list[from]))
 
         Scaffold(
             topBar = {
@@ -91,8 +101,12 @@ class AnimeCategoriesScreen : Screen() {
                     val i = list.indexOf(c)
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(c.name, modifier = Modifier.weight(1f))
-                        IconButton(enabled = i > 0, onClick = { AnimeLibrary.moveCategory(c.id, -1) }) { Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up") }
-                        IconButton(enabled = i < list.lastIndex, onClick = { AnimeLibrary.moveCategory(c.id, 1) }) { Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down") }
+                        IconButton(enabled = i > 0, onClick = { move(i, i - 1) }) { Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up") }
+                        IconButton(enabled = i < list.lastIndex, onClick = { move(i, i + 1) }) { Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down") }
+                        eu.kanade.presentation.category.components.NsfwButton(c.nsfw) {
+                            AnimeLibrary.tagCategory(c.id, !c.nsfw)
+                            if (!c.nsfw) context.toast("${c.name} ${TwNsfw.HIDDEN}", Toast.LENGTH_LONG)
+                        }
                         IconButton(onClick = { editing = c }) { Icon(Icons.Outlined.Edit, contentDescription = "Rename") }
                         IconButton(onClick = { deleting = c }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete") }
                     }
@@ -100,10 +114,10 @@ class AnimeCategoriesScreen : Screen() {
             }
         }
         if (adding) {
-            NameDialog("Add category", "", list.map { it.name }, onDismiss = { adding = false }) { AnimeLibrary.addCategory(it) }
+            NameDialog("Add category", "", all.map { it.name }, onDismiss = { adding = false }) { AnimeLibrary.addCategory(it) }
         }
         editing?.let { c ->
-            NameDialog("Rename category", c.name, list.filter { it.id != c.id }.map { it.name }, onDismiss = { editing = null }) { AnimeLibrary.renameCategory(c.id, it) }
+            NameDialog("Rename category", c.name, all.filter { it.id != c.id }.map { it.name }, onDismiss = { editing = null }) { AnimeLibrary.renameCategory(c.id, it) }
         }
         deleting?.let { c ->
             AlertDialog(
