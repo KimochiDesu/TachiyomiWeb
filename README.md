@@ -27,16 +27,31 @@
 Host your own manga library and read it on any computer, tablet or phone. Everyone in your home gets their own library,
 and everything stays on your server.
 
-- **Read** paged or as a long strip, with downloads, categories, saved searches and recommendations.
-- **Watch anime** with Aniyomi extensions, skip openings, cast to a TV, or use your phone as the remote.
-- **One library everywhere**: the website and the Android app sync within seconds.
-- **Real Tachiyomi and Mihon extensions**, from the repos you add.
-- **New chapters and episodes** are found for you, with notifications and a release calendar.
-- **Find what's next**: charts, search by mood, sequels, authors you follow, and reviews.
-- **Track** with AniList and MyAnimeList, and import your list from there.
-- **Social**: share series, chat, comment, and watch together with the others on your server.
-- **Accounts** with invite links, groups of people, and an admin page.
-- **Your backups work**: import and export Tachiyomi and Mihon backups (`.tachibk`), and the server backs itself up every night.
+### Reading
+
+- A library, updates, history and reader in the style of Tachiyomi, paged or as a long strip, with downloads for offline.
+- Real Tachiyomi and Mihon extensions, from the repos you add. When a chapter won't load, find it on another source.
+- **Up next** keeps what you want to read in your own order, and **Ready for a trip** downloads enough chapters for your time away.
+- Find something new with charts, search by mood, reviews, sequels and authors you follow.
+- An **NSFW filter** that hides the categories you tag, everywhere.
+
+### Anime
+
+- Aniyomi extensions, with servers, qualities, subtitles, and openings that skip themselves.
+- Cast to a TV, use your phone as the remote, or watch together in a **watch party**.
+- See what airs this season, get told when an episode is out, and **find an anime from a screenshot**.
+
+### Social
+
+- Share series, chat alone or in groups, and comment on every series with spoilers covered.
+- Polls, planned watch parties, cover guessing games, and badges on profiles.
+
+### Your server
+
+- An account and library for each person, invite links, groups that don't see each other, and an admin page.
+- It looks for new chapters and episodes by itself, and sends notifications.
+- Reading updates your AniList and MyAnimeList, and you can import your list from there.
+- Nightly backups, and import and export of Tachiyomi and Mihon backups (`.tachibk`).
 
 [Everything it does](docs/features.md) · [Setup guide and settings](docs/setup.md) ·
 [Website and app compared](docs/web-vs-app.md)
@@ -65,6 +80,16 @@ which makes your account, starts the server and shows the address to open on you
    extensions from them. None come built in.
 4. On Android, install `TachiyomiWeb-v….apk` from the same release and sign in during its setup with the same address,
    name and password.
+
+## Apps
+
+- **Website**: works in any browser, and can be installed from it like an app, also on an iPhone. Downloaded chapters open
+  without a connection.
+- **Android** (8.0 or newer): Tachiyomi itself, with your server as its sync. It runs extensions and downloads on the phone,
+  syncs both ways within seconds while it's open, and has home screen widgets. **Open on your phone** on the website sends a series to it.
+- **Windows** (10 and 11): a window onto your server, with Windows notifications. Unzip it and run `TachiyomiWeb.exe`.
+
+The Android and Windows apps are in the [latest release](https://github.com/KimochiDesu/TachiyomiWeb/releases/latest).
 
 More in the [setup guide](docs/setup.md): settings, extensions, tracking, accounts, sync, the Android and Windows apps, and
 building it yourself.
