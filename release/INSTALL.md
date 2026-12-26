@@ -51,4 +51,4 @@ In Docker, put `docker exec -it tachiyomi-web` in front.
 
 Replace everything except `data/` with the new release, then run `docker compose up -d --build` again.
 
-Source code and the full guide: https://github.com/KimochiDesu/TachiyomiWeb
+Source code and the full guide: https://github.com/KimochiDesu/TachiyomiWeb/blob/main/docs/setup.md

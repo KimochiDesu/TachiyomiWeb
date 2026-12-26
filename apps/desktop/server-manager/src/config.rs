@@ -20,7 +20,7 @@ pub struct Config {
     /// Nightly backups of the data folder (BACKUPS, BACKUP_KEEP).
     pub backups: bool,
     pub backup_keep: u32,
-    /// More environment variables for the server (README.md lists them), one KEY=value per line.
+    /// More environment variables for the server (docs/setup.md lists them), one KEY=value per line.
     pub extra_env: String,
 }
 

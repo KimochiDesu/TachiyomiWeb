@@ -4,7 +4,7 @@
 #   setup           the Windows installer and uninstaller of TachiyomiWeb Server (its window)
 #   bootstrap       the setup file itself: carries everything and runs setup from a temp folder
 #   stamp           build helper: puts the icon and manifest into the Windows programs
-# Build everything with scripts/build-desktop.mjs (see README.md).
+# Build everything with scripts/build-desktop.mjs (see docs/setup.md).
 [workspace]
 resolver = "2"
 members = ["shared", "reader", "server-manager", "setup", "bootstrap", "stamp"]

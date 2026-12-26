@@ -1,0 +1,187 @@
+# Everything it does
+
+Back to the [README](../README.md). [What the website and the app each have](web-vs-app.md), side by side.
+
+## Your library
+
+- **A website** in the style of Tachiyomi: library, updates, history, a paged and webtoon reader (with zoom and keyboard
+  shortcuts, and it skips other scanlators' versions of the chapter you just read), downloads, categories, saved
+  searches, a feed, and **See recommendations** (from AniList, MangaUpdates and MyAnimeList, as in the app). It installs as an app from the browser too.
+- **Your library** on the website: filter by **tags** (only these, or none of these), jump to a letter **A to Z**, take back
+  a removal with **Undo**, and keep what you want next in **Up next**, in your own order (More → Up next).
+  Hold Shift and click to select a whole range, show **Updates** with one row per series, and pick from what you **searched
+  before** in the search of all sources.
+- **Go on here** on the website: what you had open on another device a little while ago is offered in your library, at the
+  page you were on.
+- **Today** (More, on the website and in the app): where you stopped, what's new since yesterday and what comes out today,
+  on one page; on the website also whose birthday it is.
+- **Quick search** (Ctrl+K on the website; More → Search everything on both): your library, pages, settings and people from one
+  box, or your sources for what you typed.
+- **Categories that fill themselves** (Edit categories → Fills itself, on the website): by genre and status, such as
+  every finished comedy without horror. Series join and leave on their own, and the app sees the same categories.
+- **NSFW filter** (on the website and in the app): tag a category as NSFW under Categories, and its series are gone from
+  your library, history, updates, Today, statistics, widgets and notifications. To see them, hold the
+  logo at the top of More: then only those show, with their own history, until you hold it again or close the tab or the
+  app. Nothing in the menus gives it away. Tags are your own; admins can also tag a whole
+  extension for everyone (Browse → Extensions, on the website).
+- **Open on your phone** (⋮ on a series, on the website): the app goes to that series the next time you open it, once, or
+  right away if it's open. When it's closed you get a notification to tap. A phone's browser with the site open works too.
+- **What can I finish?** (More, on the website): say how much time you have and see the series that fit, at your own
+  reading speed. **Left behind** next to it lists what you began and stopped opening, and **Pick for me** chooses for you.
+- **Journal** and **Library check-up** (More, on the website): what you began and finished, month by month; and which of
+  your manga miss chapters, went quiet or have nothing to read, with a search on your other sources.
+- **Time left**: "about 6 hours to finish" on each series on the website, from the time your last chapters took and how
+  long its episodes are.
+
+## Reading
+
+- **Reader tools** on the website: crop the empty borders of pages, auto-scroll (or auto page turn) at your own speed,
+  and tap **This page** to bookmark it, save or share the picture, or send it straight to a Social chat. Bookmarked
+  pages are kept together under More → Page bookmarks, on all your devices. **All pages** shows the whole chapter as small
+  pictures to jump by, and **Warm light** (Custom filter) is easier on the eyes at night. On the website the time and
+  your battery can stay in the corner, **Data saver** sends smaller pages (always, or only on mobile data), and you can
+  choose **your own shortcuts** for the reader and the player (all in Settings → Reader). A **list of the chapters** opens
+  while you read, the page number can say how much **time is left** in the chapter, double pages can be moved by one, and
+  after the last chapter it says when the next one probably comes. Pages that failed load again by themselves when your
+  connection is back, and at the end of a chapter **Talk about this chapter** opens its comments, covered for whoever
+  hasn't read that far.
+- **Find on another source**: when a chapter or episode won't load, look for the same series on your other sources,
+  see which of them have that chapter or episode, and read or watch it there once, or move the library entry there for
+  good. On the website and in the app.
+- **Ready for a trip** (More, on the website and in the app): say how long you're away and it downloads enough chapters for that. **What
+  takes the space** (Settings → Downloads) lists downloaded chapters by series, to delete what you've read.
+- **The next chapters on this device** (Settings → Downloads, on the website): while you read, the next 1 to 10 chapters are
+  downloaded ahead. **Download only on Wi-Fi** makes downloads wait on mobile data (in Chrome on Android, the browser that
+  says which connection it uses).
+
+## Anime
+
+- **Anime** (since 1.2.0): Aniyomi anime extensions, with an anime library (categories, filters, sorting, Continue
+  watching), new episodes in Updates, history and a player (MP4 and HLS, servers and qualities, subtitles with your
+  own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode, on the website your
+  own subtitle files (SRT, ASS, VTT), and picture-in-picture
+  (with the subtitles in Chrome and Edge)
+  and casting to a TV with Chromecast or AirPlay; the app casts to a Chromecast too, with the video coming from your server). Updates,
+  History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, find an anime from a screenshot (the picture goes to
+  [trace.moe](https://trace.moe), which names the show, episode and moment), or move a show to
+  another source. On the website they run on the server; in the Android app they run on the phone, with downloads,
+  background checks for new episodes and AniList/MyAnimeList tracking. Both players have touch controls: swipe up or
+  down on the left for brightness and on the right for volume (on the website in full screen, where brightness darkens
+  the picture), double-tap a side to skip 10 seconds, hold for double speed. The anime library syncs between both.
+- **In the player** on the website: **Lines** lists everything that's said, to search and jump to, **Repeat** plays a part
+  or a line again and again, **Sound** goes up to 300% and makes quiet voices clearer (not in Safari), and **Picture**
+  changes brightness, contrast and color and cuts off black bars. **Skip openings** leaves openings and endings out by
+  themselves (also in the app), at the credits a button goes to the **next episode**, and **When would I be done?** in an anime's menu says when you'd finish it.
+- **Phone remote** (More → Remote, on the website and in the app): play, pause and skip what's playing in your browser on another
+  screen. **Glow around it** (Picture) puts the video's colors softly around it, **Songs** on a show's page lists its openings
+  and endings, and episodes that are **filler or recap** say so (those two also in the app).
+- **This season's anime** (Anime → calendar button; in the app, also under ⋮ in the anime library): everything airing this season, or any other, with
+  scores, studios, trailers and the next episode's time. What's in your library is marked, and the rest is one tap from a
+  search in your sources. A series' own page shows its trailer, its characters and who voices them, and when the next
+  episode airs. On the website, tap a character to read about them (spoilers stay covered) or a voice for their other
+  roles. On both, see the **watch or reading order** of a series with its sequels and films, and ask to be **told when an
+  episode airs**, also for anime that isn't in your library. When a manga you read **gets an anime**, you hear about that too. The player
+  remembers the speed of each show. The server asks AniList for the title only; a trailer loads from YouTube once you open it.
+
+## Finding something new
+
+- **Find by mood** (Browse, on the website): pick up to five things, such as calm and healing, time travel or found
+  family, and get the series that have all of them. Tap an author's or a studio's name for everything else they made.
+- **Charts** (Browse, on the website): what's trending, coming soon, highest rated and best known, also of any year back to
+  1960, **hidden gems** few people know, and what's **short and finished**, for manga and anime. **Made for you** picks
+  from what people recommend for the series you open most, and says which of them led to it.
+- **On a series' page**: **Reviews** from AniList (also in the app), with the spoilers their writers marked kept covered, and
+  for anime **If you liked this**, what people who liked it recommend.
+- **Blind date** (Browse, on the website): a story without its name and cover; say yes to find out what it is. **Compare two
+  series** (More) puts two of them side by side.
+- **Authors you follow** (More, on the website and in the app): follow an author, and hear when AniList lists something new of theirs
+  (tap an author's name on a series' page, or **More by the author** in the app, then Follow).
+- **Sequels** (More → Sequels, on the website and in the app): the new seasons, sequels, side stories and spin-offs of what you
+  finished that aren't in your library, with a notification when there's a new one or an announced one starts. The server
+  looks up the titles people finished on AniList once a week.
+
+## New chapters and episodes
+
+- **New chapters, found for you**: the server checks everyone's library on its own and can send notifications. Set
+  **quiet hours** and nothing comes at night, then one summary (Settings → Library, on the website; the app follows them).
+- **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
+  likely have its next chapter or episode, guessed from how often it has come out. On the website, anime show the exact day
+  and time they air, from AniList, and the characters from your library whose birthday it is, and the button at the top
+  saves the coming dates as a file for your calendar app.
+
+## Your reading and watching
+
+- **Your year** (Statistics → Your year): the chapters and episodes of a year, the time, your longest streak, busiest month
+  and top series, with a picture of it to save or send in Social. Leave any series out of the picture first. Each
+  chapter or episode counts once, in the year you last opened it.
+- **When you read** (Statistics, on the website and in the app): your hours, your days of the week and your busiest day, and **Genres**,
+  what you read and watch most. **Your week** is a small summary of what you read and watched this week.
+- **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
+  you watch update your list (see [Tracking](setup.md#tracking-anilist-and-myanimelist)).
+
+## Looks
+
+- **Your bar** (Settings → Appearance, on the website): choose which pages the bar has and in which order, and which one the
+  site opens with.
+- **Your own color**: make a whole theme from any color, and series pages take the color of their cover (Settings →
+  Appearance, on the website).
+- **TV mode** for the sofa: everything bigger, moved around with a remote, the arrow keys or a gamepad (Settings →
+  Appearance, on the website).
+- **What's new** (More, on the website): the news as a list, with a short tour if you want one. It never opens by itself.
+
+## Social
+
+- **Social**: share series and anime with other people on your server, see who's online, chat, and watch an episode
+  together in a watch party (play, pause and seek reach everyone in it, on the website and in the app).
+  Every series and anime page has **Comments** shared by everyone on your server: one thread per series, whichever
+  source you read it from, with replies, reactions, @mentions, spoiler tags, editing, and reports. Replies and
+  mentions notify you, and the notification opens the series with its comments. People delete their own comments;
+  admins can delete any. On the website and in the Android app. Social's **Comments**
+  tab lists the newest comments on every series (on the website also only on the ones in your library).
+  Recommendations, messages and watch party invites come as notifications (web push on the website, Android
+  notifications in the app, Windows notifications in the Windows app while it runs), and any conversation can be muted, on either side, without losing its messages.
+  Read receipts, typing, Like / Added it on recommendations, profiles with downloadable pictures, a personal
+  note on anyone's profile that only you see (also shown on the admin page), and reports
+  of messages or people that go to the server's admins. The chat works like Discord's: pictures (pasted or
+  attached), replies to a message, reactions with any emoji, an emoji picker and `:shortcodes:`, the server's own
+  emojis that admins add, polls (when an anime wins, open it and watch it together), and @mentions in Everyone and groups. Make **group chats**
+  with the people you choose, and edit a message after sending it (Up in the empty box edits your last one). Search a chat for words, links or
+  pictures, and pin what matters. Plan a watch party for a day and time: people say whether they're coming, and those going
+  are reminded. Play **Guess the cover**: a blurred cover from someone's library (never saying whose; adult series are
+  left out) that gets clearer until someone writes its title, with a scoreboard. Profiles show **badges**, such as 1,000 chapters read or 30
+  days in a row, and up to six favorite series. Admins can put an announcement on every page until each person closes it.
+  The app has all of this too; only writing an announcement is done on the website. On the website you can also play
+  **Guess the character** and the **Cover of the day** (Social → Games: the same cover for everyone, six tries, a streak
+  to keep), write a line about yourself, give a group a picture, and find your
+  unsent drafts and where you stopped reading in each chat. Conversations show a line between days, and the time under the
+  last of a run of messages (the others on hover). Select words you typed to make them bold, italic, struck out or a
+  spoiler; the app shows those too, and it also keeps your drafts and marks where the new messages begin. **Forward** a
+  message to other chats, on the website and in the app. The app's chat notifications have **Reply** and **Mark as read**,
+  so you can answer without opening it.
+
+## The Android app
+
+- **An Android app** (Tachiyomi with your server as its sync): offline
+  reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
+  website. It installs your server's extensions for you.
+- **Out today widget** for the Android home screen: the episodes and chapters that come out today.
+- **Continue widget** for the Android home screen: the chapters and episodes you stopped in, or the next ones; a tap goes
+  straight there. It shows nothing while the app is locked with a fingerprint or PIN.
+
+## Accounts and the server
+
+- **Real Tachiyomi extensions**, run by the server from the extension repos you add, shared by everyone on it.
+- **Accounts**: everyone on the server has their own library; admins add people, or send an **invite link** that
+  lets someone make their own account (the page also gives the server address and links to the Android and Windows apps).
+- **Groups of people** (More → Admin): put people in groups you name, and each group sees only its own people and the
+  admins, in Social, chat, comments and scores, with an Everyone chat of its own. An invite link can put someone straight in
+  one. Extensions and sources stay the same for everyone.
+- **An admin page** (More → Admin, on the website and in the app): accounts and who's online, the extension runner, sources that failed today, storage,
+  backups, invite links, and **extension updates** that the server installs by itself. Once a day the server also opens a
+  chapter or episode from each source people use, and tells the admins when a source **stops working**.
+- **Report a problem** (More, on the website and in the app): people write what went wrong and a debug report goes with it
+  (versions, settings, the last errors or the app's log), without passwords, keys and email addresses. Admins get a
+  notification and find it on the admin page, to read or download; anyone can also save it as a file.
+- **Your data stays with you**: everything lives in one folder on your server, backed up every night, to a second
+  disk too if you give it one.
+- Backups are compatible with Mihon and Tachiyomi (`.tachibk`), so you can bring your library along.
