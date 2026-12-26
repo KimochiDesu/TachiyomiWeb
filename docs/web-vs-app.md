@@ -21,6 +21,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Save or share a page, send it in a chat | Yes | Save and share (the phone's share menu) |
 | Downloads for offline reading | Yes (in the browser) | Yes (on the phone) |
 | Extensions | Run on the server; admins install them | Installed on the phone from your server's list |
+| E-Hentai | The extension | The extension, or TachiyomiSY's own source (series on that one stay on the phone's source and don't open on the website) |
 | Saved searches and feed | Same | Same |
 | Global search, migration | Yes | Yes |
 | Told when a source stops working | Admins, from the server's daily check | Admins, as a notification |

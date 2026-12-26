@@ -1,8 +1,6 @@
 package exh
 
 import eu.kanade.tachiyomi.source.online.all.NHentai
-import exh.source.BlacklistedSources
-import exh.source.EH_SOURCE_ID
 import exh.source.HBROWSE_SOURCE_ID
 import exh.source.TSUMINO_SOURCE_ID
 import tachiyomi.domain.manga.model.Manga
@@ -33,13 +31,6 @@ object EXHMigrations {
             newManga = newManga.copy(
                 source = HBROWSE_SOURCE_ID,
                 url = newManga.url + "/c00001/",
-            )
-        }
-
-        // Allow importing of EHentai extension backups
-        if (newManga.source in BlacklistedSources.EHENTAI_EXT_SOURCES) {
-            newManga = newManga.copy(
-                source = EH_SOURCE_ID,
             )
         }
 
