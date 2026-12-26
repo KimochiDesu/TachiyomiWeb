@@ -16,6 +16,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clientAddress, issueSession, recordFailure, tooManyFailures } from './access.mjs';
+import { listBrowsers, signOutBrowsers } from './browsers.mjs';
 import { circlesChanged } from './social.mjs';
 import { forgetStore } from './sync.mjs';
 import {
@@ -25,6 +26,7 @@ import {
   getUser,
   listAppTokens,
   listUsers,
+  readUsers,
   removeAppTokens,
   removeUser,
   renameUser,
@@ -111,6 +113,9 @@ async function confirmPassword(req, current) {
   }
 }
 
+/** What's signed in to an account: the Android app's phones, and browsers (one of them says it's here). */
+const devices = (user) => [...listAppTokens(user.name), ...listBrowsers(user.id, readUsers().users[user.name].v ?? 1, user.sid)];
+
 /** Renaming moves the synced library on disk: close it here first. */
 function rename(oldName, newName) {
   forgetStore(oldName);
@@ -126,13 +131,14 @@ export async function handleAccount(req, res) {
     const m = req.method;
 
     if (!parts.length && m === 'GET')
-      return send(res, 200, { me: me(), apps: listAppTokens(req.user.name), users: req.user.admin ? listUsers() : undefined });
+      return send(res, 200, { me: me(), apps: devices(req.user), users: req.user.admin ? listUsers() : undefined });
 
-    // phones signed in to the Android app (server/syncyomi.mjs)
+    // phones signed in to the Android app (server/syncyomi.mjs), and every browser but this one
     if (parts[0] === 'apps' && parts[1] === 'signout' && m === 'POST') {
       await readJson(req);
       removeAppTokens(req.user.name);
-      return send(res, 200, { apps: [] });
+      signOutBrowsers(req.user.id, req.user.sid);
+      return send(res, 200, { apps: devices(req.user) });
     }
 
     if (parts[0] === 'password' && m === 'POST') {

@@ -43,6 +43,7 @@ import { ShareDialog } from '../components/ShareDialog';
 import { useSettings } from '../settings';
 import { getSource, sourceName } from '../sources';
 import { deleteLocalSeries } from '../sources/local';
+import { canOpenOnPhone, openOnPhone } from '../lib/openOnPhone';
 
 const STATUS_ICON: Record<number, string> = {
   0: 'block',
@@ -189,6 +190,7 @@ export default function MangaDetails() {
                   { label: 'Download all', icon: 'download_for_offline', onClick: () => download(order.filter((c) => !downloaded?.has(c.id))), hidden: manga.sourceId === '0' },
                   { label: 'Delete downloaded chapters', icon: 'delete', onClick: () => deleteDownloads(order.map((c) => c.id)), hidden: manga.sourceId === '0' },
                   { label: manga.queued ? 'Take off Up next' : 'Add to Up next', icon: 'low_priority', onClick: () => toggleUpNext('manga', manga.id, manga.queued), hidden: !manga.favorite },
+                  { label: 'Open on your phone', icon: 'smartphone', onClick: () => openOnPhone({ ...seriesOf(manga), kind: 'manga' }), hidden: manga.sourceId === '0' || !canOpenOnPhone() },
                   { label: 'Edit categories', icon: 'label', onClick: () => setDialog('categories'), hidden: !manga.favorite },
                   { label: 'Migrate', icon: 'swap_horiz', onClick: () => nav(`/migrate/${encodeURIComponent(manga.id)}`), hidden: !manga.favorite },
                   { label: 'Edit info', icon: 'edit', onClick: () => setDialog('edit') },

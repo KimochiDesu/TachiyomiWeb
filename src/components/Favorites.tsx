@@ -8,6 +8,7 @@ import { animeSeriesOf, seriesOf, setFavorites, type SharedSeries } from '../lib
 import { errorMessage, toast } from '../lib/store';
 import { Cover } from './manga';
 import { Dialog, Icon } from './ui';
+import { libraryAnime, libraryManga } from '../lib/nsfw';
 
 const MAX = 6;
 const keyOf = (s: SharedSeries) => `${s.kind === 'anime' ? 'anime' : 'manga'}:${s.sourceId}:${s.url}`;
@@ -57,8 +58,8 @@ function ChooseDialog({ list, onClose, onChange }: { list: SharedSeries[]; onClo
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const library = useLiveQuery(async () => {
-    const manga = await db.manga.where('favorite').equals(1).toArray();
-    const anime = await db.anime.where('favorite').equals(1).toArray();
+    const manga = await libraryManga();
+    const anime = await libraryAnime();
     // files on this device can't be opened by others
     return [...manga.filter((m) => m.sourceId !== '0').map((m) => ({ ...seriesOf(m), kind: 'manga' as const })), ...anime.map(animeSeriesOf)].sort((a, b) => a.title.localeCompare(b.title));
   }, []);

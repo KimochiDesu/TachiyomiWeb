@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { isLoopback } from './access.mjs';
+import { keepTags } from './nsfw.mjs';
 import { getCover, putCover } from './covers.mjs';
 
 const ENABLED = process.env.RUNNER_ENABLED !== '0';
@@ -204,7 +205,9 @@ async function listWithOrigins() {
   const res = await fetch(`http://127.0.0.1:${PORT}/extensions`, { headers: { 'x-runner-token': TOKEN } });
   if (!res.ok) throw new Error(`Extension runner error: HTTP ${res.status}`);
   const origins = readOrigins();
-  return (await res.json()).map((e) => ({ ...e, repoUrl: origins[e.pkg] ?? null }));
+  const list = await res.json();
+  keepTags(list);
+  return list.map((e) => ({ ...e, repoUrl: origins[e.pkg] ?? null }));
 }
 
 /** Source id -> name, for every source of the installed extensions (manga and anime). */

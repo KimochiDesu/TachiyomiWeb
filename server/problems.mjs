@@ -7,6 +7,11 @@
 //   GET    /__admin/problems/<id>     one as a text file
 //   DELETE /__admin/problems/<id>
 //
+// Errors the website ran into by itself (a crash, not a source that's down) are noted too, without a report:
+//   POST   /__problem/auto            { text, version, page }: anyone signed in
+//   GET    /__admin/errors            { items: [{ text, version, page, count, who: [name], first, last }], server: [line] }
+//   DELETE /__admin/errors            all of them
+//
 // Kept in the folder "problems" next to the accounts file, the newest 100.
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -44,6 +49,60 @@ for (const level of ['warn', 'error']) {
     if (log.length > 80) log.shift();
     real(...a);
   };
+}
+
+// ---------- errors the website ran into ----------
+const ERRORS = join(dirname(USERS_FILE), 'errors.json');
+const KEEP_ERRORS = 100;
+let errors;
+function loadErrors() {
+  if (errors) return errors;
+  try {
+    errors = JSON.parse(readFileSync(ERRORS, 'utf8'));
+  } catch {
+    errors = [];
+  }
+  return errors;
+}
+function saveErrors() {
+  writeFileSync(`${ERRORS}.tmp`, JSON.stringify(errors), { mode: 0o600 });
+  renameSync(`${ERRORS}.tmp`, ERRORS);
+}
+const noted = new Map(); // account id -> times of the last hour
+
+export async function handleSeenError(req, res) {
+  try {
+    if (req.method !== 'POST') return send(res, 404, { error: 'Not found' });
+    const b = await readJson(req);
+    const text = redact(String(b.text ?? '')).trim().slice(0, 1500);
+    if (!text) return send(res, 400, { error: 'Nothing to note' });
+    const who = req.user?.id ?? 'local';
+    const times = (noted.get(who) ?? []).filter((t) => t > Date.now() - 3600e3);
+    if (times.length >= 20) return send(res, 200, { ok: true });
+    noted.set(who, [...times, Date.now()]);
+    const version = String(b.version ?? '').slice(0, 20);
+    const page = redact(String(b.page ?? '')).slice(0, 60);
+    const name = req.user?.name ?? 'someone';
+    loadErrors();
+    // the same one again (its first line, in the same version) only counts up
+    const line = text.split('\n')[0];
+    const old = errors.find((e) => e.version === version && e.text.split('\n')[0] === line);
+    const e = old ?? { text, version, page, count: 0, who: [], first: Date.now() };
+    Object.assign(e, { count: e.count + 1, last: Date.now(), who: [...new Set([name, ...e.who])].slice(0, 20) });
+    errors = [e, ...errors.filter((x) => x !== e)].slice(0, KEEP_ERRORS);
+    saveErrors();
+    return send(res, 200, { ok: true });
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+}
+
+export function adminErrors(req, res) {
+  if (req.method === 'DELETE') {
+    errors = [];
+    saveErrors();
+  } else if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed' });
+  return send(res, 200, { items: loadErrors(), server: log.slice(-40).reverse().map(redact) });
 }
 
 async function serverSide() {

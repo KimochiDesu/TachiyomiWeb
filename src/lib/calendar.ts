@@ -5,6 +5,7 @@
 import { db, MangaStatus } from '../db';
 import { foldTitle, getAiring } from './anilist';
 import { startOfDay } from './days';
+import { libraryAnime, libraryManga } from './nsfw';
 
 export const DAY = 864e5;
 const LOOK_BACK = 12; // release days used for the gap
@@ -70,7 +71,7 @@ const dateOf = (x: { dateUpload: number; dateFetch: number }) => x.dateUpload ||
 export async function loadUpcoming(): Promise<Upcoming[]> {
   const now = Date.now();
   const out: Upcoming[] = [];
-  const manga = (await db.manga.where('favorite').equals(1).toArray()).filter((m) => !ENDED.has(m.custom?.status ?? m.status));
+  const manga = (await libraryManga()).filter((m) => !ENDED.has(m.custom?.status ?? m.status));
   if (manga.length) {
     const byManga = new Map<string, { dates: number[]; top: number }>();
     await db.chapters
@@ -89,7 +90,7 @@ export async function loadUpcoming(): Promise<Upcoming[]> {
       out.push({ kind: 'manga', id: m.id, title: m.custom?.title || m.title, cover: m.custom?.cover ? `idb-cover:custom:${m.id}` : m.thumbnailUrl, ...p, lastNumber: e.top });
     }
   }
-  const shows = (await db.anime.where('favorite').equals(1).toArray()).filter((a) => a.fetchType !== 'seasons');
+  const shows = (await libraryAnime()).filter((a) => a.fetchType !== 'seasons');
   // without AniList (an older server, or it's down) the guess stays
   const byName = new Map<string, { at: number; episode: number }[]>();
   if (shows.length) for (const x of await getAiring().catch(() => [])) for (const n of x.names) byName.set(n, [...(byName.get(n) ?? []), { at: x.at, episode: x.episode }]);

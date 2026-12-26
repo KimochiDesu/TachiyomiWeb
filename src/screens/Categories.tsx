@@ -11,24 +11,28 @@ import {
 } from "../components/ui";
 import { db, STATUS_LABEL, type Category, type CategoryRule } from "../db";
 import { fits, hasRule } from "../lib/categoryRules";
+import { HIDDEN, nsfwStore } from "../lib/nsfw";
 import { toast } from "../lib/store";
 import { randomId } from "../lib/sync";
 
 /** The categories of the manga library, or with [anime] of the anime library (kept apart, as in Aniyomi). */
 export default function Categories({ anime = false }: { anime?: boolean }) {
   const table = anime ? db.animeCategories : db.categories;
-  const categories = useLiveQuery(
+  const all = useLiveQuery(
     () => table.orderBy("order").toArray(),
     [anime],
   );
+  // the tagged ones are named only in the NSFW view
+  const nsfw = nsfwStore.use().on;
+  const categories = all?.filter((c) => nsfw || !c.nsfw);
   const [edit, setEdit] = useState<Category | "new" | null>(null);
   const [del, setDel] = useState<Category | null>(null);
 
   const move = async (i: number, dir: -1 | 1) => {
-    const list = [...(categories ?? [])];
-    const j = i + dir;
-    if (j < 0 || j >= list.length) return;
-    [list[i], list[j]] = [list[j], list[i]];
+    const list = [...(all ?? [])];
+    if (!categories?.[i + dir]) return;
+    const [a, b] = [list.indexOf(categories[i]), list.indexOf(categories[i + dir])];
+    [list[a], list[b]] = [list[b], list[a]];
     await db.transaction("rw", table, async () => {
       for (let k = 0; k < list.length; k++)
         await table.update(list[k].id!, { order: k + 1 });
@@ -45,7 +49,7 @@ export default function Categories({ anime = false }: { anime?: boolean }) {
             icon="sort_by_alpha"
             label="Sort alphabetically"
             onClick={async () => {
-              const list = [...(categories ?? [])].sort((a, b) =>
+              const list = [...(all ?? [])].sort((a, b) =>
                 a.name.localeCompare(b.name),
               );
               await db.transaction("rw", table, async () => {
@@ -91,6 +95,15 @@ export default function Categories({ anime = false }: { anime?: boolean }) {
               label={c.hidden ? "Show in library" : "Hide from library"}
               onClick={() => table.update(c.id!, { hidden: !c.hidden })}
             />
+            <IconButton
+              icon="explicit"
+              label={c.nsfw ? "NSFW: tap to untag" : "Tag as NSFW"}
+              active={!!c.nsfw}
+              onClick={() => {
+                table.update(c.id!, { nsfw: !c.nsfw });
+                toast(c.nsfw ? `${c.name} shows everywhere again` : `${c.name} ${HIDDEN}`, undefined, 8000);
+              }}
+            />
             <IconButton icon="edit" label="Edit" onClick={() => setEdit(c)} />
             <IconButton
               icon="delete"
@@ -107,7 +120,7 @@ export default function Categories({ anime = false }: { anime?: boolean }) {
         <EditDialog
           anime={anime}
           category={edit === "new" ? null : edit}
-          existing={categories ?? []}
+          existing={all ?? []}
           onClose={() => setEdit(null)}
         />
       )}

@@ -12,9 +12,15 @@ export interface Step {
 }
 
 /** Which news this is: More marks it until it was opened once. */
-export const NEWS = '2026-12';
+export const NEWS = '1.7.2';
 
 export const STEPS: Step[] = [
+  { icon: 'explicit', title: 'NSFW filter', text: 'Tag a category as NSFW, and its series are gone from your library, history and the rest. You are told how to get to them when you tag the first one.', to: '/more/categories' },
+  { icon: 'smartphone', title: 'Open on your phone', text: 'In the menu of a series: your phone goes there the next time you open the app, once.' },
+  { icon: 'settings_remote', title: 'Your phone as a remote', text: 'Play, pause and skip what is on your computer or TV from here.', to: '/more/remote' },
+  { icon: 'favorite', title: 'Follow an author', text: 'Tap the name of an author on the page of a series, then Follow: you hear when something new of theirs comes.', to: '/more/authors' },
+  { icon: 'calendar_view_week', title: 'Your week', text: 'What you read and watched in the last seven days.', to: '/more/wrapped?week=0' },
+  { icon: 'music_note', title: 'Songs and fillers', text: 'The page of an anime lists its openings and endings, and says which episodes are filler or recap.' },
   { icon: 'filter_list', title: 'Tags, and A to Z', text: 'Filter by tag: tap once for only these, twice to leave them out. A long library sorted by name has letters at its side.', to: '/library', at: 'main button[aria-label="Filter"]' },
   { icon: 'chrome_reader_mode', title: 'New in the reader', text: 'Open the menu while you read: a list of the chapters, and with double pages a button to move the pairs by one page. Settings can show the time left in the chapter.' },
   { icon: 'bottom_navigation', title: 'Your bar', text: 'In Settings, Appearance: choose which pages the bar has, in which order, and which one the site opens with.' },

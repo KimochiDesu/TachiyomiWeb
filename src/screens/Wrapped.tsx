@@ -1,4 +1,4 @@
-// Statistics → "Your year": a year of reading and watching, and a picture of it to save or send in Social.
+// Statistics → "Your year" and "Your week" (?week=0, 1 the one before): a year or a week of reading and watching, and a picture of it to save or send in Social.
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/manga';
@@ -9,14 +9,16 @@ import { formatDuration } from '../lib/format';
 import { mangaPath } from '../lib/routes';
 import { sendMessage, uploadImage, useLoadSocial, useSocial } from '../lib/social';
 import { errorMessage, toast } from '../lib/store';
-import { busiestMonth, countText, loadWrapped, MONTHS, wrappedPicture, wrappedYears, type TopSeries, type Wrapped as Data } from '../lib/wrapped';
+import { busiest, countText, loadWrapped, MONTHS, WEEKDAYS, wrappedPicture, wrappedYears, type TopSeries, type Wrapped as Data } from '../lib/wrapped';
 
 export default function Wrapped() {
   useLoadSocial();
   const social = useSocial();
   const [params, setParams] = useSearchParams();
   const [years, setYears] = useState<number[]>([]);
+  const week = params.has('week') ? Math.min(51, Math.max(0, Math.floor(Number(params.get('week')) || 0))) : null;
   const year = Number(params.get('year')) || new Date().getFullYear();
+  const name = week === null ? String(year) : 'week';
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   // series left out of the picture (others see it)
@@ -31,14 +33,14 @@ export default function Wrapped() {
     let live = true;
     setData(null);
     setError('');
-    loadWrapped(year).then(
+    loadWrapped(week === null ? { year } : { week }).then(
       (d) => live && setData(d),
       (e) => live && setError(errorMessage(e)),
     );
     return () => {
       live = false;
     };
-  }, [year]);
+  }, [year, week]);
   const empty = !!data && !data.chapters && !data.episodes;
   useEffect(() => {
     if (!data || empty) return;
@@ -66,17 +68,19 @@ export default function Wrapped() {
       if (!n.delete(id)) n.add(id);
       return n;
     });
-  const month = data && busiestMonth(data);
+  const most = data && busiest(data);
+  const chips: [string, boolean, Record<string, string>][] =
+    week === null ? years.map((y) => [String(y), y === year, { year: String(y) }]) : ['This week', 'Last week', '2 weeks ago', '3 weeks ago'].map((t, i) => [t, i === week, { week: String(i) }]);
 
   return (
     <div className="no-nav-page">
-      <TopBar back title={`Your ${year}`} />
+      <TopBar back title={`Your ${name}`} subtitle={week !== null && data ? `${date(data.from)} to ${date(data.from + 6.5 * 864e5)}` : undefined} />
       <div className="narrow wrapped">
-        {years.length > 1 && (
+        {chips.length > 1 && (
           <div className="wrapped-years">
-            {years.map((y) => (
-              <button key={y} className={`chip${y === year ? ' selected' : ''}`} aria-pressed={y === year} onClick={() => setParams({ year: String(y) }, { replace: true })}>
-                {y}
+            {chips.map(([t, on, to]) => (
+              <button key={t} className={`chip${on ? ' selected' : ''}`} aria-pressed={on} onClick={() => setParams(to, { replace: true })}>
+                {t}
               </button>
             ))}
           </div>
@@ -86,7 +90,7 @@ export default function Wrapped() {
         ) : !data ? (
           <Spinner />
         ) : empty ? (
-          <Empty message={`Nothing read or watched in ${year} yet`} />
+          <Empty message={week === null ? `Nothing read or watched in ${year} yet` : 'Nothing read or watched that week'} />
         ) : (
           <>
             <div className="wrapped-stats">
@@ -97,9 +101,14 @@ export default function Wrapped() {
               <Big value={data.days.toLocaleString()} label={data.days === 1 ? 'day you read or watched' : 'days you read or watched'} />
               <Big value={data.streak.toLocaleString()} label={data.streak === 1 ? 'day, your longest streak' : 'days, your longest streak'} />
             </div>
-            <Months months={data.months} />
+            <Bars bars={data.bars} names={week === null ? MONTHS : WEEKDAYS} />
             <p className="muted small-text wrapped-line">
-              {month !== null && <>Your busiest month was {new Date(year, month, 1).toLocaleDateString([], { month: 'long' })}. </>}
+              {most !== null &&
+                (week === null ? (
+                  <>Your busiest month was {new Date(year, most, 1).toLocaleDateString([], { month: 'long' })}. </>
+                ) : (
+                  <>Your busiest day was {new Date(2024, 0, 1 + most).toLocaleDateString([], { weekday: 'long' })}. </>
+                ))}
               {data.genres.length > 0 && <>Your top genres: {data.genres.join(', ')}.</>}
             </p>
             <Top title="Top manga" list={data.manga} hidden={hidden} toggle={toggle} />
@@ -107,7 +116,7 @@ export default function Wrapped() {
             <div className="list-header">Share it</div>
             <div className="wrapped-share">
               {picture ? (
-                <img src={picture.url} alt={`Your ${year} as a picture`} />
+                <img src={picture.url} alt={`Your ${name} as a picture`} />
               ) : (
                 <div className="wrapped-wait">
                   <Spinner />
@@ -117,7 +126,7 @@ export default function Wrapped() {
                 <p className="muted small-text">Whoever gets this picture sees the series in it. Tap the eye next to a series above to leave it out.</p>
                 <div className="wrapped-actions">
                   {picture && (
-                    <a className="btn tonal" href={picture.url} download={`my-${year}.png`}>
+                    <a className="btn tonal" href={picture.url} download={`my-${name}.png`}>
                       <Icon name="download" /> Save
                     </a>
                   )}
@@ -129,7 +138,7 @@ export default function Wrapped() {
                 </div>
               </div>
             </div>
-            <p className="muted small-text wrapped-line">From the history on this device. Each chapter or episode counts once, in the year you last opened it.</p>
+            <p className="muted small-text wrapped-line">From the history on this device. Each chapter or episode counts once, in the {week === null ? 'year' : 'week'} you last opened it.</p>
           </>
         )}
       </div>
@@ -138,7 +147,7 @@ export default function Wrapped() {
           items={[]}
           onClose={() => setSharing(false)}
           invite={{
-            title: `Send your ${year}`,
+            title: `Send your ${name}`,
             action: 'Send',
             everyone: true,
             placeholder: 'Add a message (optional)',
@@ -163,16 +172,18 @@ function Big({ value, label }: { value: string; label: string }) {
   );
 }
 
-function Months({ months }: { months: number[] }) {
-  const max = Math.max(1, ...months);
+const date = (t: number) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'long' });
+
+function Bars({ bars, names }: { bars: number[]; names: string[] }) {
+  const max = Math.max(1, ...bars);
   return (
-    <div className="wrapped-months" role="img" aria-label={`Chapters and episodes per month: ${months.map((n, i) => `${MONTHS[i]} ${n}`).join(', ')}`}>
-      {months.map((n, i) => (
-        <div key={i} title={`${MONTHS[i]}: ${n}`}>
+    <div className="wrapped-months" role="img" aria-label={`Chapters and episodes: ${bars.map((n, i) => `${names[i]} ${n}`).join(', ')}`}>
+      {bars.map((n, i) => (
+        <div key={i} title={`${names[i]}: ${n}`}>
           <span className="bar-box">
             <span className={`bar${n ? '' : ' none'}`} style={n ? { height: `${Math.max(4, (n / max) * 100)}%` } : undefined} />
           </span>
-          <span className="month">{MONTHS[i]}</span>
+          <span className="month">{names[i]}</span>
         </div>
       ))}
     </div>

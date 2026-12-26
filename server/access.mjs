@@ -10,6 +10,7 @@
 //
 // A WEB_PASSWORD from before accounts existed becomes the admin account on first start.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { browserSeen, isSignedOut, signOutBrowser } from './browsers.mjs';
 import { handleInvite } from './invites.mjs';
 import { getUser, listUsers, migrateFromPassword, readUsers, userForAppToken, verifyPassword } from './users.mjs';
 
@@ -33,8 +34,9 @@ export function accountsEnabled() {
 
 const sign = (secret, payload) => createHmac('sha256', Buffer.from(secret, 'hex')).update(payload).digest('base64url');
 
-function newSession(secret, user) {
-  const payload = `${user.name}.${user.v}.${Date.now() + SESSION_DAYS * DAY}.${randomBytes(9).toString('base64url')}`;
+/** [sid]: the sign-in it renews, so it stays the same one in the list of devices */
+function newSession(secret, user, sid = randomBytes(9).toString('base64url')) {
+  const payload = `${user.name}.${user.v}.${Date.now() + SESSION_DAYS * DAY}.${sid}`;
   return `${payload}.${sign(secret, payload)}`;
 }
 
@@ -46,10 +48,10 @@ function readSession(data, token) {
   const given = Buffer.from(token.slice(i + 1));
   const want = Buffer.from(sign(data.secret, payload));
   if (given.length !== want.length || !timingSafeEqual(given, want)) return null;
-  const [name, v, exp] = payload.split('.');
+  const [name, v, exp, sid] = payload.split('.');
   const u = data.users[name];
-  if (!u || String(u.v ?? 1) !== v || !(Number(exp) > Date.now())) return null;
-  return { name, id: u.id, admin: !!u.admin, v: u.v ?? 1, exp: Number(exp) };
+  if (!u || String(u.v ?? 1) !== v || !(Number(exp) > Date.now()) || isSignedOut(u.id, sid)) return null;
+  return { name, id: u.id, admin: !!u.admin, v: u.v ?? 1, exp: Number(exp), sid };
 }
 
 function cookies(req) {
@@ -183,6 +185,8 @@ export async function checkAccess(req, res) {
     return false;
   }
   if (url.pathname === '/__logout') {
+    const was = readSession(data, cookies(req)[COOKIE] ?? '');
+    if (was) signOutBrowser(was.id, was.sid);
     res.writeHead(303, { Location: '/', 'Set-Cookie': clearCookies });
     res.end();
     return false;
@@ -191,9 +195,10 @@ export async function checkAccess(req, res) {
   const c = cookies(req);
   let user = c[COOKIE] ? readSession(data, c[COOKIE]) : null;
   if (user) {
+    browserSeen(user, user.sid, req.headers['user-agent']);
     // keep devices that are in use signed in: a fresh year, at most once a week
     if (user.exp - Date.now() < (SESSION_DAYS - RENEW_AFTER_DAYS) * DAY || c[USER_COOKIE] !== user.id) {
-      res.setHeader('Set-Cookie', sessionCookies(req, newSession(data.secret, user), user.id));
+      res.setHeader('Set-Cookie', sessionCookies(req, newSession(data.secret, user, user.sid), user.id));
     }
   } else if (req.headers['x-api-token'] && (url.pathname === '/__account' || url.pathname.startsWith('/__account/') ||
     (req.method === 'GET' && /^\/ext\/(sources|anime)\/-?\d+\/cover$/.test(url.pathname)) ||
@@ -231,7 +236,7 @@ export async function checkAccess(req, res) {
   }
 
   if (user) {
-    req.user = { name: user.name, id: user.id, admin: user.admin };
+    req.user = { name: user.name, id: user.id, admin: user.admin, sid: user.sid };
     if (url.pathname === '/__me') {
       const u = getUser(user.name);
       sendJson(res, 200, { name: u.name, id: u.id, admin: u.admin, displayName: u.displayName, avatar: u.avatar, accounts: true });

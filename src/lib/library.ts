@@ -296,7 +296,7 @@ export async function setFavorite(manga: Manga, favorite: boolean, categories?: 
       refreshManga({ ...manga, favorite: 1 }).catch(() => {});
     }
   } else {
-    await db.manga.update(manga.id, { favorite: 0, categories: [] });
+    await db.manga.update(manga.id, { favorite: 0, categories: [], leftCategories: manga.categories ?? [] });
   }
 }
 
@@ -335,7 +335,7 @@ export async function updateChapterSettings(manga: Manga, patch: Partial<Chapter
 /** Takes series out of the library, and offers to put them back as they were. */
 export async function removeFromLibrary(list: Manga[]) {
   await db.transaction('rw', db.manga, async () => {
-    for (const m of list) await db.manga.update(m.id, { favorite: 0, categories: [] });
+    for (const m of list) await db.manga.update(m.id, { favorite: 0, categories: [], leftCategories: m.categories ?? [] });
   });
   toast(list.length === 1 ? 'Removed from library' : `Removed ${list.length} series`, {
     label: 'Undo',
@@ -567,6 +567,6 @@ export async function migrateManga(from: Manga, to: Manga, opts: MigrateOptions)
     const { deleteDownloads } = await import('./downloads');
     await deleteDownloads(fromChapters.map((c) => c.id));
   }
-  if (opts.removeOld) await db.manga.update(from.id, { favorite: 0, categories: [] });
+  if (opts.removeOld) await db.manga.update(from.id, { favorite: 0, categories: [], leftCategories: from.categories ?? [] });
   await moveTrackLinks('manga', from.id, target.id);
 }

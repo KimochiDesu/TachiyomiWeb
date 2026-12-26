@@ -2,11 +2,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Empty, Icon, IconButton, OverflowMenu, TopBar } from '../components/ui';
 import { db, displayTitle } from '../db';
 import { cancelDownload, clearQueue, downloadAnyway, downloaderState, enqueueDownloads, pauseDownloads, reorderQueue } from '../lib/downloads';
+import { shownNow } from '../lib/nsfw';
 
 export default function Downloads() {
   const state = downloaderState.use();
   const items = useLiveQuery(async () => {
-    const list = await db.downloads.where('status').anyOf('queued', 'downloading', 'error', 'paused').sortBy('queuedAt');
+    const shown = await shownNow();
+    const list = (await db.downloads.where('status').anyOf('queued', 'downloading', 'error', 'paused').sortBy('queuedAt')).filter((d) => shown(d.mangaId));
     const chapters = await db.chapters.bulkGet(list.map((d) => d.chapterId));
     const manga = await db.manga.bulkGet(list.map((d) => d.mangaId));
     return list.map((d, i) => ({ d, chapter: chapters[i], manga: manga[i] }));

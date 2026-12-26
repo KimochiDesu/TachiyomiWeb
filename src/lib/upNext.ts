@@ -5,6 +5,7 @@ import { animePath } from './anime';
 import { coverRef } from './images';
 import { mangaPath } from './routes';
 import { toast } from './store';
+import { libraryAnime, libraryManga } from './nsfw';
 
 export interface UpNext {
   kind: 'manga' | 'anime';
@@ -17,8 +18,8 @@ export interface UpNext {
 }
 
 export async function loadUpNext(): Promise<UpNext[]> {
-  const manga = await db.manga.where('favorite').equals(1).filter((m) => !!m.queued).toArray();
-  const anime = await db.anime.where('favorite').equals(1).filter((a) => !!a.queued).toArray();
+  const manga = (await libraryManga()).filter((m) => m.queued);
+  const anime = (await libraryAnime()).filter((a) => a.queued);
   return [
     ...manga.map((m): UpNext => ({ kind: 'manga', id: m.id, title: displayTitle(m), cover: coverRef(m), to: mangaPath(m.id), place: m.queued! })),
     ...anime.map((a): UpNext => ({ kind: 'anime', id: a.id, title: a.title, cover: a.thumbnailUrl, to: animePath(a.id), place: a.queued! })),

@@ -15,6 +15,7 @@
 //   POST   /__admin/groups/<id>                { name, people? }  renames it, sets who's in it ("main": the name only)
 //   DELETE /__admin/groups/<id>                its people go back to the main one
 //   GET    /__admin/problems                   see server/problems.mjs
+//   GET    /__admin/errors                     see server/problems.mjs
 import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -23,7 +24,7 @@ import { listBackups, makeBackup } from './backups.mjs';
 import { extensionUpdatesStatus, runExtensionUpdates, setExtensionUpdates } from './extupdates.mjs';
 import { createInvite, listInvites, openInviteCount, revokeInvite } from './invites.mjs';
 import { recentFailures, runnerInfo, serverExtensions, sourceNames } from './runner.mjs';
-import { adminProblems } from './problems.mjs';
+import { adminErrors, adminProblems } from './problems.mjs';
 import { circlesChanged, forgetCircle, presence } from './social.mjs';
 import { runSourceChecks, setSourceChecks, sourceChecksStatus } from './sourcecheck.mjs';
 import { updateStatus } from './updater.mjs';
@@ -153,6 +154,7 @@ export async function handleAdmin(req, res, path) {
       void runSourceChecks();
       return send(res, 202, sourceChecksStatus());
     }
+    if (path === '/__admin/errors') return adminErrors(req, res);
     if (path === '/__admin/problems' || path.startsWith('/__admin/problems/')) return adminProblems(req, res, path);
     if (path === '/__admin/invites') {
       if (req.method === 'GET') return send(res, 200, { invites: listInvites() });

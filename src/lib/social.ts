@@ -7,6 +7,7 @@ import { sourceName } from '../sources';
 import { accountStore } from './account';
 import { createStore, toast } from './store';
 import { inDesktopApp, showLiveNotification } from './serverUpdates';
+import type { RemoteMessage } from './remote';
 
 export const EVERYONE = 'everyone';
 
@@ -211,6 +212,18 @@ export type PartyEvent =
   | { type: 'party-end'; id: string }
   | { type: 'party-chat'; id: string; message: Message };
 
+const remoteListeners = new Set<(m: RemoteMessage) => void>();
+/** What your other tabs and devices say about a player and its remote (lib/remote.ts). */
+export function onRemote(fn: (m: RemoteMessage) => void) {
+  remoteListeners.add(fn);
+  return () => void remoteListeners.delete(fn);
+}
+/** "Open on your phone" was pressed on another device, or this one just connected (lib/openOnPhone.ts). */
+export const openListeners = new Set<() => void>();
+export const sendOpen = (series: SharedSeries) => call('POST', '/open', { series });
+export const takeOpen = (): Promise<{ series: SharedSeries | null }> => call('POST', '/open/take', {});
+export const sendRemote = (m: RemoteMessage) => call('POST', '/remote', m);
+
 const partyListeners = new Set<(e: PartyEvent) => void>();
 /** The watch page follows its party's changes with this. */
 export function onPartyEvent(fn: (e: PartyEvent) => void) {
@@ -313,9 +326,16 @@ function onEvent(e: MessageEvent) {
       // (re)connected: catch up on anything missed while away (a reconnect reuses the first address: say again whether this tab is on screen)
       loadSocial();
       call('POST', '/visible', { tab: TAB, visible: !!onScreen() }).catch(() => {});
+      openListeners.forEach((fn) => fn());
+      break;
+    case 'open':
+      openListeners.forEach((fn) => fn());
       break;
     case 'presence':
       socialStore.set((p) => ({ ...p, people: p.people.map((x) => (x.id === ev.id ? { ...x, online: ev.online, lastSeen: ev.lastSeen } : x)) }));
+      break;
+    case 'remote':
+      remoteListeners.forEach((fn) => fn(ev.msg));
       break;
     case 'status':
       socialStore.set((p) => ({ ...p, people: p.people.map((x) => (x.id === ev.id ? { ...x, status: ev.status } : x)) }));

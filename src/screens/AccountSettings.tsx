@@ -347,13 +347,13 @@ export default function AccountSettings() {
         <Row icon="smartphone" title="No devices signed in" sub="In the app: sign in during its welcome setup, or at the top of its More tab" />
       )}
       {apps?.map((a, i) => (
-        <Row key={i} icon="smartphone" title={a.device || 'Android device'} sub={`Signed in ${new Date(a.created).toLocaleDateString()}`} />
+        <Row key={i} icon={a.browser && !/Android|iPhone/.test(a.device) ? 'computer' : 'smartphone'} title={a.browser ? a.device : `${a.device || 'Android device'} (app)`} sub={a.here ? 'This browser' : a.seen ? `Last used ${new Date(a.seen).toLocaleDateString()}` : `Signed in ${new Date(a.created).toLocaleDateString()}`} />
       ))}
-      {!!apps?.length && (
+      {apps?.some((a) => !a.here) && (
         <Row
           icon="phonelink_erase"
-          title="Sign out all devices"
-          sub="They stop syncing until you sign in again. Changing your password does this too."
+          title="Sign out all other devices"
+          sub="Phones and browsers stop syncing until you sign in again. Changing your password does this too."
           onClick={() =>
             accountApi.signOutApps().then(
               (r) => {

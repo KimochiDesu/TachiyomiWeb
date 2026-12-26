@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { quickSearch } from '../components/QuickSearch';
 import { Icon, Switch } from '../components/ui';
@@ -8,11 +9,21 @@ import { accountStore } from '../lib/account';
 import { newsStore } from '../lib/tour';
 import { useVersionInfo } from '../lib/version';
 import { Avatar } from './AccountSettings';
+import { nsfwStore } from '../lib/nsfw';
 
-export function LogoHeader() {
+/** [onHold]: More's way into the NSFW view and out of it, which nothing on the screen gives away. */
+export function LogoHeader({ onHold }: { onHold?: () => void }) {
+  const timer = useRef(0);
+  const stop = () => clearTimeout(timer.current);
+  const press = () => {
+    stop();
+    timer.current = window.setTimeout(() => onHold?.(), 700);
+  };
+  useEffect(() => stop, []);
+  const hold = onHold && { onPointerDown: press, onPointerUp: stop, onPointerLeave: stop, onPointerCancel: stop, onContextMenu: (e: React.MouseEvent) => e.preventDefault(), draggable: false, style: { WebkitTouchCallout: 'none', userSelect: 'none' } as React.CSSProperties };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '32px 0 16px', gap: 12 }}>
-      <img src="/icon.svg" alt="" width={72} height={72} />
+      <img src="/icon.svg" alt="" width={72} height={72} {...hold} />
       <div style={{ fontSize: 20, fontWeight: 500 }}>Tachiyomi Web</div>
     </div>
   );
@@ -36,7 +47,7 @@ export default function More() {
   );
   return (
     <div className="narrow">
-      <LogoHeader />
+      <LogoHeader onHold={() => nsfwStore.set((s) => ({ ...s, on: !s.on }))} />
       {me && (
         <div className="row" onClick={() => nav('/more/settings/account')}>
           <Avatar user={me} size={40} />
@@ -99,6 +110,8 @@ export default function More() {
       {item('auto_stories', 'Journal', '/more/journal', 'What you began and finished, month by month')}
       {item('fact_check', 'Library check-up', '/more/checkup', 'Missing chapters, and series that went quiet')}
       {item('compare_arrows', 'Compare two series', '/more/compare')}
+      {me && item('favorite', 'Authors you follow', '/more/authors', 'What’s new from them')}
+      {me && item('settings_remote', 'Remote', '/more/remote', 'Play and pause what’s on your computer or TV from here')}
       {me && item('next_plan', 'Sequels and anime', '/more/sequels', 'What follows what you finished, and the anime of your manga')}
       {item('settings_backup_restore', 'Data and storage', '/more/settings/data')}
       {me && admin && item('admin_panel_settings', 'Admin', '/more/admin', 'Server, accounts, invite links, extension updates')}

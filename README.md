@@ -55,6 +55,13 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **The next chapters on this device** (Settings → Downloads, on the website): while you read, the next 1 to 10 chapters are
   downloaded ahead. **Download only on Wi-Fi** makes downloads wait on mobile data (in Chrome on Android, the browser that
   says which connection it uses).
+- **NSFW filter** (on the website and in the app): tag a category as NSFW under Categories, and its series are gone from
+  your library, history, updates, Today, statistics, widgets and notifications. To see them, hold the
+  logo at the top of More: then only those show, with their own history, until you hold it again or close the tab or the
+  app. Nothing in the menus gives it away. Tags are your own; admins can also tag a whole
+  extension for everyone (Browse → Extensions, on the website).
+- **Open on your phone** (⋮ on a series, on the website): the app goes to that series the next time you open it, once, or
+  right away if it's open. When it's closed you get a notification to tap. A phone's browser with the site open works too.
 - **What's new** (More, on the website): the news as a list, with a short tour if you want one. It never opens by itself.
 - **Quick search** on the website (Ctrl+K, or More → Search everything): your library, pages, settings and people from one
   box, or your sources for what you typed.
@@ -75,12 +82,17 @@ browser on any computer, on a tablet, or for your family, each with their own li
   on one page; on the website also whose birthday it is.
 - **What can I finish?** (More, on the website): say how much time you have and see the series that fit, at your own
   reading speed. **Left behind** next to it lists what you began and stopped opening, and **Pick for me** chooses for you.
+- **Authors you follow** (More, on the website): follow an author, and hear when AniList lists something new of theirs
+  (tap an author's name on a series' page, then Follow).
 - **Journal** and **Library check-up** (More, on the website): what you began and finished, month by month; and which of
   your manga miss chapters, went quiet or have nothing to read, with a search on your other sources.
 - **In the player** on the website: **Lines** lists everything that's said, to search and jump to, **Repeat** plays a part
   or a line again and again, **Sound** goes up to 300% and makes quiet voices clearer (not in Safari), and **Picture**
   changes brightness, contrast and color and cuts off black bars. **Skip openings** leaves openings and endings out by
   themselves (also in the app), at the credits a button goes to the **next episode**, and **When would I be done?** in an anime's menu says when you'd finish it.
+- **Phone remote** (More → Remote, on the website): play, pause and skip what's playing in your browser on another
+  screen. **Glow around it** (Picture) puts the video's colors softly around it, **Songs** on a show's page lists its openings
+  and endings, and episodes that are **filler or recap** say so.
 - **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
   you watch update your list (see **Tracking** below).
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
@@ -102,12 +114,14 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Your year** (Statistics → Your year): the chapters and episodes of a year, the time, your longest streak, busiest month
   and top series, with a picture of it to save or send in Social. Leave any series out of the picture first. Each
   chapter or episode counts once, in the year you last opened it.
-- **When you read** (Statistics, on the website): your hours, your days of the week and your busiest day.
+- **When you read** (Statistics, on the website): your hours, your days of the week and your busiest day, and **Genres**,
+  what you read and watch most. **Your week** is a small summary of the last seven days.
 - **Sequels** (More → Sequels, on the website): the new seasons, sequels, side stories and spin-offs of what you
   finished that aren't in your library, with a notification when there's a new one or an announced one starts. The server
   looks up the titles people finished on AniList once a week.
 - **Time left**: "about 6 hours to finish" on each series on the website, from the time your last chapters took and how
   long its episodes are.
+- **Out today widget** for the Android home screen: the episodes and chapters that come out today.
 - **Continue widget** for the Android home screen: the chapters and episodes you stopped in, or the next ones; a tap goes
   straight there. It shows nothing while the app is locked with a fingerprint or PIN.
 - **Real Tachiyomi extensions**, run by the server from the extension repos you add, shared by everyone on it.

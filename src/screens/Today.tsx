@@ -13,6 +13,7 @@ import { getMangaChapters, nextUnread } from '../lib/library';
 import { mangaPath, readerPath } from '../lib/routes';
 import { Birthdays } from './Calendar';
 import { OnThisDay } from './Stats';
+import { libraryManga, readHistory, shownNow, watchHistory } from '../lib/nsfw';
 
 interface Item {
   key: string;
@@ -29,8 +30,8 @@ const DAY = 864e5;
 async function goOn(): Promise<Item[]> {
   const out: Item[] = [];
   const last = new Map<string, { kind: 'manga' | 'anime'; at: number }>();
-  for (const h of await db.history.toArray()) last.set(h.mangaId, { kind: 'manga', at: Math.max(h.lastRead, last.get(h.mangaId)?.at ?? 0) });
-  for (const h of await db.animeHistory.toArray()) last.set(h.animeId, { kind: 'anime', at: Math.max(h.lastWatched, last.get(h.animeId)?.at ?? 0) });
+  for (const h of await readHistory()) last.set(h.mangaId, { kind: 'manga', at: Math.max(h.lastRead, last.get(h.mangaId)?.at ?? 0) });
+  for (const h of await watchHistory()) last.set(h.animeId, { kind: 'anime', at: Math.max(h.lastWatched, last.get(h.animeId)?.at ?? 0) });
   for (const [id, { kind, at }] of [...last].sort((a, b) => b[1].at - a[1].at)) {
     if (out.length === 4) break;
     if (kind === 'manga') {
@@ -55,15 +56,16 @@ async function fresh(): Promise<Item[]> {
     out.set(id, { ...x, key: id, n, sub: n > 1 ? `${n} new ${what}s` : x.sub });
   };
   const owner = new Map<string, string>();
-  for (const m of await db.manga.where('favorite').equals(1).toArray()) for (const id of [m.id, ...(m.merged ?? [])]) owner.set(id, m.id);
+  for (const m of await libraryManga()) for (const id of [m.id, ...(m.merged ?? [])]) owner.set(id, m.id);
   for (const c of await db.chapters.where('dateFetch').above(since).toArray()) {
     const m = await db.manga.get(owner.get(c.mangaId) ?? '');
     // all of a series that was only just added is new, and isn't news
     if (m && !c.read && c.dateFetch > m.dateAdded + 60e3) add(m.id, { title: displayTitle(m), cover: coverRef(m), sub: c.name, to: mangaPath(m.id), at: c.dateFetch }, 'chapter');
   }
+  const shown = await shownNow();
   for (const e of await db.episodes.where('dateFetch').above(since).toArray()) {
     const a = await db.anime.get(e.animeId);
-    if (a?.favorite && !e.seen && e.dateFetch > a.dateAdded + 60e3) add(a.id, { title: a.title, cover: a.thumbnailUrl, sub: episodeLabel(e), to: animePath(a.id), at: e.dateFetch }, 'episode');
+    if (a?.favorite && shown(a.id) && !e.seen && e.dateFetch > a.dateAdded + 60e3) add(a.id, { title: a.title, cover: a.thumbnailUrl, sub: episodeLabel(e), to: animePath(a.id), at: e.dateFetch }, 'episode');
   }
   return [...out.values()].sort((a, b) => b.at - a.at);
 }

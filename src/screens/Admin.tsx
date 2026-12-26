@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog, Dialog, Icon, IconButton, Spinner, Switch, TopBar } from '../components/ui';
 import { accountStore } from '../lib/account';
-import { adminApi, inviteLink, MAIN_GROUP, type AdminUser, type Invite, type Overview, type PeopleGroup, type Problem, type SourceChecks } from '../lib/admin';
+import { adminApi, inviteLink, MAIN_GROUP, type AdminUser, type Invite, type Overview, type PeopleGroup, type Problem, type SeenError, type SourceChecks } from '../lib/admin';
 import { formatBytes, formatDate, formatTime } from '../lib/format';
 import { errorMessage, toast } from '../lib/store';
 import { Avatar } from './AccountSettings';
@@ -94,6 +94,7 @@ export default function Admin() {
   const [error, setError] = useState('');
   const [invites, setInvites] = useState<Invite[] | null>(null);
   const [problems, setProblems] = useState<Problem[]>([]);
+  const [errors, setErrors] = useState<{ items: SeenError[]; server: string[] }>({ items: [], server: [] });
   const [newInvite, setNewInvite] = useState(false);
   const [group, setGroup] = useState<PeopleGroup | 'new' | null>(null);
   const [dropGroup, setDropGroup] = useState<PeopleGroup | null>(null);
@@ -107,6 +108,7 @@ export default function Admin() {
       (e) => setError(errorMessage(e)),
     );
     adminApi.problems().then((r) => setProblems(r.problems), () => {});
+    adminApi.errors().then(setErrors, () => {});
     adminApi.invites().then((r) => setInvites(r.invites), () => {});
   }, []);
   useEffect(() => {
@@ -193,6 +195,45 @@ export default function Admin() {
               ))}
             </Card>
           )}
+
+          <Card
+            title="Errors people ran into"
+            action={
+              errors.items.length > 0 && (
+                <button className="btn small text" onClick={() => adminApi.clearErrors().then(() => setErrors((x) => ({ ...x, items: [] })), (e) => toast(errorMessage(e)))}>
+                  Clear
+                </button>
+              )
+            }
+          >
+            {!errors.items.length && <p className="muted small-text" style={{ padding: '0 16px' }}>None since you last cleared this. They come by themselves; nobody has to report anything.</p>}
+            {errors.items.slice(0, 20).map((x) => (
+              <details key={x.text + x.version} className="seen-error">
+                <summary>
+                  <Icon name="error" />
+                  <span>
+                    <b>{x.text.split('\n')[0]}</b>
+                    <span className="small-text">
+                      {x.count} time{x.count === 1 ? '' : 's'}, {x.who.slice(0, 3).join(', ')}{x.who.length > 3 && ` and ${x.who.length - 3} more`} · {x.page} · version {x.version} · {ago(x.last)}
+                    </span>
+                  </span>
+                </summary>
+                <pre>{x.text}</pre>
+              </details>
+            ))}
+            {errors.server.length > 0 && (
+              <details className="seen-error">
+                <summary>
+                  <Icon name="dns" />
+                  <span>
+                    <b>The server's own log</b>
+                    <span className="small-text">The last {errors.server.length} warnings and errors</span>
+                  </span>
+                </summary>
+                <pre>{errors.server.join('\n')}</pre>
+              </details>
+            )}
+          </Card>
 
           <Card title="Announcement">
             <AnnouncementEditor />

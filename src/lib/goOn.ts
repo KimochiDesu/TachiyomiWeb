@@ -2,6 +2,7 @@
 import { db, displayTitle } from '../db';
 import { watchPath } from './anime';
 import { readerPath } from './routes';
+import { shownNow } from './nsfw';
 
 const KEY = 'openedHere';
 const WITHIN_MS = 6 * 3600e3;
@@ -26,8 +27,9 @@ export interface GoOn {
   to: string;
 }
 export async function loadGoOn(): Promise<GoOn | null> {
-  const h = await db.history.orderBy('lastRead').last();
-  const w = await db.animeHistory.orderBy('lastWatched').last();
+  const shown = await shownNow();
+  const h = await db.history.orderBy('lastRead').reverse().filter((x) => shown(x.mangaId)).first();
+  const w = await db.animeHistory.orderBy('lastWatched').reverse().filter((x) => shown(x.animeId)).first();
   const read = h && (!w || h.lastRead >= w.lastWatched);
   const newest = read ? { id: h.chapterId, at: h.lastRead } : w && { id: w.episodeId, at: w.lastWatched };
   let here = null;

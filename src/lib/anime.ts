@@ -147,7 +147,7 @@ export async function setAnimeFavorite(anime: Anime, favorite: boolean) {
     await db.anime.update(anime.id, { favorite: 1, dateAdded: Date.now() });
     if (!anime.initialized || !(await db.episodes.where('animeId').equals(anime.id).count())) refreshAnime({ ...anime, favorite: 1 }).catch(() => {});
   } else {
-    await db.anime.update(anime.id, { favorite: 0, categories: [] });
+    await db.anime.update(anime.id, { favorite: 0, categories: [], leftCategories: anime.categories ?? [] });
   }
 }
 
@@ -228,7 +228,7 @@ export async function migrateAnime(old: Anime, sourceId: string, s: SAnime) {
       categories: old.categories ?? [],
       episodeOrder: old.episodeOrder,
     });
-    await db.anime.update(old.id, { favorite: 0, categories: [] });
+    await db.anime.update(old.id, { favorite: 0, categories: [], leftCategories: old.categories ?? [] });
   });
   await moveTrackLinks('anime', old.id, target.id);
   return target;

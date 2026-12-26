@@ -109,3 +109,17 @@ export function habits(times: number[]) {
   const best = [...days].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
   return { hours, weekdays, hour: top(hours), weekday: top(weekdays), best: best ? { at: best[0], n: best[1] } : null };
 }
+
+/** How many chapters and episodes of each genre, the most first. A series counts in each of its genres. */
+export function byGenre(series: { genres: string[]; n: number }[]): { name: string; n: number }[] {
+  const all = new Map<string, { name: string; n: number }>();
+  for (const s of series)
+    // the sources write the same genre in different ways
+    for (const [key, name] of new Map(s.genres.map((g) => [g.trim().toLowerCase(), g.trim()]))) {
+      if (!key) continue;
+      const e = all.get(key) ?? { name, n: 0 };
+      e.n += s.n;
+      all.set(key, e);
+    }
+  return [...all.values()].filter((g) => g.n).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+}

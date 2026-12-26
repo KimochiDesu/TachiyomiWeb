@@ -11,6 +11,7 @@ import { loadLeftovers } from '../lib/leftover';
 import { mangaPath } from '../lib/routes';
 import { timeLeftText } from '../lib/timeLeft';
 import { sourceName } from '../sources';
+import { libraryAnime, libraryManga } from '../lib/nsfw';
 
 interface Side extends Leftover {
   status: string;
@@ -21,8 +22,8 @@ interface Side extends Leftover {
 }
 
 async function load(): Promise<Side[]> {
-  const manga = new Map((await db.manga.where('favorite').equals(1).toArray()).map((m) => [m.id, m]));
-  const anime = new Map((await db.anime.where('favorite').equals(1).toArray()).map((a) => [a.id, a]));
+  const manga = new Map((await libraryManga()).map((m) => [m.id, m]));
+  const anime = new Map((await libraryAnime()).map((a) => [a.id, a]));
   return (await loadLeftovers()).flatMap((x): Side[] => {
     const m = x.kind === 'manga' ? manga.get(x.id) : undefined;
     const i = m ? displayInfo(m) : anime.get(x.id);

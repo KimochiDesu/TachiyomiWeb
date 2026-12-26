@@ -1,4 +1,5 @@
 // The player's panels: every line of the subtitles, a part that repeats, the sound and the picture.
+import { setSettings, useSettings } from '../settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { foldTitle } from '../lib/anilist';
 import { formatSeconds } from '../lib/anime';
@@ -101,6 +102,7 @@ export function SoundPanel({ sound, onChange }: { sound: Sound; onChange: (s: So
 }
 
 export function PicturePanel({ picture, onChange }: { picture: Picture; onChange: (p: Picture) => void }) {
+  const { glow } = useSettings();
   const slider = (key: 'brightness' | 'contrast' | 'color', label: string) => (
     <label className="picture-row">
       <span>{label}</span>
@@ -116,6 +118,9 @@ export function PicturePanel({ picture, onChange }: { picture: Picture; onChange
       <div className="chip-row">
         <button className={`chip${picture.fill ? ' selected' : ''}`} aria-pressed={picture.fill} onClick={() => onChange({ ...picture, fill: !picture.fill })} title="Cuts off what sticks out">
           <Icon name="aspect_ratio" /> No black bars
+        </button>
+        <button className={`chip${glow ? ' selected' : ''}`} aria-pressed={glow} onClick={() => setSettings({ glow: !glow })} title="The video's colors, softly around it">
+          <Icon name="blur_on" /> Glow around it
         </button>
         <button className="chip" disabled={isPlain(picture)} onClick={() => onChange(PLAIN_PICTURE)}>
           <Icon name="restart_alt" /> Reset

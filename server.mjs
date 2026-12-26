@@ -21,9 +21,11 @@ import { startExtensionUpdates } from './server/extupdates.mjs';
 import { handleAniList } from './server/anilist.mjs';
 import { handleSequels, startSequels } from './server/sequels.mjs';
 import { handleReminders, startReminders } from './server/reminders.mjs';
+import { handleFollows, startFollows } from './server/follows.mjs';
 import { startSourceChecks } from './server/sourcecheck.mjs';
-import { handleProblem } from './server/problems.mjs';
+import { handleProblem, handleSeenError } from './server/problems.mjs';
 import { handleTracking, startTracking } from './server/tracking.mjs';
+import { handleNsfw } from './server/nsfw.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const CAST_PATH = /^\/ext\/anime\/-?\d+\/(stream|subtitle)$/;
@@ -103,12 +105,15 @@ http
     if (path.startsWith('/__anilist/')) return void handleAniList(req, res, path);
     if (path === '/__sequels') return void handleSequels(req, res);
     if (path === '/__reminders') return void handleReminders(req, res);
+    if (path === '/__follows') return void handleFollows(req, res);
     if (path === '/skiptimes') return void handleSkipTimes(req, res);
     if (path === '/__social' || path.startsWith('/__social/')) return void handleSocial(req, res, path);
     if (path === '/__track' || path.startsWith('/__track/')) return void handleTracking(req, res, path);
+    if (path === '/__problem/auto') return void handleSeenError(req, res);
     if (path === '/__problem') return void handleProblem(req, res);
     if (path.startsWith('/__admin/')) return void handleAdmin(req, res, path);
     if (path.startsWith('/__version') && (await handleVersion(req, res, path))) return;
+    if (path === '/__account/nsfw') return void handleNsfw(req, res);
     if (path.startsWith('/__account/') && (await handleUpdates(req, res, path))) return;
     if (path === '/__account' || path.startsWith('/__account/')) return void handleAccount(req, res);
     const file = normalize(join(DIST, path));
@@ -129,6 +134,7 @@ http
     startSourceChecks();
     startSequels();
     startReminders();
+    startFollows();
     startSocial();
     startTracking();
     if (!accountsEnabled())

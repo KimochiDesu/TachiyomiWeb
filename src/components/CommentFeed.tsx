@@ -9,6 +9,7 @@ import { PersonAvatar, RichText } from './SocialBits';
 import { db } from '../db';
 import { errorMessage } from '../lib/store';
 import { commentChanges, loadCommentFeed, personById, personName, threadKeyOf, useSocial, type FeedComment } from '../lib/social';
+import { libraryAnime, libraryManga } from '../lib/nsfw';
 
 function ago(at: number) {
   const s = Math.max(0, (Date.now() - at) / 1000);
@@ -38,7 +39,7 @@ export function CommentFeed() {
 
   // the thread keys of your library's series and anime
   const mine = useLiveQuery(async () => {
-    const [manga, anime] = await Promise.all([db.manga.where('favorite').equals(1).toArray(), db.anime.where('favorite').equals(1).toArray()]);
+    const [manga, anime] = await Promise.all([libraryManga(), libraryAnime()]);
     return new Set([...manga.map((m) => threadKeyOf('manga', m.title)), ...anime.map((a) => threadKeyOf('anime', a.title))]);
   }, []);
 

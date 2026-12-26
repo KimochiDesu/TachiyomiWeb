@@ -1,0 +1,94 @@
+// The NSFW filter: categories an account tags (its own; the website keeps the tag on the category, which syncs) and
+// extensions the admins tag for everyone. Series in either are left out of the library, history and the rest, and of
+// notifications, and show only in the NSFW view (src/lib/nsfw.ts on the website, TwNsfw in the app).
+//   GET  /__account/nsfw                            { sources: [id], categories: [name], left: [{ source, url }] }
+//        (for the app, which doesn't know our ids. left: series of tagged categories that aren't in the library any more)
+//   POST /__account/nsfw { pkg, sources, on }       an extension, admins only
+//   POST /__account/nsfw { category, on }           a manga category of mine by its name, from the app
+// Extensions are kept in <SYNC_DATA>/nsfw.json: { pkg: [source id] }.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { commitChanges, storeFor } from './sync.mjs';
+
+const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'nsfw.json');
+let tagged;
+function load() {
+  if (tagged) return tagged;
+  try {
+    tagged = JSON.parse(readFileSync(FILE(), 'utf8'));
+  } catch {
+    tagged = {};
+  }
+  return tagged;
+}
+function save() {
+  mkdirSync(dirname(FILE()), { recursive: true });
+  writeFileSync(`${FILE()}.tmp`, JSON.stringify(tagged));
+  renameSync(`${FILE()}.tmp`, FILE());
+}
+
+/** The sources of the tagged extensions. */
+export const nsfwSources = () => new Set(Object.values(load()).flat());
+
+/** The installed extensions, as the runner lists them: an update can bring a tagged one more sources. */
+export function keepTags(extensions) {
+  load();
+  let changed = false;
+  for (const e of extensions) {
+    const had = tagged[e.pkg];
+    const more = had && (e.sources ?? []).map((s) => String(s.id)).filter((id) => !had.includes(id));
+    if (more?.length) changed = !!had.push(...more);
+  }
+  if (changed) save();
+}
+
+const inTable = (store, t) => [...store.records.values()].filter((r) => r.t === t && r.d);
+
+/** Whether a series of an account is NSFW: (its record, 'manga' or 'anime') => boolean. */
+export function nsfwTest(name) {
+  const sources = nsfwSources();
+  const store = storeFor(name);
+  const tags = (t) => new Set(inTable(store, t).filter((r) => r.d.nsfw).map((r) => r.id));
+  const ids = { manga: tags('categories'), anime: tags('animeCategories') };
+  return (d, kind = 'manga') => sources.has(String(d.sourceId)) || [...(d.categories ?? []), ...(d.leftCategories ?? [])].some((c) => ids[kind].has(c));
+}
+
+function send(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+export async function handleNsfw(req, res) {
+  try {
+    const store = storeFor(req.user?.name ?? 'local');
+    if (req.method === 'POST') {
+      if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return send(res, 400, { error: 'Send JSON' });
+      let body = '';
+      for await (const c of req) if ((body += c).length > 50_000) return send(res, 400, { error: 'Too large' });
+      const b = JSON.parse(body) ?? {};
+      if (typeof b.on !== 'boolean') return send(res, 400, { error: 'On or off?' });
+      if (b.pkg !== undefined) {
+        if (!req.user?.admin) return send(res, 403, { error: 'Only an admin can tag extensions.' });
+        if (typeof b.pkg !== 'string' || !/^[\w.-]{1,200}$/.test(b.pkg)) return send(res, 400, { error: 'Which extension?' });
+        load();
+        if (!b.on) tagged = Object.fromEntries(Object.entries(tagged).filter(([k]) => k !== b.pkg));
+        else {
+          const ids = (Array.isArray(b.sources) ? b.sources : []).map(String).filter((id) => /^-?\d{1,20}$/.test(id));
+          if (!ids.length) return send(res, 400, { error: 'It has no sources' });
+          tagged = { ...tagged, [b.pkg]: ids };
+        }
+        save();
+      } else {
+        const c = inTable(store, 'categories').find((r) => r.d.name === b.category);
+        if (!c) return send(res, 404, { error: 'That category isn’t on the server yet: sync first' });
+        commitChanges(store, [{ t: 'categories', id: c.id, op: 'put', ts: Date.now(), fields: { nsfw: b.on } }], 'nsfw');
+      }
+    } else if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed' });
+    const categories = inTable(store, 'categories').filter((r) => r.d.nsfw).map((r) => r.d.name);
+    const nsfw = nsfwTest(req.user?.name ?? 'local');
+    const left = inTable(store, 'manga').filter((r) => r.d.favorite !== 1 && nsfw(r.d)).map((r) => ({ source: String(r.d.sourceId), url: r.d.url }));
+    return send(res, 200, { sources: [...nsfwSources()], categories, left });
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+}

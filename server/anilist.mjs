@@ -16,14 +16,17 @@
 //   GET /__anilist/like?kind=anime|manga&title=<title>   { items: [show] }  what people who liked it recommend
 //   GET /__anilist/studio?name=<name>               { studio: null | { name, url, works: [entry] } }
 //   GET /__anilist/reviews?id=<id>                  { items: [{ id, by, summary, about, score, helpful, votes, at, url }] }
+//   GET /__anilist/songs?id=<id>                    { items: [{ kind, name, artist, episodes, sample }] }  an anime's songs
+//   GET /__anilist/filler?id=<id>                   { filler: [number], recap: [number] }  (both from MyAnimeList)
 //   GET /__anilist/voice?id=<id>                    { voice: { name, image, url, roles } }  who else a voice actor plays
 // AniList gets a series' title when someone opens its page, never whose. Answers are kept in memory (KEEP), and an old
 // one is better than none when AniList is busy or down.
 import { fold } from './covergame.mjs';
+import { marksOf, songsOf } from './mal.mjs';
 
 const API = process.env.ANILIST_API ?? 'https://graphql.anilist.co';
 const HOUR = 3600e3;
-const KEEP = { season: 6 * HOUR, airing: HOUR, series: 24 * HOUR, order: 24 * HOUR, voice: 24 * HOUR, character: 24 * HOUR, birthdays: HOUR, find: 6 * HOUR, author: 24 * HOUR, chart: 6 * HOUR, like: 24 * HOUR, studio: 24 * HOUR, reviews: 24 * HOUR };
+const KEEP = { season: 6 * HOUR, airing: HOUR, series: 24 * HOUR, order: 24 * HOUR, voice: 24 * HOUR, character: 24 * HOUR, birthdays: HOUR, find: 6 * HOUR, author: 24 * HOUR, chart: 6 * HOUR, like: 24 * HOUR, studio: 24 * HOUR, reviews: 24 * HOUR, songs: 7 * 24 * HOUR, filler: 24 * HOUR };
 const MAX_KEPT = 1000;
 const PER_PAGE = 50;
 export const SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
@@ -154,7 +157,18 @@ export const aboutOf = (s) =>
 /** A review's text, as a character's: its pictures, videos, headings and centering go. */
 export const reviewOf = (s) => aboutOf(String(s ?? '').replace(/(?:img\d*%?|youtube|webm)\([^)]*\)/gi, '').replace(/~~~|~~/g, '').replace(/^[ \t]*(?:#{1,6}|>)[ \t]*/gm, '').replace(/^[ \t]*[-*_]{3,}[ \t]*$/gm, ''));
 
+/** AniList's id -> MyAnimeList's */
+const malId = async (id) => (await ask('query ($id: Int) { Page(perPage: 1) { media(id: $id) { idMal } } }', { id })).media?.[0]?.idMal;
+
 const LOOK = {
+  songs: async ({ id }) => {
+    const mal = await malId(id);
+    return mal ? songsOf(mal) : [];
+  },
+  filler: async ({ id }) => {
+    const mal = await malId(id);
+    return mal ? marksOf(mal) : { filler: [], recap: [] };
+  },
   chart: async ({ kind, list, year }) => {
     const { manga, anime, ...c } = CHARTS[list];
     const all = await pages(Q_CHART, { t: kind === 'anime' ? 'ANIME' : 'MANGA', ...c, ...(kind === 'anime' ? anime : manga), ...(year && { y: `${year}%` }) }, 'media', 2);
@@ -295,6 +309,9 @@ async function look(what, key, args) {
   return e.value;
 }
 
+/** An author and their works (server/follows.mjs). */
+export const lookAuthor = (name, title) => look('author', `${fold(name)}|${fold(bare(title))}`, { name, title: bare(title) });
+
 /** A series' page on AniList, kept like the website's own lookups. */
 export const lookSeries = (kind, title) => look('series', `${kind}:${fold(bare(title))}`, { kind, title: bare(title) });
 
@@ -363,9 +380,11 @@ export async function handleAniList(req, res, path) {
       if (!fold(name)) return send(res, 400, { error: 'Which studio?' });
       return send(res, 200, { studio: await look('studio', fold(name), { name }) });
     }
-    if (path === '/__anilist/reviews' || path === '/__anilist/order' || path === '/__anilist/voice' || path === '/__anilist/character') {
+    if (path === '/__anilist/reviews' || path === '/__anilist/order' || path === '/__anilist/voice' || path === '/__anilist/character' || path === '/__anilist/songs' || path === '/__anilist/filler') {
       const id = Number(q.get('id'));
       if (!Number.isInteger(id) || id < 1 || id > 2 ** 31) return send(res, 400, { error: 'Which one?' });
+      if (path.endsWith('songs')) return send(res, 200, { items: await look('songs', id, { id }) });
+      if (path.endsWith('filler')) return send(res, 200, await look('filler', id, { id }));
       if (path.endsWith('reviews')) return send(res, 200, { items: await look('reviews', id, { id }) });
       if (path.endsWith('order')) return send(res, 200, { items: await look('order', id, { id }) });
       if (path.endsWith('character')) return send(res, 200, { character: await look('character', id, { id }) });

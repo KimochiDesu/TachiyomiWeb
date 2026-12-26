@@ -6,6 +6,7 @@ import { imageType } from './account.mjs';
 import { runnerCover, safeSources } from './runner.mjs';
 import { storeFor } from './sync.mjs';
 import { listUsers } from './users.mjs';
+import { nsfwTest } from './nsfw.mjs';
 
 const ADULT = /hentai|adult|smut|ecchi|mature|erotic|porn|18\+|nsfw|gore|lolicon|shotacon/i;
 // sources marked 18+ have everything (MangaDex too), and tag adult series in their own words: from those, only what has one of these
@@ -48,8 +49,9 @@ async function showable() {
   const safe = await safeSources();
   const all = new Map();
   for (const u of listUsers()) {
+    const nsfw = nsfwTest(u.name);
     for (const { t, d } of storeFor(u.name).records.values()) {
-      if ((t !== 'manga' && t !== 'anime') || d?.favorite !== 1 || !d.thumbnailUrl || !d.title) continue;
+      if ((t !== 'manga' && t !== 'anime') || d?.favorite !== 1 || !d.thumbnailUrl || !d.title || nsfw(d, t)) continue;
       const genres = (d.genres ?? []).join(',');
       if (!genres || ADULT.test(genres) || ADULT.test(d.title) || (!safe.has(String(d.sourceId)) && !MAINSTREAM.test(genres))) continue;
       const title = d.title.trim();

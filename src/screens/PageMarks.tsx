@@ -5,11 +5,13 @@ import { Empty, Icon, IconButton, Spinner, TopBar } from '../components/ui';
 import { db, displayTitle, type PageMark } from '../db';
 import { mangaPath, readerPath } from '../lib/routes';
 import { toast } from '../lib/store';
+import { shownNow } from '../lib/nsfw';
 
 export default function PageMarks() {
   const nav = useNavigate();
   const groups = useLiveQuery(async () => {
-    const marks = await db.pageMarks.orderBy('added').reverse().toArray();
+    const shown = await shownNow();
+    const marks = (await db.pageMarks.orderBy('added').reverse().toArray()).filter((m) => shown(m.mangaId));
     const ids = [...new Set(marks.map((m) => m.mangaId))];
     const manga = await db.manga.bulkGet(ids);
     return ids.map((id, i) => ({ id, title: manga[i] ? displayTitle(manga[i]!) : 'Unknown series', marks: marks.filter((m) => m.mangaId === id) }));

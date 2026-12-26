@@ -183,6 +183,8 @@ function load() {
   data.favorites ??= {};
   /** a line about themselves, on their profile and in the chat list: userId -> text */
   data.statuses ??= {};
+  /** "Open on your phone": userId -> { series, at }, until a phone took it */
+  data.opens ??= {};
   /** { id, text, by, at, seen: [userId] } */
   data.announcement ??= null;
   /** server/games.mjs: today's cover, the ones before it, and streaks */
@@ -1081,6 +1083,8 @@ export async function handleSocial(req, res, path) {
         openExtensionRequests: req.user?.admin ? data.extensionRequests.filter((r) => r.status === 'open').length : 0,
         emojis: emojiView(),
         plans: plansOf(me),
+        // the app tells about it when it's closed
+        open: data.opens[me] ?? null,
         // watch parties you're invited to and not in
         invites: (sweepParties(), [...parties.values()].filter((p) => p.invited.has(me) && !p.members.has(me)).map(partyView)),
       });
@@ -1495,6 +1499,30 @@ export async function handleSocial(req, res, path) {
       save();
       emitAbout(me, { type: 'status', id: me, status: text });
       return send(res, 200, { status: text });
+    }
+
+    // a phone as the remote of a player on another of your devices: what one of them says goes to all of your own
+    if (parts[0] === 'remote' && m === 'POST') {
+      const b = await readJson(req);
+      if (JSON.stringify(b).length > 3000) return send(res, 400, { error: 'Too large' });
+      emit(me, { type: 'remote', msg: b });
+      return send(res, 200, { ok: true });
+    }
+
+    // "Open on your phone": a series kept for the next phone of mine that opens the app or the site, once
+    if (parts[0] === 'open' && !parts[1] && m === 'POST') {
+      const series = cleanSeries((await readJson(req)).series);
+      if (!series || series.sourceId === '0') return send(res, 400, { error: 'Which series?' });
+      data.opens[me] = { series, at: Date.now() };
+      save();
+      emit(me, { type: 'open' });
+      return send(res, 200, { ok: true });
+    }
+    if (parts[0] === 'open' && parts[1] === 'take' && m === 'POST') {
+      const series = data.opens[me]?.series ?? null;
+      delete data.opens[me];
+      if (series) save();
+      return send(res, 200, { series });
     }
 
     if (parts[0] === 'favorites' && m === 'POST') {

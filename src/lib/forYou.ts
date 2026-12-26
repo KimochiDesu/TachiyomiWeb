@@ -1,13 +1,14 @@
 // Made for you: what people recommend for the series you read and watch most. AniList gets their titles, one by one.
 import { db } from '../db';
 import { getLike, type Show } from './anilist';
+import { readHistory, watchHistory } from './nsfw';
 
 // AniList takes 30 questions a minute from a whole server
 const SEEDS = 6;
 
 /** The titles you opened most in the last half year, or ever when that's too few. */
 async function mostOpened(kind: 'manga' | 'anime'): Promise<string[]> {
-  const all = kind === 'manga' ? (await db.history.toArray()).map((h) => ({ id: h.mangaId, at: h.lastRead })) : (await db.animeHistory.toArray()).map((h) => ({ id: h.animeId, at: h.lastWatched }));
+  const all = kind === 'manga' ? (await readHistory()).map((h) => ({ id: h.mangaId, at: h.lastRead })) : (await watchHistory()).map((h) => ({ id: h.animeId, at: h.lastWatched }));
   const count = (list: typeof all) => {
     const n = new Map<string, number>();
     for (const x of list) n.set(x.id, (n.get(x.id) ?? 0) + 1);

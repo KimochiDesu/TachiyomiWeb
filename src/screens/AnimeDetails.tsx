@@ -1,3 +1,4 @@
+import { useMarks } from "../lib/fillers";
 import { MarathonDialog } from "../components/MarathonDialog";
 import { toggleUpNext } from "../lib/upNext";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -44,6 +45,7 @@ import { TrackingDialog } from "../components/Tracking";
 import { errorMessage, toast } from "../lib/store";
 import { useSettings } from "../settings";
 import { animeSource, animeSourceName, type SAnime } from "../sources/anime";
+import { canOpenOnPhone, openOnPhone } from "../lib/openOnPhone";
 
 export default function AnimeDetails() {
   const { id: rawId = "" } = useParams();
@@ -74,6 +76,7 @@ export default function AnimeDetails() {
     (useLiveQuery(() => db.animeCategories.count(), []) ?? 0) > 0;
   const source = anime ? animeSource(anime.sourceId) : undefined;
   useCoverColor(anime?.thumbnailUrl);
+  const markOf = useMarks(anime?.title);
 
   const refresh = async (a: Anime, quiet = false) => {
     setLoading(true);
@@ -187,6 +190,12 @@ export default function AnimeDetails() {
                     icon: "low_priority",
                     hidden: !anime.favorite,
                     onClick: () => toggleUpNext("anime", anime.id, anime.queued),
+                  },
+                  {
+                    label: "Open on your phone",
+                    icon: "smartphone",
+                    hidden: !canOpenOnPhone(),
+                    onClick: () => openOnPhone(animeSeriesOf(anime)),
                   },
                   {
                     label: "Set categories",
@@ -470,6 +479,7 @@ export default function AnimeDetails() {
             <EpisodeRow
               key={e.id}
               episode={e}
+              mark={markOf(e)}
               selected={selected.has(e.id)}
               onClick={() =>
                 selecting ? toggleSel(e.id) : nav(watchPath(e.id))
@@ -627,11 +637,14 @@ function AnimeHeader({ anime }: { anime: Anime }) {
 
 function EpisodeRow({
   episode: e,
+  mark,
   selected,
   onClick,
   onLong,
 }: {
   episode: Episode;
+  /** Filler, Recap or '' */
+  mark: string;
   selected: boolean;
   onClick: () => void;
   onLong: () => void;
@@ -643,7 +656,6 @@ function EpisodeRow({
       ? `Stopped at ${formatSeconds(e.lastSecondSeen)}`
       : "",
     e.scanlator ?? "",
-    e.fillermark ? "Filler" : "",
   ].filter(Boolean);
   const progress =
     !e.seen && e.lastSecondSeen > 0 && e.totalSeconds > 0
@@ -679,6 +691,7 @@ function EpisodeRow({
           <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
             {episodeLabel(e)}
           </span>
+          {mark && <span className={`episode-mark ${mark.toLowerCase()}`}>{mark}</span>}
         </div>
         {sub.length > 0 && (
           <div className="secondary-text">{sub.join(" • ")}</div>

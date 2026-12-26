@@ -27,6 +27,7 @@ import {
 import { createStore, toast } from "../lib/store";
 import type { DisplayMode } from "../settings";
 import { useSettings } from "../settings";
+import { libraryAnime, watchHistory , nsfwStore } from "../lib/nsfw";
 
 /** How the anime library is filtered, sorted and shown (this browser), as the manga library's sheet. */
 type AnimeSort = "title" | "unwatched" | "lastWatched" | "dateAdded" | "latest";
@@ -126,7 +127,7 @@ function AnimeLibraryDialog({ onClose }: { onClose: () => void }) {
 function ContinueWatching() {
   const nav = useNavigate();
   const rows = useLiveQuery(async () => {
-    const hist = await db.animeHistory.orderBy("lastWatched").reverse().limit(200).toArray();
+    const hist = (await watchHistory()).slice(0, 200);
     const seen = new Set<string>();
     const out: { a: AnimeEntry; e: Episode }[] = [];
     for (const h of hist) {
@@ -248,10 +249,11 @@ function AnimeLibrary({ q }: { q: string }) {
   const nav = useNavigate();
   const st = useSettings();
   const [params, setParams] = useSearchParams();
+  const nsfw = nsfwStore.use().on;
   const categories =
     useLiveQuery(() => db.animeCategories.orderBy("order").toArray(), []) ?? [];
   const data = useLiveQuery(async () => {
-    const list = await db.anime.where("favorite").equals(1).toArray();
+    const list = await libraryAnime();
     const eps = await db.episodes
       .where("animeId")
       .anyOf(list.map((a) => a.id))
@@ -266,7 +268,7 @@ function AnimeLibrary({ q }: { q: string }) {
       if (t > (latest.get(e.animeId) ?? 0)) latest.set(e.animeId, t);
     }
     const watched = new Map<string, number>();
-    for (const h of await db.animeHistory.toArray())
+    for (const h of await watchHistory())
       if (h.lastWatched > (watched.get(h.animeId) ?? 0)) watched.set(h.animeId, h.lastWatched);
     return { list, unseen, started, latest, watched };
   }, []);
@@ -279,7 +281,7 @@ function AnimeLibrary({ q }: { q: string }) {
       ? [{ value: "0", label: "Default" }]
       : []),
     ...categories
-      .filter((c) => !c.hidden)
+      .filter((c) => !c.hidden && (!!c.nsfw === nsfw || (data?.list ?? []).some((a) => (a.categories ?? []).includes(c.id!))))
       .map((c) => ({ value: String(c.id), label: c.name })),
   ];
   const cat =

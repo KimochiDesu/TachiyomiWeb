@@ -3,6 +3,7 @@ import { getSettings } from '../settings';
 import { localSource } from './local';
 import { runnerSource, runnerSources } from './runner';
 import type { Extension, Source } from './types';
+import { sourceShown } from '../lib/nsfw';
 
 /** Extensions built into the web app. None: every source comes from an extension repo, run on the server. */
 export const EXTENSIONS: Extension[] = [];
@@ -28,7 +29,7 @@ export function getEnabledSources(): Source[] {
   const seen = new Set<string>();
   for (const s of runnerSources()) {
     if (!st.enabledLanguages.includes(s.lang) && s.lang !== 'all') continue;
-    if (s.nsfw && !st.showNsfwExtensions) continue;
+    if ((s.nsfw && !st.showNsfwExtensions) || !sourceShown(s.id)) continue;
     seen.add(s.id);
     out.push(s);
   }

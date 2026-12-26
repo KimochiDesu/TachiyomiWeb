@@ -122,6 +122,22 @@ export interface Birthday {
   image: string | null;
   in: { kind: 'manga' | 'anime'; title: string; names: string[] }[];
 }
+export interface Song {
+  kind: 'opening' | 'ending';
+  name: string;
+  artist: string | null;
+  /** "eps 1-13", as MyAnimeList writes it */
+  episodes: string | null;
+  /** thirty seconds of it */
+  sample: string | null;
+}
+export const getSongs = (id: number) => get<{ items: Song[] }>(`songs?id=${id}`).then((r) => r.items);
+export interface Marks {
+  /** numbers of the episodes that aren't in the manga, and of those that tell what was before */
+  filler: number[];
+  recap: number[];
+}
+export const getMarks = (id: number) => get<Marks>(`filler?id=${id}`);
 export const getCharacter = (id: number) => get<{ character: CharacterCard | null }>(`character?id=${id}`).then((r) => r.character);
 export const getBirthdays = () => get<{ items: Birthday[] }>('birthdays').then((r) => r.items);
 export const getOrder = (id: number) => get<{ items: Entry[] }>(`order?id=${id}`).then((r) => r.items);

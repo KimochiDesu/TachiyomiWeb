@@ -11,6 +11,7 @@ import { EVERYONE, personName, useSocial } from '../lib/social';
 import { createStore } from '../lib/store';
 import { Cover } from './manga';
 import { Icon, useEscape } from './ui';
+import { libraryAnime, libraryManga } from '../lib/nsfw';
 
 export const quickSearch = createStore(false);
 
@@ -60,6 +61,9 @@ const PLACES: [string, string, string, string?][] = [
   ['Made for you', '/browse/charts?list=you', 'auto_awesome', 'recommend suggestions'],
   ['Hidden gems', '/browse/charts?list=gems', 'diamond', 'underrated unknown'],
   ['Cover of the day', '/social?tab=games', 'today', 'game daily streak'],
+  ['Remote', '/more/remote', 'settings_remote', 'phone player tv computer'],
+  ['Your week', '/more/wrapped?week=0', 'calendar_view_week', 'recap summary'],
+  ['Authors you follow', '/more/authors', 'favorite', 'mangaka artist'],
   ['Import a list', '/more/import-list', 'playlist_add', 'anilist myanimelist'],
   ['Report a problem', '/more/report', 'bug_report', 'debug'],
   ['Account settings', '/more/settings/account', 'account_circle', 'password picture name'],
@@ -86,8 +90,8 @@ function Box() {
   const close = () => quickSearch.set(false);
   useEscape(close);
   const library = useLiveQuery(async () => {
-    const manga = await db.manga.where('favorite').equals(1).toArray();
-    const anime = await db.anime.where('favorite').equals(1).toArray();
+    const manga = await libraryManga();
+    const anime = await libraryAnime();
     return [
       ...manga.map((m): Hit => ({ key: `m${m.id}`, title: displayTitle(m), sub: 'Manga', to: mangaPath(m.id), cover: m.thumbnailUrl })),
       ...anime.map((a): Hit => ({ key: `a${a.id}`, title: a.title, sub: 'Anime', to: animePath(a.id), cover: a.thumbnailUrl })),

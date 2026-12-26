@@ -31,6 +31,9 @@ import { airPlayPossible, castWithGoogle, googleCastPossible, loadGoogleCast, sh
 import { ShareDialog } from "../components/ShareDialog";
 import { SwitchSourceDialog } from "../components/SwitchSource";
 import { switchAnime } from "../lib/switchSource";
+import { Glow } from "../components/Glow";
+import { useMarks } from "../lib/fillers";
+import { usePlayerRemote } from "../lib/remote";
 import { PartyChat } from "../components/PartyChat";
 import { PicturePanel, RepeatPanel, SoundPanel, SubtitleLines, type Part } from "../components/PlayerExtras";
 import { isPlain, pictureStyle, savedPicture, type Picture } from "../lib/picture";
@@ -82,7 +85,7 @@ export default function Watch() {
   const { episodeId: raw = "" } = useParams();
   const episodeId = decodeURIComponent(raw);
   const nav = useNavigate();
-  const { incognito } = useSettings();
+  const { incognito, glow } = useSettings();
   const episode = useLiveQuery(() => db.episodes.get(episodeId), [episodeId]);
   const anime = useLiveQuery(
     () => (episode ? db.anime.get(episode.animeId) : undefined),
@@ -223,6 +226,19 @@ export default function Watch() {
   const prev = index > 0 ? ordered[index - 1] : undefined;
   const next =
     index >= 0 && index < ordered.length - 1 ? ordered[index + 1] : undefined;
+  usePlayerRemote(
+    videoRef,
+    anime && episode
+      ? {
+          title: anime.title,
+          sub: episodeLabel(episode),
+          cover: anime.thumbnailUrl,
+          prev: prev && (() => goEpisode(prev.id)),
+          next: next && (() => goEpisode(next.id)),
+        }
+      : null,
+  );
+  const markOf = useMarks(anime?.title);
 
   // 1. the episode's servers
   useEffect(() => {
@@ -892,6 +908,7 @@ export default function Watch() {
                 />
               ))}
             </video>
+            {glow && <Glow video={videoRef} />}
             {pipWindow && (
               <div className="watch-overlay watch-next">
                 <Icon name="picture_in_picture_alt" />
@@ -1355,7 +1372,10 @@ export default function Watch() {
               }
             >
               <div className="body">
-                <div className="primary-text">{episodeLabel(e)}</div>
+                <div className="primary-text">
+                  {episodeLabel(e)}
+                  {markOf(e) && <span className={`episode-mark ${markOf(e).toLowerCase()}`}>{markOf(e)}</span>}
+                </div>
                 {!e.seen && e.lastSecondSeen > 0 && (
                   <div className="secondary-text">
                     Stopped at {formatSeconds(e.lastSecondSeen)}

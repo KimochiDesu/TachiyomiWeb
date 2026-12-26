@@ -47,10 +47,21 @@ const say = (v: unknown) => {
   }
 };
 
+const told = new Set<string>();
+/** The admins get what broke, how often and in which version (More → Admin), so people needn't report each error. */
+function tell(text: string) {
+  const line = redact(text).slice(0, 1500);
+  // the browser's own remarks, and what comes from its extensions
+  if (told.has(line) || told.size >= 10 || /ResizeObserver loop|^Script error|(?:chrome|moz|safari-web)-extension:/.test(line) || !accountStore.get().me) return;
+  told.add(line);
+  void fetch('/__problem/auto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: line, version: APP_VERSION, page: `/${location.pathname.split('/')[1]}` }) }).catch(() => {});
+}
+
 /** Starts noting errors; once, as early as possible. */
 export function startDebugLog() {
-  window.addEventListener('error', (e) => e.message && note('error', `${say(e.error ?? e.message)} (${e.filename?.split('/').pop() ?? ''}:${e.lineno})`));
-  window.addEventListener('unhandledrejection', (e) => note('unhandled', say(e.reason)));
+  const both = (kind: string, text: string) => (note(kind, text), tell(text));
+  window.addEventListener('error', (e) => e.message && both('error', `${say(e.error ?? e.message)} (${e.filename?.split('/').pop() ?? ''}:${e.lineno})`));
+  window.addEventListener('unhandledrejection', (e) => both('unhandled', say(e.reason)));
   for (const level of ['error', 'warn'] as const) {
     const real = console[level].bind(console);
     console[level] = (...a: unknown[]) => {

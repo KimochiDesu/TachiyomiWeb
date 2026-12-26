@@ -12,6 +12,7 @@ import { getMangaChapters, readingOrder } from '../lib/library';
 import { mangaPath, readerPath } from '../lib/routes';
 import { toast } from '../lib/store';
 import { getSettings } from '../settings';
+import { readHistory, watchHistory } from '../lib/nsfw';
 
 interface Item {
   history: History;
@@ -47,7 +48,7 @@ function MangaHistory({ tabs }: { tabs: React.ReactNode }) {
   const [remove, setRemove] = useState<Item | null>(null);
 
   const items = useLiveQuery(async () => {
-    const all = await db.history.orderBy('lastRead').reverse().toArray();
+    const all = await readHistory();
     const seen = new Set<string>();
     const out: Item[] = [];
     for (const h of all) {
@@ -159,7 +160,8 @@ function MangaHistory({ tabs }: { tabs: React.ReactNode }) {
           message="Are you sure? All history will be lost."
           onClose={() => setConfirmAll(false)}
           onConfirm={async () => {
-            await db.history.clear();
+            // only what this list shows: the other of the normal and the NSFW history stays
+            await db.history.bulkDelete((await readHistory()).map((h) => h.chapterId));
             toast('History deleted');
           }}
         />
@@ -239,7 +241,7 @@ function AnimeHistoryScreen({ tabs }: { tabs: React.ReactNode }) {
           message="Are you sure? All anime history will be lost."
           onClose={() => setConfirmAll(false)}
           onConfirm={async () => {
-            await db.animeHistory.clear();
+            await db.animeHistory.bulkDelete((await watchHistory()).map((h) => h.episodeId));
             toast('History deleted');
           }}
         />
@@ -251,11 +253,7 @@ function AnimeHistoryScreen({ tabs }: { tabs: React.ReactNode }) {
 function AnimeHistory({ q }: { q: string }) {
   const nav = useNavigate();
   const rows = useLiveQuery(async () => {
-    const hist = await db.animeHistory
-      .orderBy("lastWatched")
-      .reverse()
-      .limit(300)
-      .toArray();
+    const hist = (await watchHistory()).slice(0, 300);
     const eps = await db.episodes.bulkGet(hist.map((h) => h.episodeId));
     const anime = await db.anime.bulkGet(hist.map((h) => h.animeId));
     // one row per anime: its latest episode

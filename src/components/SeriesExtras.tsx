@@ -10,7 +10,10 @@ import { loadReminders, reminderStore, setReminder } from '../lib/reminders';
 import { globalSearchPath, mangaPath } from '../lib/routes';
 import { errorMessage } from '../lib/store';
 import { Cover } from './manga';
+import { FollowButton } from './FollowButton';
+import { SongsDialog } from './SongsDialog';
 import { Dialog, Icon, Spinner } from './ui';
+import { libraryAnime, libraryManga } from '../lib/nsfw';
 
 /** Plays a trailer from YouTube; nothing is asked of YouTube before this opens. */
 export function TrailerDialog({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
@@ -66,8 +69,8 @@ export function RemindButton({ show }: { show: Pick<Show, 'id' | 'title' | 'stat
 export function useInLibrary() {
   const mine = useLiveQuery(async () => {
     const all = new Map<string, string>();
-    for (const m of await db.manga.where('favorite').equals(1).toArray()) all.set(`manga:${foldTitle(m.title)}`, mangaPath(m.id));
-    for (const a of await db.anime.where('favorite').equals(1).toArray()) all.set(`anime:${foldTitle(a.title)}`, animePath(a.id));
+    for (const m of await libraryManga()) all.set(`manga:${foldTitle(m.title)}`, mangaPath(m.id));
+    for (const a of await libraryAnime()) all.set(`anime:${foldTitle(a.title)}`, animePath(a.id));
     return all;
   }, []);
   return (e: Pick<Entry, 'kind' | 'names'>) => e.names.map((n) => mine?.get(`${e.kind}:${n}`)).find(Boolean);
@@ -76,7 +79,7 @@ const findPath = (e: Pick<Entry, 'kind' | 'title' | 'english'>) => `${e.kind ===
 
 /** Opens an entry: in your library, else a search on your sources. */
 type Findable = Pick<Entry, 'kind' | 'names' | 'title' | 'english' | 'cover'>;
-function EntryRow({ entry, lead, sub, here, path, image, onGo }: { entry: Findable; lead?: React.ReactNode; sub: string; here?: boolean; path?: string; image?: string | null; onGo: (to: string) => void }) {
+export function EntryRow({ entry, lead, sub, here, path, image, onGo }: { entry: Findable; lead?: React.ReactNode; sub: string; here?: boolean; path?: string; image?: string | null; onGo: (to: string) => void }) {
   return (
     <button type="button" className={`row share-row entry-row${here ? ' selected' : ''}`} disabled={here} onClick={() => onGo(path ?? findPath(entry))}>
       {lead}
@@ -308,6 +311,11 @@ function WorksDialog({ name, title, ask, none, search, onClose, onGo }: {
           <p className="muted small-text" style={{ padding: '0 24px 8px' }}>
             {have ? `You have ${have} of ${works.length}.` : `${works.length} series, the best known first.`}
           </p>
+          {search && (
+            <div style={{ padding: '0 24px 8px' }}>
+              <FollowButton name={a!.name} title={title} />
+            </div>
+          )}
           {works.map((w) => (
             <EntryRow key={w.id} entry={w} sub={[w.role, FORMAT[w.format ?? ''], w.year].filter(Boolean).join(' · ')} here={foldTitle(w.title) === foldTitle(title)} path={w.path} onGo={onGo} />
           ))}
@@ -415,6 +423,7 @@ export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: 
   const [reviews, setReviews] = useState(false);
   const [studio, setStudio] = useState(false);
   const [like, setLike] = useState(false);
+  const [songs, setSongs] = useState(false);
   const [voice, setVoice] = useState<{ id: number; name: string } | null>(null);
   const [character, setCharacter] = useState<{ id: number; name: string } | null>(null);
   const go = (to: string) => {
@@ -454,6 +463,11 @@ export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: 
           <button className="btn small tonal" onClick={() => setReviews(true)}>
             <Icon name="rate_review" /> Reviews
           </button>
+          {kind === 'anime' && show.status !== 'NOT_YET_RELEASED' && (
+            <button className="btn small tonal" onClick={() => setSongs(true)}>
+              <Icon name="music_note" /> Songs
+            </button>
+          )}
           {/* a manga has See recommendations in its menu */}
           {kind === 'anime' && (
             <button className="btn small tonal" onClick={() => setLike(true)}>
@@ -492,6 +506,7 @@ export function SeriesExtras({ kind, title }: { kind: 'anime' | 'manga'; title: 
       {trailer && <TrailerDialog id={show.trailer!} title={show.title} onClose={() => setTrailer(false)} />}
       {order && <OrderDialog show={show} kind={kind} onClose={() => setOrder(false)} onGo={go} />}
       {reviews && <ReviewsDialog show={show} onClose={() => setReviews(false)} />}
+      {songs && <SongsDialog id={show.id} title={show.title} onClose={() => setSongs(false)} />}
       {like && <LikeDialog show={show} kind={kind} onClose={() => setLike(false)} onGo={go} />}
       {studio && <StudioDialog name={show.studio!} title={title} onClose={() => setStudio(false)} onGo={go} />}
       {character && <CharacterDialog id={character.id} name={character.name} here={show.id} onClose={() => setCharacter(null)} onGo={go} />}

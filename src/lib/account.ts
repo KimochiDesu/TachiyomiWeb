@@ -100,7 +100,7 @@ async function call<T = any>(method: string, path: string, body?: unknown, raw?:
 
 export const accountApi = {
   get: () => call<{ me: Me; apps?: AppDevice[]; users?: AccountUser[] }>('GET', ''),
-  /** signs every phone out of the Android app */
+  /** signs every phone and every other browser out */
   signOutApps: () => call<{ apps: AppDevice[] }>('POST', '/apps/signout', {}),
   changePassword: (current: string, password: string) => call('POST', '/password', { current, password }),
   changeName: (current: string, name: string) => call('POST', '/name', { current, name }),
@@ -114,7 +114,13 @@ export const accountApi = {
 };
 
 /** A phone signed in to the Android app */
+/** a phone in the Android app, or a browser */
 export interface AppDevice {
+  browser?: boolean;
+  /** the browser that's asking */
+  here?: boolean;
+  /** when the browser was last used, to the hour */
+  seen?: number;
   device: string;
   created: number;
 }

@@ -40,6 +40,7 @@ import {
 import { useToggle } from "../lib/range";
 import { mangaPath, readerPath } from "../lib/routes";
 import { setSettings, useSettings } from "../settings";
+import { libraryAnime, libraryManga } from "../lib/nsfw";
 
 interface UpdateItem {
   chapter: Chapter;
@@ -84,7 +85,7 @@ function MangaUpdates({ tabs }: { tabs: React.ReactNode }) {
 
   const items = useLiveQuery(async () => {
     const favs = new Map(
-      (await db.manga.where("favorite").equals(1).toArray()).map((m) => [
+      (await libraryManga()).map((m) => [
         m.id,
         m,
       ]),
@@ -420,7 +421,7 @@ function AnimeUpdates({ tabs }: { tabs: React.ReactNode }) {
   const [checking, setChecking] = useState("");
   const items = useLiveQuery(async () => {
     const favs = new Map(
-      (await db.anime.where("favorite").equals(1).toArray()).map((a) => [
+      (await libraryAnime()).map((a) => [
         a.id,
         a,
       ]),

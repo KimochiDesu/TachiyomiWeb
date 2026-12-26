@@ -25,6 +25,7 @@ import { join, resolve } from 'node:path';
 import { runnerCall } from './runner.mjs';
 import { commitChanges, storeFor } from './sync.mjs';
 import { NAME_RE } from './users.mjs';
+import { nsfwTest } from './nsfw.mjs';
 
 const ROOT = resolve(process.env.SYNC_DATA ?? 'data/sync');
 const DEFAULTS = { enabled: true, hours: 12, months: 3, skipCompleted: true, social: true };
@@ -127,7 +128,7 @@ function chapterChanges(manga, existing, list, now) {
 }
 
 /** An account's library entries due for a check under its settings. */
-function dueSeries(store, prefs, now) {
+function dueSeries(store, prefs, now, nsfw) {
   const manga = [];
   const chapters = new Map();
   const lastRead = new Map();
@@ -153,7 +154,7 @@ function dueSeries(store, prefs, now) {
     if (since && read < since && (m.dateAdded ?? 0) < since) continue;
     for (const id of ids) {
       const e = id === m.id ? m : byId.get(id);
-      if (e && e.sourceId !== LOCAL_SOURCE) out.push({ manga: e, chapters: chapters.get(e.id) ?? [], title: m.custom?.title || m.title });
+      if (e && e.sourceId !== LOCAL_SOURCE) out.push({ manga: e, chapters: chapters.get(e.id) ?? [], title: m.custom?.title || m.title, quiet: nsfw(m) || nsfw(e) });
     }
   }
   return out;
@@ -180,7 +181,7 @@ async function doRun(only) {
   const wanted = new Map();
   for (const name of due) {
     const store = storeFor(name);
-    for (const s of dueSeries(store, readPrefs(name), now)) {
+    for (const s of dueSeries(store, readPrefs(name), now, nsfwTest(name))) {
       const k = `${s.manga.sourceId}\u0000${s.manga.url}`;
       const w = wanted.get(k) ?? { sourceId: s.manga.sourceId, url: s.manga.url, holders: [] };
       w.holders.push({ name, ...s });
@@ -211,7 +212,8 @@ async function doRun(only) {
         if (added.length && h.manga.initialized) patch.lastUpdate = at;
         changes.push({ t: 'manga', id: h.manga.id, op: 'put', ts: at, fields: patch });
         commitChanges(storeFor(h.name), changes, 'server-update');
-        if (added.length && h.manga.initialized && h.chapters.length) {
+        // new chapters of what the NSFW filter hides aren't told about
+        if (added.length && h.manga.initialized && h.chapters.length && !h.quiet) {
           res.newChapters += added.length;
           res.series.push({ title: h.title, count: added.length });
         }

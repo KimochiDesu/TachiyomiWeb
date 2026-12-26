@@ -9,6 +9,7 @@ import { norm } from '../lib/migrateBroken';
 import { closePoll, personById, personName, sendMessage, useSocial, votePoll, type Message } from '../lib/social';
 import { errorMessage, toast } from '../lib/store';
 import { Dialog, Icon } from './ui';
+import { libraryAnime } from '../lib/nsfw';
 
 const MAX_OPTIONS = 10;
 
@@ -77,7 +78,7 @@ export function PollDialog({ withId, onClose }: { withId: string; onClose: () =>
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState(['', '']);
   const [busy, setBusy] = useState(false);
-  const titles = useLiveQuery(async () => (await db.anime.where('favorite').equals(1).toArray()).map((a) => a.title).sort(), []);
+  const titles = useLiveQuery(async () => (await libraryAnime()).map((a) => a.title).sort(), []);
   const filled = options.map((o) => o.trim()).filter(Boolean);
   const set = (i: number, v: string) => {
     const next = options.map((o, j) => (j === i ? v : o));

@@ -12,6 +12,7 @@ import { animePath } from '../lib/anime';
 import { loadReminders, reminderStore, setReminder } from '../lib/reminders';
 import { errorMessage } from '../lib/store';
 import { useSettings } from '../settings';
+import { libraryAnime } from '../lib/nsfw';
 
 type Kind = 'all' | 'tv' | 'movies' | 'library' | 'reminders';
 type Sort = 'popular' | 'score' | 'next';
@@ -44,7 +45,7 @@ export default function SeasonScreen() {
     };
   }, [key, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const mine = useLiveQuery(async () => new Map((await db.anime.where('favorite').equals(1).toArray()).map((a) => [foldTitle(a.title), a.id])), []);
+  const mine = useLiveQuery(async () => new Map((await libraryAnime()).map((a) => [foldTitle(a.title), a.id])), []);
   const inLibrary = (x: Show) => x.names.map((n) => mine?.get(n)).find(Boolean);
   const cur = loaded?.key === key ? loaded : undefined;
   const items = useMemo(() => {

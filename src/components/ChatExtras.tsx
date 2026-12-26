@@ -10,6 +10,7 @@ import type { SAnime } from '../sources/anime';
 import { Cover } from './manga';
 import { PersonAvatar } from './SocialBits';
 import { Dialog, Icon, IconButton } from './ui';
+import { libraryAnime } from '../lib/nsfw';
 
 const say = (e: unknown) => toast(errorMessage(e));
 const whenText = (at: number) => new Date(at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -101,7 +102,7 @@ function soon() {
 }
 
 export function PlanDialog({ withId, onClose }: { withId: string; onClose: () => void }) {
-  const anime = useLiveQuery(async () => (await db.anime.where('favorite').equals(1).toArray()).sort((a, b) => a.title.localeCompare(b.title)), []);
+  const anime = useLiveQuery(async () => (await libraryAnime()).sort((a, b) => a.title.localeCompare(b.title)), []);
   const [id, setId] = useState('');
   const [when, setWhen] = useState(soon);
   const [note, setNote] = useState('');

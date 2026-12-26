@@ -9,8 +9,9 @@ import { animePath, episodeLabel } from '../lib/anime';
 import { coverRef } from '../lib/images';
 import { mangaPath } from '../lib/routes';
 import { accountStore } from '../lib/account';
-import { habits, onThisDay, yearOfDays } from '../lib/days';
+import { byGenre, habits, onThisDay, yearOfDays } from '../lib/days';
 import { formatBytes, formatDuration } from '../lib/format';
+import { libraryAnime, libraryManga, readHistory, shownNow, watchHistory } from '../lib/nsfw';
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -38,10 +39,10 @@ function Stat({ icon, value, label }: { icon: string; value: ReactNode; label: s
 export default function Stats() {
   const { me } = accountStore.use();
   const data = useLiveQuery(async () => {
-    const favs = await db.manga.where('favorite').equals(1).toArray();
+    const favs = await libraryManga();
     const ids = favs.map((m) => m.id);
     const chapters = await db.chapters.where('mangaId').anyOf(ids).toArray();
-    const history = await db.history.toArray();
+    const history = await readHistory();
     const downloads = await db.downloads.where('status').equals('done').count();
     const localChapters = chapters.filter((c) => c.mangaId.startsWith('0::')).length;
     const readTime = history.reduce((n, h) => n + h.timeRead, 0);
@@ -50,17 +51,22 @@ export default function Stats() {
     const sources = new Set(favs.map((m) => m.sourceId)).size;
     const est = await navigator.storage?.estimate?.();
     // anime
-    const animeFavs = await db.anime.where('favorite').equals(1).count();
-    const episodes = await db.episodes.toArray();
+    const animeFavs = (await libraryAnime()).length;
+    const shown = await shownNow();
+    const episodes = (await db.episodes.toArray()).filter((e) => shown(e.animeId));
     const seen = episodes.filter((e) => e.seen);
     const watchTime = episodes.reduce((n, e) => n + (e.seen ? e.totalSeconds || e.lastSecondSeen : e.lastSecondSeen), 0) * 1000;
-    const animeHistory = await db.animeHistory.toArray();
+    const animeHistory = await watchHistory();
     const activity = activityOf(
       history.map((h) => h.lastRead),
       animeHistory.map((h) => h.lastWatched),
     );
     const times = [...history.map((h) => h.lastRead), ...animeHistory.map((h) => h.lastWatched)];
+    const opened = new Map<string, number>();
+    for (const id of [...history.map((h) => h.mangaId), ...animeHistory.map((h) => h.animeId)]) opened.set(id, (opened.get(id) ?? 0) + 1);
+    const known = [...(await db.manga.bulkGet([...opened.keys()])), ...(await db.anime.bulkGet([...opened.keys()]))];
     return {
+      genres: byGenre(known.flatMap((s) => (s ? [{ genres: ('custom' in s && s.custom?.genres) || s.genres || [], n: opened.get(s.id)! }] : []))).slice(0, 10),
       year: yearOfDays(times),
       habits: habits(times),
       longest: Math.max(0, ...history.map((h) => h.timeRead)),
@@ -95,6 +101,14 @@ export default function Stats() {
             </span>
             <Icon name="chevron_right" />
           </Link>
+          <Link to="/more/wrapped?week=0" className="wrapped-link plain">
+            <Icon name="calendar_view_week" />
+            <span>
+              <b>Your week</b>
+              <span className="small-text">What you read and watched since Monday</span>
+            </span>
+            <Icon name="chevron_right" />
+          </Link>
           <Card title="Overview">
             <Stat icon="collections_bookmark" value={data.library} label="In library" />
             <Stat icon="schedule" value={formatDuration(data.readTime)} label="Read duration" />
@@ -109,6 +123,7 @@ export default function Stats() {
           <Weeks weeks={data.activity.weeks} />
           <Year weeks={data.year} />
           {data.habits.best && <Habits {...data.habits} longest={data.longest} />}
+          {data.genres.length > 1 && <Genres list={data.genres} />}
           <OnThisDay />
           {me && (
             <div style={{ margin: '0 16px' }}>
@@ -204,6 +219,27 @@ function Weeks({ weeks }: { weeks: Week[] }) {
   );
 }
 
+/** What you read and watch most, by genre: a bar each. */
+function Genres({ list }: { list: ReturnType<typeof byGenre> }) {
+  return (
+    <section style={{ margin: '0 16px 16px' }}>
+      <div className="year-days">
+        <b>Mostly {list[0].name}</b>
+        <ol className="genre-bars">
+          {list.map((g) => (
+            <li key={g.name}>
+              <span>{g.name}</span>
+              <i style={{ width: `${(g.n / list[0].n) * 100}%` }} />
+              <b>{g.n.toLocaleString()}</b>
+            </li>
+          ))}
+        </ol>
+        <div className="muted small-text">Chapters and episodes opened, by the genres of their series. One series counts in each of its genres.</div>
+      </div>
+    </section>
+  );
+}
+
 /** A year at a glance: one square a day, darker the more was opened on it. */
 function Year({ weeks }: { weeks: { at: number; n: number }[][] }) {
   const days = weeks.flat();
@@ -280,8 +316,8 @@ function Habits({ hours, weekdays, hour, weekday, best, longest }: ReturnType<ty
 export function OnThisDay() {
   const found = useLiveQuery(async () => {
     const all = [
-      ...(await db.history.toArray()).map((h) => ({ at: h.lastRead, kind: 'manga' as const, series: h.mangaId, item: h.chapterId })),
-      ...(await db.animeHistory.toArray()).map((h) => ({ at: h.lastWatched, kind: 'anime' as const, series: h.animeId, item: h.episodeId })),
+      ...(await readHistory()).map((h) => ({ at: h.lastRead, kind: 'manga' as const, series: h.mangaId, item: h.chapterId })),
+      ...(await watchHistory()).map((h) => ({ at: h.lastWatched, kind: 'anime' as const, series: h.animeId, item: h.episodeId })),
     ];
     const out = [];
     for (const g of onThisDay(all).slice(0, 2)) {

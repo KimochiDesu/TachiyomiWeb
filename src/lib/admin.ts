@@ -89,6 +89,18 @@ export interface Overview {
   invites: number;
 }
 
+/** an error the site ran into in someone's browser */
+export interface SeenError {
+  text: string;
+  version: string;
+  page: string;
+  count: number;
+  /** the names of who ran into it, the last one first */
+  who: string[];
+  first: number;
+  last: number;
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/__admin${path}`, {
     method,
@@ -111,6 +123,8 @@ export const adminApi = {
   runSourceChecks: () => call<SourceChecks>('POST', '/source-checks/run'),
   problems: () => call<{ problems: Problem[] }>('GET', '/problems'),
   deleteProblem: (id: string) => call<{ problems: Problem[] }>('DELETE', `/problems/${id}`),
+  errors: () => call<{ items: SeenError[]; server: string[] }>('GET', '/errors'),
+  clearErrors: () => call('DELETE', '/errors'),
   invites: () => call<{ invites: Invite[] }>('GET', '/invites'),
   createInvite: (o: { uses: number; days: number; note: string; group: string }) => call<{ invite: Invite }>('POST', '/invites', o),
   /** no `id`: a new group. `people` (ids): who's in it; whoever is left out goes back to the main one */

@@ -56,7 +56,7 @@ export default function ReportProblem() {
         />
         <p className="muted small-text">
           A debug report goes with it: versions, your settings and the last errors, which can name series you opened. Passwords, keys and email addresses are
-          taken out.
+          taken out. The admins already see errors the site noticed by itself; what you were doing is what helps most.
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '16px 0' }}>
           <button className="btn filled" disabled={busy || !text.trim() || !report} onClick={() => void sendIt()}>

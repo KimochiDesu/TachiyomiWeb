@@ -70,6 +70,8 @@ export interface Manga {
   lastFetched: number; // last time details/chapters were fetched
   initialized: boolean;
   categories: number[];
+  /** the ones it was in when it left the library (lib/nsfw.ts) */
+  leftCategories?: number[];
   readingMode?: ReadingMode;
   chapterSettings?: ChapterSettings;
   custom?: CustomInfo;
@@ -102,6 +104,8 @@ export interface Category {
   hidden?: boolean;
   /** it fills itself with what fits (lib/smartCategories.ts) */
   rule?: CategoryRule | null;
+  /** its series show only in the NSFW view (lib/nsfw.ts) */
+  nsfw?: boolean;
 }
 
 export interface CategoryRule {
@@ -141,6 +145,8 @@ export interface Anime {
   lastFetched: number;
   initialized: boolean;
   categories: number[];
+  /** the ones it was in when it left the library (lib/nsfw.ts) */
+  leftCategories?: number[];
   /** newest first, or oldest first */
   episodeOrder?: 'desc' | 'asc';
   /** its place in Up next; 0 or none: not in it */

@@ -5,6 +5,7 @@ import { db } from '../db';
 import { formatDuration } from './format';
 import { coverRef } from './images';
 import { proxied } from './net';
+import { readHistory, watchHistory } from './nsfw';
 
 const DAY = 86_400_000;
 const TOP = 5;
@@ -21,8 +22,14 @@ export interface TopSeries {
   ms: number;
 }
 
+/** Monday to Sunday, in your language */
+export const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString([], { weekday: 'short' }));
+
 export interface Wrapped {
-  year: number;
+  /** "2026", or "week" */
+  name: string;
+  /** the first day of it */
+  from: number;
   chapters: number;
   episodes: number;
   series: number;
@@ -30,8 +37,8 @@ export interface Wrapped {
   watchMs: number;
   days: number;
   streak: number;
-  /** chapters and episodes together, January first */
-  months: number[];
+  /** chapters and episodes together: for each month from January, or for each day from Monday */
+  bars: number[];
   genres: string[];
   manga: TopSeries[];
   anime: TopSeries[];
@@ -40,21 +47,24 @@ export interface Wrapped {
 /** The years with anything in the history, newest first (this year always). */
 export async function wrappedYears(): Promise<number[]> {
   const years = new Set([new Date().getFullYear()]);
-  await db.history.each((h) => void (h.lastRead > 0 && years.add(new Date(h.lastRead).getFullYear())));
-  await db.animeHistory.each((h) => void (h.lastWatched > 0 && years.add(new Date(h.lastWatched).getFullYear())));
+  for (const h of await readHistory()) if (h.lastRead > 0) years.add(new Date(h.lastRead).getFullYear());
+  for (const h of await watchHistory()) if (h.lastWatched > 0) years.add(new Date(h.lastWatched).getFullYear());
   return [...years].sort((a, b) => b - a);
 }
 
-export async function loadWrapped(year: number): Promise<Wrapped> {
-  const from = new Date(year, 0, 1).getTime();
-  const to = new Date(year + 1, 0, 1).getTime();
+/** A year, or the week that many weeks ago (0: this one). */
+export async function loadWrapped(what: { year: number } | { week: number }, now = new Date()): Promise<Wrapped> {
+  const week = 'week' in what;
+  const day = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + n).getTime();
+  const from = week ? day(-7 * what.week) : new Date(what.year, 0, 1).getTime();
+  const to = week ? day(7 - 7 * what.week) : new Date(what.year + 1, 0, 1).getTime();
   const within = (t: number) => t >= from && t < to;
-  const read = await db.history.filter((h) => within(h.lastRead)).toArray();
-  const watched = await db.animeHistory.filter((h) => within(h.lastWatched)).toArray();
+  const read = (await readHistory()).filter((h) => within(h.lastRead));
+  const watched = (await watchHistory()).filter((h) => within(h.lastWatched));
   const chapters = await db.chapters.bulkGet(read.map((h) => h.chapterId));
   const episodes = await db.episodes.bulkGet(watched.map((h) => h.episodeId));
 
-  const months = Array<number>(12).fill(0);
+  const bars = Array<number>(week ? 7 : 12).fill(0);
   const days = new Set<number>();
   const bySeries = new Map<string, { kind: 'manga' | 'anime'; id: string; count: number; ms: number }>();
   const add = (kind: 'manga' | 'anime', id: string, at: number, done: boolean, ms: number) => {
@@ -64,7 +74,7 @@ export async function loadWrapped(year: number): Promise<Wrapped> {
     s.ms += ms;
     if (done) {
       s.count++;
-      months[new Date(at).getMonth()]++;
+      bars[week ? (new Date(at).getDay() + 6) % 7 : new Date(at).getMonth()]++;
     }
     bySeries.set(key, s);
   };
@@ -111,7 +121,8 @@ export async function loadWrapped(year: number): Promise<Wrapped> {
     }
   }
   return {
-    year,
+    name: week ? 'week' : String(what.year),
+    from,
     chapters: chapterCount,
     episodes: episodeCount,
     series: all.length,
@@ -119,7 +130,7 @@ export async function loadWrapped(year: number): Promise<Wrapped> {
     watchMs,
     days: days.size,
     streak,
-    months,
+    bars,
     genres: [...genres.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, TOP).map((g) => g.name),
     manga: top.filter((s) => s.kind === 'manga').slice(0, TOP),
     anime: top.filter((s) => s.kind === 'anime').slice(0, TOP),
@@ -131,10 +142,10 @@ export const countText = (s: TopSeries) => {
   return `${s.count.toLocaleString()} ${what}${s.count === 1 ? '' : 's'}`;
 };
 
-/** The month with the most, or null when there's nothing. */
-export function busiestMonth(w: Wrapped): number | null {
-  const max = Math.max(...w.months);
-  return max > 0 ? w.months.indexOf(max) : null;
+/** The month or day with the most, or null when there's nothing. */
+export function busiest(w: Wrapped): number | null {
+  const max = Math.max(...w.bars);
+  return max > 0 ? w.bars.indexOf(max) : null;
 }
 
 // ---------- the picture ----------
@@ -155,7 +166,7 @@ async function loadCover(ref: string | undefined): Promise<ImageBitmap | null> {
   }
 }
 
-/** The year as a 1080 × 1350 picture, in the site's colors. Series in `hidden` are left out of it. */
+/** The year or week as a 1080 × 1350 picture, in the site's colors. Series in `hidden` are left out of it. */
 export async function wrappedPicture(w: Wrapped, hidden: Set<string>): Promise<Blob> {
   const W = 1080;
   const H = 1350;
@@ -185,7 +196,7 @@ export async function wrappedPicture(w: Wrapped, hidden: Set<string>): Promise<B
   text('Tachiyomi Web', PAD, 100, W - 2 * PAD);
   g.fillStyle = color('on-surface');
   font(96, 700);
-  text(`My ${w.year}`, PAD, 200, W - 2 * PAD);
+  text(`My ${w.name}`, PAD, 200, W - 2 * PAD);
 
   // the numbers, two by two
   const stats: [string, string][] = [];

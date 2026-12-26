@@ -8,6 +8,7 @@ import { gapsOf } from '../lib/days';
 import { chapterNumberText, formatDate } from '../lib/format';
 import { coverRef } from '../lib/images';
 import { mangaPath } from '../lib/routes';
+import { libraryManga } from '../lib/nsfw';
 
 type Kind = 'missing' | 'quiet' | 'empty';
 interface Found {
@@ -27,7 +28,7 @@ const WHAT: Record<Kind, [string, string, string]> = {
 
 async function check(): Promise<Record<Kind, Found[]>> {
   const out: Record<Kind, Found[]> = { missing: [], quiet: [], empty: [] };
-  const manga = await db.manga.where('favorite').equals(1).toArray();
+  const manga = await libraryManga();
   const owner = new Map<string, string>();
   for (const m of manga) for (const id of m.merged ?? []) owner.set(id, m.id);
   for (const m of manga) owner.set(m.id, m.id);

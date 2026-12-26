@@ -31,6 +31,8 @@ import SeriesOpen from './screens/SeriesOpen';
 import { AnnouncementBar } from './components/Announcement';
 import { ProfileDialog, ReportDialog } from './components/SocialBits';
 import { useApplyTheme } from './theme';
+import { loadNsfw, nsfwStore } from './lib/nsfw';
+import { takeOnPhone } from './lib/openOnPhone';
 
 // the player brings hls.js: loaded only when someone watches
 const Watch = lazy(() => import('./screens/Watch'));
@@ -70,6 +72,8 @@ const UpNextScreen = lazy(() => import('./screens/UpNextScreen'));
 const StorageUse = lazy(() => import('./screens/StorageUse'));
 const Compare = lazy(() => import('./screens/Compare'));
 const BlindDate = lazy(() => import('./screens/BlindDate'));
+const Remote = lazy(() => import('./screens/Remote'));
+const Authors = lazy(() => import('./screens/Authors'));
 const Checkup = lazy(() => import('./screens/Checkup'));
 
 const TOP_LEVEL = ['/library', '/updates', '/history', '/browse', '/anime', '/social', '/more'];
@@ -79,6 +83,7 @@ export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const { downloadedOnly, incognito, navTabs, startPage } = useSettings();
+  const nsfw = nsfwStore.use();
   const tabs = chosenTabs(navTabs);
   const social = useSocialBadge();
   const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading').count(), []) ?? 0;
@@ -94,6 +99,7 @@ export default function App() {
     maybeAutoUpdate();
     loadRepos();
     loadRunner();
+    loadNsfw();
     loadAccount();
     startSocial();
     startSync();
@@ -106,6 +112,8 @@ export default function App() {
     window.addEventListener('tw-navigate', go);
     return () => window.removeEventListener('tw-navigate', go);
   }, [navigate]);
+  // "Open on your phone", pressed on another device
+  useEffect(() => takeOnPhone(navigate), [navigate]);
   // re-render screens when server-run extensions are installed or removed
   runnerStore.use();
 
@@ -115,10 +123,15 @@ export default function App() {
 
   return (
     <div className="app">
-      {!isReader && (downloadedOnly || incognito) && (
+      {!isReader && (downloadedOnly || incognito || nsfw.on) && (
         <div style={{ position: 'sticky', top: 0, zIndex: 40 }}>
           {downloadedOnly && <div className="mode-banner">Downloaded only</div>}
           {incognito && <div className="mode-banner incognito">Incognito mode</div>}
+          {nsfw.on && (
+            <button type="button" className="mode-banner nsfw" onClick={() => nsfwStore.set((s) => ({ ...s, on: false }))}>
+              NSFW: tap to leave
+            </button>
+          )}
         </div>
       )}
       {showNav && (
@@ -141,7 +154,8 @@ export default function App() {
       <main className={`main${topLevel ? '' : ' no-nav'}${showNav ? '' : ' reader-main'}`}>
         {!isReader && <AnnouncementBar />}
         <Suspense fallback={<Spinner />}>
-        <Routes>
+        {/* what the filter hides changed: every screen asks its data again */}
+        <Routes key={`${nsfw.on}|${nsfw.sources}`}>
           <Route path="/" element={<Navigate to={TABS.some((t) => t.to === startPage) ? startPage : '/library'} replace />} />
           <Route path="/library" element={<Library />} />
           <Route path="/updates" element={<Updates />} />
@@ -183,6 +197,8 @@ export default function App() {
           <Route path="/more/today" element={<Today />} />
           <Route path="/more/journal" element={<Journal />} />
           <Route path="/more/checkup" element={<Checkup />} />
+          <Route path="/more/remote" element={<Remote />} />
+          <Route path="/more/authors" element={<Authors />} />
           <Route path="/more/new" element={<News />} />
           <Route path="/more/trip" element={<Trip />} />
           <Route path="/more/next" element={<UpNextScreen />} />

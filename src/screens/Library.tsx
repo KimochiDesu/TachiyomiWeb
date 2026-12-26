@@ -38,6 +38,7 @@ import { ShareDialog } from '../components/ShareDialog';
 import { useProgressive } from '../lib/useProgressive';
 import { setSettings, useSettings, type LibrarySort, type Settings } from '../settings';
 import { knownSource, sourceName } from '../sources';
+import { nsfwStore } from '../lib/nsfw';
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -67,6 +68,7 @@ export default function Library() {
   const nav = useNavigate();
   const st = useSettings();
   const library = useLibrary();
+  const nsfw = nsfwStore.use().on;
   const categories = useLiveQuery(() => db.categories.orderBy('order').toArray(), []) ?? [];
   const update = libraryUpdate.use();
   const [tab, setTab] = useState<string>(() => sessionStorage.getItem('library-tab') ?? '');
@@ -164,13 +166,15 @@ export default function Library() {
         const uncategorized = sorted.filter((e) => !e.manga.categories.some((c) => categories.some((k) => k.id === c)));
         if (uncategorized.length || !categories.length) out.push({ key: 'c:0', name: 'Default', entries: uncategorized, categoryId: 0 });
         for (const c of categories) {
-          if (c.hidden) continue;
-          out.push({ key: `c:${c.id}`, name: c.name, entries: sorted.filter((e) => e.manga.categories.includes(c.id!)), categoryId: c.id });
+          const entries = sorted.filter((e) => e.manga.categories.includes(c.id!));
+          // the NSFW view has the tagged categories, and others only with something in them; the normal one has the others
+          if (c.hidden || (!!c.nsfw !== nsfw && !entries.length)) continue;
+          out.push({ key: `c:${c.id}`, name: c.name, entries, categoryId: c.id });
         }
         return out;
       }
     }
-  }, [sorted, categories, st.libraryGroup]);
+  }, [sorted, categories, st.libraryGroup, nsfw]);
 
   const current = groups.find((g) => g.key === tab) ?? groups[0];
   const progressive = useProgressive(current?.entries.length ?? 0, `${current?.key}|${query}|${st.librarySort}|${st.displayMode}`);

@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo } from 'react';
 import { db, type Chapter, type Manga } from '../db';
 import { createStore } from './store';
+import { libraryManga } from './nsfw';
 
 export interface LibraryEntry {
   manga: Manga;
@@ -156,7 +157,7 @@ export function useLibrary(): LibraryEntry[] | undefined {
   const version = statsStore.use();
   // the series themselves and finished downloads: small, read live
   const base = useLiveQuery(async () => {
-    const [manga, downloads] = await Promise.all([db.manga.where('favorite').equals(1).toArray(), db.downloads.where('status').equals('done').toArray()]);
+    const [manga, downloads] = await Promise.all([libraryManga(), db.downloads.where('status').equals('done').toArray()]);
     const downloaded = new Map<string, number>();
     for (const d of downloads) downloaded.set(d.mangaId, (downloaded.get(d.mangaId) ?? 0) + 1);
     return { manga, downloaded };

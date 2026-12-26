@@ -560,6 +560,8 @@ function applyBackup(store, state, root, lists = new Map(), origin = 'app') {
         .map((o) => orderToId.get(Number(o)))
         .filter((x) => x !== undefined),
     };
+    // removed in the app: the NSFW filter still knows its categories (src/lib/nsfw.ts)
+    if (!fields.favorite && p?.favorite) fields.leftCategories = p.categories ?? [];
     for (const [f, n] of [['artist', 4], ['author', 5], ['description', 6]]) {
       const v = str(bm, n);
       if (v !== undefined) fields[f] = v;

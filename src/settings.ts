@@ -106,6 +106,8 @@ export interface Settings {
   cropBorders: boolean;
   /** 1 (slow) - 10 (fast) */
   autoScrollSpeed: number;
+  /** the video's colors around the player */
+  glow: boolean;
   // Downloads
   /** so many of the next chapters are kept on this device while you read; 0: none */
   keepAhead: number;
@@ -196,6 +198,7 @@ export const DEFAULT_SETTINGS: Settings = {
   warmth: 0,
   warmAtNight: true,
   preloadPages: 4,
+  glow: false,
   keepAhead: 0,
   wifiOnly: false,
   removeAfterRead: false,

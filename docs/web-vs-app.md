@@ -57,6 +57,12 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Letters A to Z beside the library, Undo after removing a series | Yes | No |
 | Up next, ready for a trip, what takes the space | Yes | No |
 | Blind date, compare two series, when you read | Yes | No |
+| NSFW filter: tagged categories hidden, with a view and a history of their own | Yes | Yes |
+| Tag a whole extension as NSFW for everyone | Admins | Follows it; tag it on the website |
+| Open on your phone | Sends a series | Opens it: at once while open, else at the next start (or from a notification) |
+| Follow an author, genres you read most, Your week | Yes | No |
+| Out today on the home screen | No | Yes (a widget) |
+| Errors people ran into | Admins, on the admin page | No |
 | What's new, with a tour if you want it | Yes | No |
 | Release dates as a file for your calendar app | Yes | No |
 | TV mode (remote or gamepad), a speed kept for each show | Yes | No |
@@ -78,6 +84,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | All the lines to search, repeat a part, louder sound and clearer voices | Yes | No |
 | Brightness, contrast and color of the picture, no black bars | Yes | No |
 | Openings and endings skipped by themselves | Yes (**Skip openings**) | Yes (a switch in the player) |
+| Phone as a remote, a glow around the video, openings and endings as songs, filler and recap marks | Yes | No |
 | Next episode at the credits | Yes | No |
 | When would I be done with this anime? | Yes | No |
 | Find an anime from a screenshot (trace.moe) | Yes | No |

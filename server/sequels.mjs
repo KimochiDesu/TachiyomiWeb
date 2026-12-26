@@ -12,6 +12,7 @@ import { fold } from './covergame.mjs';
 import { storeFor } from './sync.mjs';
 import { pushToAccount, readPrefs, updatePrefs } from './updater.mjs';
 import { listUsers } from './users.mjs';
+import { nsfwTest } from './nsfw.mjs';
 
 const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'sequels.json');
 const API = process.env.ANILIST_API ?? 'https://graphql.anilist.co';
@@ -44,15 +45,16 @@ function libraryOf(name) {
   const done = new Map();
   const started = new Set();
   const favorites = [];
+  const nsfw = nsfwTest(name);
   for (const { t, d } of storeFor(name).records.values()) {
     if (!d) continue;
     if (t === 'chapters' || t === 'episodes') {
       const id = d.mangaId ?? d.animeId;
       done.set(id, !!(d.read ?? d.seen) && (done.get(id) ?? true));
       if (t === 'chapters' && (d.read || d.lastPageRead > 0)) started.add(id);
-    } else if ((t === 'manga' || t === 'anime') && d.favorite === 1 && d.title) favorites.push({ kind: t, id: d.id, title: d.title });
+    } else if ((t === 'manga' || t === 'anime') && d.favorite === 1 && d.title) favorites.push({ kind: t, id: d.id, title: d.title, nsfw: nsfw(d, t) });
   }
-  const followed = new Map(favorites.filter((f) => done.get(f.id) || started.has(f.id)).map((f) => [`${f.kind}:${fold(f.title)}`, { ...f, done: !!done.get(f.id) }]));
+  const followed = new Map(favorites.filter((f) => !f.nsfw && (done.get(f.id) || started.has(f.id))).map((f) => [`${f.kind}:${fold(f.title)}`, { ...f, done: !!done.get(f.id) }]));
   return { titles: new Set(favorites.map((f) => `${f.kind}:${fold(f.title)}`)), followed };
 }
 const inLibrary = (lib, r) => r.names.some((n) => lib.titles.has(`${r.kind}:${n}`));

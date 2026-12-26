@@ -4,6 +4,7 @@
 import { MangaStatus } from '../db';
 import type { Filter, FilterValues } from './types';
 import { call, convertFilters, filterChanges, isSourceCoverUrl, onRunnerExtensions, type RFilter, type RunnerSourceInfo, type Slot } from './runner';
+import { sourceShown } from '../lib/nsfw';
 
 export interface SAnime {
   url: string;
@@ -235,7 +236,7 @@ export function animeSource(id: string) {
 }
 
 export function animeSources() {
-  return [...sources.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...sources.values()].filter((s) => sourceShown(s.id)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function animeSourceName(id: string) {

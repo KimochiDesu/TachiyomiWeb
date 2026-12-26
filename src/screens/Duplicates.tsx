@@ -9,6 +9,7 @@ import { norm } from '../lib/migrateBroken';
 import { mangaPath } from '../lib/routes';
 import { toast } from '../lib/store';
 import { sourceName } from '../sources';
+import { libraryManga } from '../lib/nsfw';
 
 interface Entry {
   manga: Manga;
@@ -18,7 +19,7 @@ interface Entry {
 
 /** Library entries with the same title on more than one source (not merged yet), most read first in each group. */
 async function findDuplicates(): Promise<Entry[][]> {
-  const favs = await db.manga.where('favorite').equals(1).toArray();
+  const favs = await libraryManga();
   const mergedAway = new Set(favs.flatMap((m) => m.merged ?? []));
   const groups = new Map<string, Manga[]>();
   for (const m of favs) {

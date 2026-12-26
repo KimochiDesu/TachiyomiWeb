@@ -13,6 +13,7 @@ import { toast } from '../lib/store';
 import { fillTrip, type Taking } from '../lib/trip';
 import { loadUpNext } from '../lib/upNext';
 import { getSettings } from '../settings';
+import { readHistory } from '../lib/nsfw';
 
 const TIMES: [number, string][] = [[1, 'An hour'], [2, '2 hours'], [4, '4 hours'], [8, '8 hours'], [14, 'A long flight']];
 /** until you've read a few chapters */
@@ -26,7 +27,7 @@ interface Series extends Taking<Chapter> {
 
 /** What you read last and what you want to read next, with what's left of each. */
 async function load(): Promise<{ list: Series[]; kept: Set<string> }> {
-  const history = (await db.history.orderBy('lastRead').reverse().toArray()).filter((h) => h.lastRead > 0);
+  const history = (await readHistory()).filter((h) => h.lastRead > 0);
   const real = history.filter((h) => h.timeRead > 20_000).slice(0, 300);
   const all = real.map((h) => h.timeRead);
   const ids = new Map<string, string>();

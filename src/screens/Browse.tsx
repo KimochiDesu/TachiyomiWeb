@@ -34,6 +34,7 @@ import {
   useExtensionRequests,
   type ExtensionRequest,
 } from '../lib/social';
+import { HIDDEN, libraryManga, nsfwStore, tagExtension } from '../lib/nsfw';
 
 type BrowseTab = 'sources' | 'feed' | 'extensions' | 'migrate';
 
@@ -419,6 +420,7 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
   const runner = runnerStore.use();
   // server extensions are shared by everyone: only admins add and remove them
   const canManage = accountStore.use().admin;
+  const isTagged = (e: { sources: { id: string }[] }) => e.sources.some((s) => nsfwStore.get().sources.includes(s.id));
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [runnerSettings, setRunnerSettings] = useState<RunnerExtension | null>(null);
   const [unavailable, setUnavailable] = useState<RepoExtension | null>(null);
@@ -651,6 +653,19 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
               </div>
             </div>
             {e.sources.some((s) => s.configurable) && <IconButton icon="settings" label="Settings" onClick={() => setRunnerSettings(e)} />}
+            {canManage && (
+              <IconButton
+                icon="explicit"
+                label={isTagged(e) ? 'NSFW for everyone: tap to untag' : 'Tag as NSFW for everyone'}
+                active={isTagged(e)}
+                onClick={() =>
+                  tagExtension(e.pkg, e.sources.map((s) => s.id), !isTagged(e)).then(
+                    () => toast(isTagged(e) ? `${e.name} ${HIDDEN}` : `${e.name} shows everywhere again`),
+                    (x) => toast(errorMessage(x)),
+                  )
+                }
+              />
+            )}
             {!canManage ? null : busy ? (
               <Spinner small />
             ) : update ? (
@@ -993,7 +1008,7 @@ export function LanguagesDialog({ onClose }: { onClose: () => void }) {
 function MigrateTab() {
   const nav = useNavigate();
   const counts = useLiveQuery(async () => {
-    const favs = await db.manga.where('favorite').equals(1).toArray();
+    const favs = await libraryManga();
     const m = new Map<string, number>();
     favs.forEach((f) => m.set(f.sourceId, (m.get(f.sourceId) ?? 0) + 1));
     return [...m.entries()].sort((a, b) => sourceName(a[0]).localeCompare(sourceName(b[0])));
