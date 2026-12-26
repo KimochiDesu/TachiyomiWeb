@@ -4,81 +4,74 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/appwidget_background"
+    android:background="@drawable/tw_widget_background"
     android:orientation="vertical"
-    android:paddingHorizontal="8dp">
+    tools:ignore="HardcodedText">
 
-    <LinearLayout
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingVertical="5dp">
+        android:layout_height="110dp"
+        android:background="@drawable/tw_widget_panel_top"
+        android:clipToOutline="true">
 
-        <FrameLayout
-            android:layout_width="40dp"
-            android:layout_height="60dp"
-            android:background="@color/appwidget_surface_variant" />
+        <ImageView
+            android:layout_width="150dp"
+            android:layout_height="match_parent"
+            android:layout_gravity="end"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/tw_widget_preview_art" />
 
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="150dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
                 android:text="An anime"
-                android:textColor="@color/appwidget_on_background"
-                android:textSize="14sp"
-                tools:ignore="HardcodedText" />
+                android:textColor="@color/tw_widget_on_panel"
+                android:textSize="18sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Episode 9 airs at 18:30"
-                android:textColor="@color/appwidget_on_surface_variant"
-                android:textSize="12sp"
-                tools:ignore="HardcodedText" />
-        </LinearLayout>
-    </LinearLayout>
+                android:layout_marginTop="4dp"
+                android:text="Episode 9"
+                android:textColor="@color/tw_widget_on_panel"
+                android:textSize="13sp" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:text="1:27:12"
+                android:textColor="@color/tw_widget_on_panel"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingVertical="5dp">
+        android:layout_marginTop="12dp"
+        android:paddingHorizontal="16dp"
+        android:text="Another anime"
+        android:textColor="@color/appwidget_on_background"
+        android:textSize="14sp" />
 
-        <FrameLayout
-            android:layout_width="40dp"
-            android:layout_height="60dp"
-            android:background="@color/appwidget_surface_variant" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="An anime"
-                android:textColor="@color/appwidget_on_background"
-                android:textSize="14sp"
-                tools:ignore="HardcodedText" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Episode 4 aired at 12:00"
-                android:textColor="@color/appwidget_on_surface_variant"
-                android:textSize="12sp"
-                tools:ignore="HardcodedText" />
-        </LinearLayout>
-    </LinearLayout>
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:text="Episode 4 is out"
+        android:textColor="@color/appwidget_on_surface_variant"
+        android:textSize="12sp" />
 </LinearLayout>

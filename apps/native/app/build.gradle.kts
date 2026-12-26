@@ -106,7 +106,6 @@ android {
         getByName("foss").java.directories.add("src/foss/java")
         getByName("debug").java.directories.add("src/debug/java")
         getByName("benchmark").java.directories.add("src/debug/java")
-        getByName("benchmark").res.directories.add("src/debug/res")
     }
 
     splits {

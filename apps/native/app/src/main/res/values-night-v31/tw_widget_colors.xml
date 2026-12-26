@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the home screen widgets' big panel -->
+    <color name="tw_widget_panel">@color/m3_sys_color_dynamic_dark_primary_container</color>
+    <color name="tw_widget_on_panel">@color/m3_sys_color_dynamic_dark_on_primary_container</color>
+</resources>

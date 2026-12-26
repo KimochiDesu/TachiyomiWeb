@@ -164,7 +164,7 @@ Back to the [README](../README.md). [What the website and the app each have](web
 - **An Android app** (Tachiyomi with your server as its sync): offline
   reading and downloads on the phone, and the same library, reading progress, history, saved searches and feed as the
   website. It installs your server's extensions for you.
-- **Out today widget** for the Android home screen: the episodes and chapters that come out today.
+- **Out today widget** for the Android home screen: the episodes that come out today, with a countdown to the next one.
 - **Continue widget** for the Android home screen: the chapters and episodes you stopped in, or the next ones; a tap goes
   straight there. It shows nothing while the app is locked with a fingerprint or PIN.
 

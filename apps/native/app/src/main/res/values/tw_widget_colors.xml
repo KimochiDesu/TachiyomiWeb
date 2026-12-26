@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the home screen widgets' big panel -->
+    <color name="tw_widget_panel">@color/tachiyomi_primaryContainer</color>
+    <color name="tw_widget_on_panel">@color/tachiyomi_onPrimaryContainer</color>
+</resources>
