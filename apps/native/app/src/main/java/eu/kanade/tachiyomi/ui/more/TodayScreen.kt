@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.more
 
-import eu.kanade.tachiyomi.data.anime.TwNsfw
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +34,8 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.anime.AnimeCalendar
 import eu.kanade.tachiyomi.data.anime.AnimeLibrary
 import eu.kanade.tachiyomi.data.anime.AnimeRec
+import eu.kanade.tachiyomi.data.anime.TwFresh
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import eu.kanade.tachiyomi.ui.anime.AnimeCover
 import eu.kanade.tachiyomi.ui.anime.AnimeDetailsScreen
 import eu.kanade.tachiyomi.ui.anime.WhileOnScreen
@@ -48,7 +49,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.GetNextChapters
-import tachiyomi.domain.updates.interactor.GetUpdates
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.screens.LoadingScreen
 import uy.kohesive.injekt.Injekt
@@ -138,8 +138,6 @@ class TodayScreen : Screen() {
     private suspend fun load(): Today = withContext(Dispatchers.IO) {
         coroutineScope {
             val since = System.currentTimeMillis() - 24 * 3600_000L
-            val db = AnimeLibrary.db
-
             val shown = TwNsfw.now()
             val next = Injekt.get<GetNextChapters>()
             val manga = Injekt.get<GetHistory>().subscribe("").first().filter { shown.manga(it.mangaId, it.coverData.sourceId) }.distinctBy { it.mangaId }.take(12).mapNotNull { h ->
@@ -148,20 +146,12 @@ class TodayScreen : Screen() {
             }
             val anime = AnimeLibrary.resume(AnimeLibrary.shownHistory(), 4).map { (a, e, at) -> Item(a.title, AnimeLibrary.label(e), at, To.Episode(e.id), anime = a) }
 
-            fun count(n: Int, what: String, one: String) = if (n == 1) one else "$n new ${what}s"
-            val chapters = Injekt.get<GetUpdates>().await(read = false, after = since).filter { shown.manga(it.mangaId, it.sourceId) }.groupBy { it.mangaId }.values.map { list ->
-                val x = list.maxBy { it.dateFetch }
-                Item(x.mangaTitle, count(list.size, "chapter", x.chapterName), x.dateFetch, To.Manga(x.mangaId), manga = x.coverData)
-            }
-            val episodes = AnimeLibrary.shownLibrary().mapNotNull { a ->
-                // all of a show that was only just added is new, and isn't news
-                val list = db.episodes(a.id).filter { !it.seen && it.dateFetch > since && it.dateFetch > a.dateAdded + 60_000 }
-                val e = list.maxByOrNull { it.dateFetch } ?: return@mapNotNull null
-                Item(a.title, count(list.size, "episode", AnimeLibrary.label(e)), e.dateFetch, To.Anime(a.id), anime = a)
+            val fresh = TwFresh.load(since).take(12).map { x ->
+                Item(x.title, x.sub, x.at, x.anime?.let { To.Anime(it.id) } ?: To.Manga(x.manga!!.mangaId), x.manga, x.anime)
             }
 
             val out = AnimeCalendar.outToday().map { (u, sub) -> Item(u.anime.title, sub, u.airs?.at ?: Long.MAX_VALUE, To.Anime(u.anime.id), anime = u.anime) }
-            Today((manga + anime).sortedByDescending { it.at }.take(4), (chapters + episodes).sortedByDescending { it.at }.take(12), out)
+            Today((manga + anime).sortedByDescending { it.at }.take(4), fresh, out)
         }
     }
 }

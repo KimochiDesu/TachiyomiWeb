@@ -199,7 +199,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         // Updates widget update
         WidgetManager(Injekt.get(), Injekt.get()).apply { init(scope) }
         // Tachiyomi Web
-        eu.kanade.tachiyomi.ui.widget.TwListWidget.start(this, scope)
+        eu.kanade.tachiyomi.ui.widget.TwWidgets.start(this, scope)
 
         /*if (!LogcatLogger.isInstalled && networkPreferences.verboseLogging().get()) {
             LogcatLogger.install(AndroidLogcatLogger(LogPriority.VERBOSE))

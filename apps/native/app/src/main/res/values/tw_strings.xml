@@ -3,9 +3,17 @@
     <!-- Tachiyomi Web: the anime downloads' notification channel -->
     <string name="tw_anime_downloads">Anime downloads</string>
     <string name="tw_find_source">Find on another source</string>
-    <!-- the home screen widget -->
+    <!-- the home screen widgets -->
     <string name="tw_continue_widget">Continue</string>
     <string name="tw_continue_widget_description">Go on with the chapter or episode where you stopped</string>
     <string name="tw_out_today_widget">Out today</string>
     <string name="tw_out_today_widget_description">The episodes that come out today, and when they air</string>
+    <string name="tw_up_next_widget">Up next</string>
+    <string name="tw_up_next_widget_description">Your own list of what to read or watch next</string>
+    <string name="tw_week_widget">This week</string>
+    <string name="tw_week_widget_description">What comes out in the next seven days, a strip for each day</string>
+    <string name="tw_new_widget">New for you</string>
+    <string name="tw_new_widget_description">Series with new chapters or episodes, as cards to flick through</string>
+    <string name="tw_streak_widget">Streak</string>
+    <string name="tw_streak_widget_description">The days in a row you read or watched, and the last weeks as dots</string>
 </resources>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strips of covers over the days' names; each day is a column to tap -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <FrameLayout
+        android:id="@+id/tw_strips"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/tw_widget_panel_top" />
+
+        <ImageView
+            android:id="@+id/tw_tone"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0.14"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:tint="@color/tw_widget_on_panel" />
+
+        <ViewFlipper
+            android:id="@+id/tw_pages"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:autoStart="true"
+            android:flipInterval="6000"
+            android:inAnimation="@anim/tw_fade_in"
+            android:outAnimation="@anim/tw_fade_out" />
+
+        <ImageView
+            android:id="@+id/tw_gutter"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:tint="@color/appwidget_background" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/tw_days"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:baselineAligned="false"
+        android:orientation="horizontal" />
+</FrameLayout>

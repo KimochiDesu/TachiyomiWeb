@@ -166,7 +166,11 @@ Back to the [README](../README.md). [What the website and the app each have](web
   website. It installs your server's extensions for you.
 - **Out today widget** for the Android home screen: the episodes that come out today, with a countdown to the next one.
 - **Continue widget** for the Android home screen: the chapters and episodes you stopped in, or the next ones; a tap goes
-  straight there. It shows nothing while the app is locked with a fingerprint or PIN.
+  straight there.
+- **More widgets**: This week (a strip for each of the next seven days), New for you (cards of what has new chapters or
+  episodes, to flick through), Up next (your own list) and Streak (days in a row, and the last weeks as dots). All of
+  them take the phone's colors, light or dark, fit any size from a small square to a whole page, and show nothing while
+  the app is locked with a fingerprint or PIN.
 
 ## Accounts and the server
 

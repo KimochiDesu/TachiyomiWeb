@@ -207,6 +207,62 @@
                 android:resource="@xml/tw_out_today_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".ui.widget.TwUpNextWidgetReceiver"
+            android:enabled="@bool/glance_appwidget_available"
+            android:exported="false"
+            android:label="@string/tw_up_next_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_up_next_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widget.TwWeekWidgetReceiver"
+            android:enabled="@bool/glance_appwidget_available"
+            android:exported="false"
+            android:label="@string/tw_week_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_week_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widget.TwNewWidgetReceiver"
+            android:enabled="@bool/glance_appwidget_available"
+            android:exported="false"
+            android:label="@string/tw_new_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_new_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widget.TwStreakWidgetReceiver"
+            android:enabled="@bool/glance_appwidget_available"
+            android:exported="false"
+            android:label="@string/tw_streak_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_streak_widget_info" />
+        </receiver>
+
         <activity
             android:name=".ui.reader.ReaderActivity"
             android:exported="false"

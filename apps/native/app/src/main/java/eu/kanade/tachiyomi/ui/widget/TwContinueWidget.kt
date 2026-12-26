@@ -47,6 +47,7 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import androidx.work.CoroutineWorker
@@ -75,6 +76,8 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import eu.kanade.tachiyomi.ui.widget.TwWidgets.anime
+import eu.kanade.tachiyomi.ui.widget.TwWidgets.own
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
@@ -114,18 +117,22 @@ private const val MAX_PAGES = 3
 private const val COVER_WIDTH = 200
 private const val COVER_HEIGHT = 300
 
-/** Below this there's no room for both a row's time and its cover, nor for big text. */
-private const val NARROW = 240
+/** Below this width there's no room for a list: one cover fills the widget. */
+internal const val NARROW = 240
 private const val SLICE_WIDTH = 60
 private const val SLICE_HEIGHT = 56
 
 /**
- * Tachiyomi Web: a manga page on the home screen, a big panel over a list. Hidden while the app is locked, as the
- * Updates widget is. [pages]: how many of the first ones the panel turns through.
+ * Tachiyomi Web: a widget in the phone's colors. Hidden while the app is locked, as the Updates widget is.
+ * [empty]: said when [load] has nothing.
  */
-abstract class TwListWidget(private val empty: String, private val pages: Int = 1) : GlanceAppWidget() {
+abstract class TwWidget<T : Any>(private val empty: String) : GlanceAppWidget() {
 
-    protected abstract suspend fun load(context: Context): List<ContinueItem>
+    protected abstract suspend fun load(context: Context): T?
+
+    /** [frame]: the widget's size, background and corners */
+    @Composable
+    protected abstract fun Page(context: Context, data: T, frame: GlanceModifier, foreground: ColorProvider, muted: ColorProvider)
 
     override val sizeMode = SizeMode.Exact
 
@@ -137,86 +144,64 @@ abstract class TwListWidget(private val empty: String, private val pages: Int = 
             .background(ImageProvider(R.drawable.tw_widget_background))
             .appWidgetBackground()
             .appWidgetBackgroundRadius()
-        val state = continueItems(context)
+        val state = loaded(context)
         provideContent {
-            val items by remember { state }.collectAsState(initial = Loaded(null, locked = false))
+            val now by remember { state }.collectAsState(initial = null)
+            val data = now?.data
             when {
-                items.locked -> LockedWidget(foreground = foreground, modifier = frame)
-                items.list == null -> Box(frame, contentAlignment = Alignment.Center) { CircularProgressIndicator(color = foreground) }
-                items.list!!.isEmpty() -> Box(frame.padding(12.dp), contentAlignment = Alignment.Center) {
-                    Text(empty, style = TextStyle(color = muted, fontSize = 13.sp))
+                now == null -> Box(frame, contentAlignment = Alignment.Center) { CircularProgressIndicator(color = foreground) }
+                now!!.locked -> LockedWidget(foreground = foreground, modifier = frame)
+                data == null -> Box(frame.padding(12.dp), contentAlignment = Alignment.Center) {
+                    Text(empty, style = TextStyle(color = muted, fontSize = 13.sp, textAlign = TextAlign.Center))
                 }
-                else -> Page(context, items.list!!, frame, foreground, muted)
+                else -> Page(context, data, frame, foreground, muted)
             }
         }
     }
 
+    @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun loaded(context: Context): Flow<Loaded<T>> = TwWidgets.signals().debounce(300)
+        .mapLatest { locked -> Loaded(if (locked) null else load(context), locked) }
+        .flowOn(Dispatchers.IO)
+}
+
+/** [data]: null when there's nothing */
+private class Loaded<T>(val data: T?, val locked: Boolean)
+
+/**
+ * A manga page on the home screen: a big panel over a list, only the panel when it's low, and a cover with its title
+ * when it's narrow. [pages]: how many of the first ones the panel turns through.
+ */
+abstract class TwListWidget(empty: String, private val pages: Int = 1) : TwWidget<List<ContinueItem>>(empty) {
+
     @Composable
-    private fun Page(context: Context, list: List<ContinueItem>, frame: GlanceModifier, foreground: ColorProvider, muted: ColorProvider) {
+    override fun Page(context: Context, data: List<ContinueItem>, frame: GlanceModifier, foreground: ColorProvider, muted: ColorProvider) {
         val size = LocalSize.current
-        // the pages turn by themselves, unless the phone's animations are off
-        val still = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        val still = TwWidgets.still(context)
+        if (size.width.value < NARROW) {
+            // there's no list to see the others in, so they all take their turn
+            val covers = remember(data, size) { TwWidgets.cards(context, data.take(if (still) 1 else MAX_PAGES), size.width.value, size.height.value) }
+            Box(frame) { AndroidRemoteViews(covers, GlanceModifier.fillMaxSize()) }
+            return
+        }
         val turning = if (still) 1 else pages
-        val rows = list.drop(turning)
+        val rows = data.drop(turning)
         // too low for the panel and a row: only the panel
         val alone = rows.isEmpty() || size.height < 170.dp
-        val height = if (alone) size.height else (size.height * 0.56f).coerceIn(104.dp, 170.dp)
-        val views = remember(list, size) { panels(context, list.take(turning), size.width.value, height.value, alone) }
+        val height = if (alone) size.height else (size.height * 0.56f).coerceIn(104.dp, 200.dp)
+        val views = remember(data, size) { TwWidgets.pages(context, data.take(turning).map { TwWidgets.panel(context, it, size.width.value, height.value, turning, alone) }) }
         Column(frame) {
             AndroidRemoteViews(views, GlanceModifier.fillMaxWidth().height(height))
             if (!alone) {
                 LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight().padding(horizontal = 12.dp)) {
-                    items(rows) { Item(context, it, size.width.value < NARROW, foreground, muted) }
+                    items(rows) { Item(context, it, foreground, muted) }
                 }
             }
         }
     }
 
-    /** The big panel, or a flipper that turns through several. */
-    private fun panels(context: Context, list: List<ContinueItem>, width: Float, height: Float, alone: Boolean): RemoteViews {
-        val shown = list.map { panel(context, it, width, height, alone) }
-        if (shown.size == 1) return shown[0]
-        return RemoteViews(context.packageName, R.layout.tw_widget_pages).apply {
-            removeAllViews(R.id.tw_pages)
-            shown.forEach { addView(R.id.tw_pages, it) }
-        }
-    }
-
-    private fun panel(context: Context, item: ContinueItem, width: Float, height: Float, alone: Boolean): RemoteViews {
-        val res = context.resources
-        // a widget's pictures have a size limit: 2 pixels per dp are enough for a cover
-        val dp = minOf(res.displayMetrics.density, 2f)
-        val round = res.getDimension(WidgetR.dimen.appwidget_background_radius) / res.displayMetrics.density * dp
-        val w = (width * dp).toInt().coerceAtLeast(1)
-        val h = (height * dp).toInt().coerceAtLeast(1)
-        return RemoteViews(context.packageName, R.layout.tw_widget_panel).apply {
-            setInt(R.id.tw_panel, "setBackgroundResource", if (alone) R.drawable.tw_widget_panel_alone else R.drawable.tw_widget_panel_top)
-            setImageViewBitmap(R.id.tw_tone, TwWidgetArt.tone(w, h, dp, whole = item.cover == null))
-            setImageViewBitmap(R.id.tw_art, item.cover?.let { TwWidgetArt.cover(it, w, h, round, alone) })
-            setImageViewBitmap(R.id.tw_gutter, item.cover?.let { TwWidgetArt.gutter(w, h, dp) })
-            setTextViewText(R.id.tw_title, item.title)
-            setTextViewText(R.id.tw_line, item.sub)
-            // small: the countdown has to fit left of the cut, and under the title. Always set, a resized widget keeps its views
-            val narrow = width < NARROW
-            setTextViewTextSize(R.id.tw_title, TypedValue.COMPLEX_UNIT_SP, if (narrow) 15f else 18f)
-            setTextViewTextSize(R.id.tw_countdown, TypedValue.COMPLEX_UNIT_SP, if (narrow) 18f else 26f)
-            setInt(R.id.tw_title, "setMaxLines", if (item.counting && height < 110) 1 else 2)
-            setViewVisibility(R.id.tw_countdown, if (item.counting) View.VISIBLE else View.GONE)
-            if (item.counting) {
-                setChronometerCountDown(R.id.tw_countdown, true)
-                setChronometer(R.id.tw_countdown, SystemClock.elapsedRealtime() + item.at - System.currentTimeMillis(), null, true)
-            }
-            setViewVisibility(R.id.tw_progress, if (item.progress > 0) View.VISIBLE else View.GONE)
-            setProgressBar(R.id.tw_progress, 1000, (item.progress * 1000).toInt(), false)
-            setOnClickPendingIntent(
-                R.id.tw_panel,
-                PendingIntent.getActivity(context, 0, item.intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
-            )
-        }
-    }
-
     @Composable
-    private fun Item(context: Context, item: ContinueItem, narrow: Boolean, foreground: ColorProvider, muted: ColorProvider) {
+    private fun Item(context: Context, item: ContinueItem, foreground: ColorProvider, muted: ColorProvider) {
         Row(
             GlanceModifier.fillMaxWidth().padding(vertical = 5.dp).clickable(actionStartActivity(item.intent)),
             verticalAlignment = Alignment.CenterVertically,
@@ -229,54 +214,15 @@ abstract class TwListWidget(private val empty: String, private val pages: Int = 
                     style = TextStyle(color = foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold),
                 )
             }
-            if (item.time == null || !narrow) {
-                val dp = context.resources.displayMetrics.density
-                val slice = remember(item) { TwWidgetArt.slice(item.cover, (SLICE_WIDTH * dp).toInt(), (SLICE_HEIGHT * dp).toInt()) }
-                Image(ImageProvider(slice), contentDescription = null, modifier = GlanceModifier.width(SLICE_WIDTH.dp).height(SLICE_HEIGHT.dp))
-                Spacer(GlanceModifier.width(8.dp))
-            }
+            val dp = context.resources.displayMetrics.density
+            val slice = remember(item) { TwWidgetArt.slice(item.cover, (SLICE_WIDTH * dp).toInt(), (SLICE_HEIGHT * dp).toInt()) }
+            Image(ImageProvider(slice), contentDescription = null, modifier = GlanceModifier.width(SLICE_WIDTH.dp).height(SLICE_HEIGHT.dp))
+            Spacer(GlanceModifier.width(8.dp))
             Column(GlanceModifier.defaultWeight()) {
                 Text(item.title, maxLines = 1, style = TextStyle(color = foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium))
                 Text(item.sub, maxLines = 1, style = TextStyle(color = muted, fontSize = 12.sp))
             }
         }
-    }
-
-    @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private fun continueItems(context: Context): Flow<Loaded> = signals().debounce(300)
-        .mapLatest { locked -> Loaded(if (locked) emptyList() else load(context), locked) }
-        .flowOn(Dispatchers.IO)
-
-    companion object {
-
-        /** Keeps the widgets on the home screen up to date while the app runs. */
-        @OptIn(FlowPreview::class)
-        fun start(context: Context, scope: CoroutineScope) {
-            signals().debounce(1500)
-                .onEach {
-                    try {
-                        TwContinueWidget().updateAll(context)
-                        TwOutTodayWidget().updateAll(context)
-                    } catch (e: Exception) {
-                        logcat(LogPriority.ERROR, e) { "Failed to update the widgets" }
-                    }
-                }
-                .flowOn(Dispatchers.Default)
-                .launchIn(scope)
-        }
-
-        /** Whether the app is locked, again with every change to what was read or watched. */
-        private fun signals(): Flow<Boolean> = combine(
-            Injekt.get<Database>().historyQueries.changeSignal().subscribeToOne(),
-            AnimeLibrary.db.changes,
-            Injekt.get<SecurityPreferences>().useAuthenticator.changes(),
-            TwNsfw.tags,
-        ) { _, _, locked, _ -> locked }
-
-        // each widget row needs an intent of its own, and Android tells them apart by category, not by extras
-        internal fun Intent.own(id: String) = addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).addCategory(id)
-
-        internal suspend fun cover(request: ImageRequest.Builder) = coverBitmap(request, COVER_WIDTH.dpToPx, COVER_HEIGHT.dpToPx)
     }
 }
 
@@ -317,7 +263,7 @@ class TwContinueWidget : TwListWidget("Read or watch something, and it waits her
             )
         }
         return (manga + anime).sortedByDescending { it.at }.take(MAX_ITEMS).map {
-            ContinueItem(it.title, it.sub, it.at, it.intent, cover(it.cover), it.progress)
+            ContinueItem(it.title, it.sub, it.at, it.intent, TwWidgets.cover(it.cover), it.progress)
         }
     }
 }
@@ -338,10 +284,8 @@ class TwOutTodayWidget : TwListWidget("Nothing comes out today") {
                     else -> "Episode ${airs.episode} is out"
                 },
                 airs?.at ?: 0,
-                Intent(context, MainActivity::class.java).setAction(MainActivity.INTENT_ANIME).putExtra(MainActivity.INTENT_ANIME, u.anime.id)
-                    // over the reader or the player, which are above it when open
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP).own("anime-${u.anime.id}"),
-                cover(animeCoverRequest(context, u.anime.coverUrl, u.anime.source)),
+                TwWidgets.open(context).anime(u.anime.id),
+                TwWidgets.cover(animeCoverRequest(context, u.anime.coverUrl, u.anime.source)),
                 counting = coming,
                 time = airs?.let { clock.format(Date(it.at)) } ?: "Today",
             )
@@ -374,9 +318,6 @@ class TwOutTodayJob(private val context: Context, params: WorkerParameters) : Co
         }
     }
 }
-
-/** [list]: null while it loads */
-private class Loaded(val list: List<ContinueItem>?, val locked: Boolean)
 
 class TwContinueWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget

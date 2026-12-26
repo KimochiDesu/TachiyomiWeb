@@ -70,6 +70,81 @@ object TwWidgetArt {
         if (cover != null) drawBitmap(cover, crop(cover, w, h), RectF(0f, 0f, w, h), Paint(Paint.FILTER_BITMAP_FLAG)) else drawColor(Color.GRAY)
     }
 
+    /** A cover that fills a card, down to its title's [band]. [band]: its height on the left. */
+    fun poster(cover: Bitmap, width: Int, height: Int, dp: Float, round: Float, band: Float) = draw(width, height) { w, h ->
+        clipPath(Path().apply { addRoundRect(0f, 0f, w, h, round, round, Path.Direction.CW) })
+        clipPath(above(w, h - band - 3f * dp))
+        drawBitmap(cover, crop(cover, w, h), RectF(0f, 0f, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+
+    /** The band under a card's cover, for its title; the whole card without a cover. */
+    fun band(width: Int, height: Int, round: Float, band: Float?) = draw(width, height, Bitmap.Config.ALPHA_8) { w, h ->
+        clipPath(Path().apply { addRoundRect(0f, 0f, w, h, round, round, Path.Direction.CW) })
+        if (band != null) clipOutPath(above(w, h - band))
+        drawColor(Color.BLACK)
+    }
+
+    /** What's above a slanted line that ends at [y] on the left, higher on the right. */
+    private fun above(w: Float, y: Float) = Path().apply { moveTo(0f, 0f); lineTo(w, 0f); lineTo(w, y - w * 0.09f); lineTo(0f, y); close() }
+
+    /** The [i]th of [n] slanted strips side by side; the outer edges are straight. */
+    private fun strip(i: Int, n: Int, w: Float, h: Float) = Path().apply {
+        val lean = h * SLANT / 2
+        fun edge(k: Int, by: Float) = if (k == 0 || k == n) w * k / n else w * k / n + by
+        moveTo(edge(i, lean), 0f); lineTo(edge(i + 1, lean), 0f); lineTo(edge(i + 1, -lean), h); lineTo(edge(i, -lean), h); close()
+    }
+
+    /** A page of slanted strips, one for each cover; where there's none it stays clear. */
+    fun strips(covers: List<Bitmap?>, width: Int, height: Int, round: Float) = draw(width, height) { w, h ->
+        clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w, h), floatArrayOf(round, round, round, round, 0f, 0f, 0f, 0f), Path.Direction.CW) })
+        val lean = h * SLANT / 2
+        covers.forEachIndexed { i, c ->
+            if (c == null) return@forEachIndexed
+            save()
+            clipPath(strip(i, covers.size, w, h))
+            val at = RectF(w * i / covers.size - lean, 0f, w * (i + 1) / covers.size + lean, h)
+            drawBitmap(c, crop(c, at.width(), h), at, Paint(Paint.FILTER_BITMAP_FLAG))
+            restore()
+        }
+    }
+
+    /** The cuts between [n] strips. */
+    fun cuts(n: Int, width: Int, height: Int, dp: Float) = draw(width, height, Bitmap.Config.ALPHA_8) { w, h ->
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f * dp
+        }
+        val lean = h * SLANT
+        for (i in 1 until n) drawLine(w * i / n + lean, -h / 2, w * i / n - lean, h * 1.5f, paint)
+    }
+
+    /**
+     * Weeks of days as screentone, a column for each week from Monday, this one last: the more there was in a day, the
+     * bigger its dot. In [into], as many weeks as fit. [day]: today's number (days since 1970).
+     */
+    fun days(count: Map<Long, Int>, day: Long, width: Int, height: Int, into: RectF) = draw(width, height, Bitmap.Config.ALPHA_8) { _, _ ->
+        val cell = into.height() / 7
+        val weeks = (into.width() / cell).toInt()
+        // 1970 began on a Thursday
+        val weekday = Math.floorMod(day + 3, 7L)
+        val first = day - weekday - (weeks - 1) * 7
+        val most = (first..day).maxOfOrNull { count[it] ?: 0 }?.coerceAtLeast(1) ?: 1
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = cell * 0.09f
+        }
+        for (d in first..day) {
+            val at = (d - first).toInt()
+            val x = into.right - (weeks - at / 7 - 0.5f) * cell
+            val y = into.top + (at % 7 + 0.5f) * cell
+            val n = count[d] ?: 0
+            fill.alpha = if (n > 0) 255 else 90
+            drawCircle(x, y, cell * if (n > 0) 0.18f + 0.24f * kotlin.math.sqrt(n / most.toFloat()) else 0.09f, fill)
+            if (d == day) drawCircle(x, y, cell * 0.47f, ring)
+        }
+    }
+
     /** The part of a cover that fills [w] x [h]: its middle, and rather its upper part, where faces are. */
     private fun crop(cover: Bitmap, w: Float, h: Float): Rect {
         val scale = maxOf(w / cover.width, h / cover.height)

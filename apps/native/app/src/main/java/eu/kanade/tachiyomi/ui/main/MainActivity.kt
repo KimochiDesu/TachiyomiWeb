@@ -383,6 +383,18 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    /**
+     * Tachiyomi Web: what a widget or a notification opened while there was no page yet to show it on: the app had been
+     * cleared from memory, or the phone's theme changed, and the activity was only being made again.
+     */
+    private var early: Intent? = null
+    private var listening = false
+
+    override fun onNewIntent(intent: Intent) {
+        early = intent.takeIf { !listening }
+        super.onNewIntent(intent)
+    }
+
     @Composable
     private fun HandleOnNewIntent(context: Context, navigator: Navigator) {
         LaunchedEffect(Unit) {
@@ -390,7 +402,13 @@ class MainActivity : BaseActivity() {
                 val componentActivity = context as ComponentActivity
                 val consumer = Consumer<Intent> { trySend(it) }
                 componentActivity.addOnNewIntentListener(consumer)
-                awaitClose { componentActivity.removeOnNewIntentListener(consumer) }
+                listening = true
+                early?.let { trySend(it) }
+                early = null
+                awaitClose {
+                    listening = false
+                    componentActivity.removeOnNewIntentListener(consumer)
+                }
             }
                 .collectLatest { handleIntentAction(it, navigator) }
         }
@@ -586,6 +604,8 @@ class MainActivity : BaseActivity() {
                 navigator.popUntilRoot()
                 navigator.push(
                     when {
+                        page == PAGE_CALENDAR -> mihon.feature.upcoming.UpcomingScreen()
+                        page == PAGE_STATS -> eu.kanade.tachiyomi.ui.stats.StatsScreen()
                         page.startsWith("/more/authors") -> eu.kanade.tachiyomi.ui.more.AuthorsScreen()
                         page.startsWith("/more/sequels") -> eu.kanade.tachiyomi.ui.more.SequelsScreen(adapted = "list=anime" in page)
                         else -> eu.kanade.tachiyomi.ui.anime.SeasonScreen(reminders = true)
@@ -618,6 +638,10 @@ class MainActivity : BaseActivity() {
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
         const val INTENT_SOCIAL = "cloud.k1mochi.tachiyomiweb.SOCIAL"
         const val INTENT_PAGE = "cloud.k1mochi.tachiyomiweb.PAGE"
+
+        // the widgets' pages
+        const val PAGE_CALENDAR = "/calendar"
+        const val PAGE_STATS = "/more/stats"
         const val INTENT_ANIME = "cloud.k1mochi.tachiyomiweb.ANIME"
         const val INTENT_SEARCH_QUERY = "query"
         const val INTENT_SEARCH_FILTER = "filter"

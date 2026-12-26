@@ -67,6 +67,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Open on your phone | Sends a series | Opens it: at once while open, else at the next start (or from a notification) |
 | Follow an author, genres you read most, Your week | Yes | Yes |
 | Out today on the home screen | No | Yes (a widget) |
+| This week, New for you, Up next and Streak on the home screen | No | Yes (widgets) |
 | Admin page: invite links, people and groups, problem reports, errors, failing sources, extension updates, backups | Yes | Yes (More → Admin, for admins). A whole problem report is read on the website |
 | What's new, with a tour if you want it | Yes | No |
 | Release dates as a file for your calendar app | Yes | No |

@@ -16,7 +16,10 @@ object TwUpNext {
 
     private val prefs by lazy { Injekt.get<Application>().getSharedPreferences("tw_up_next", Context.MODE_PRIVATE) }
 
-    val items = MutableStateFlow(runCatching { parse(JSONObject(prefs.getString("list", null)!!)) }.getOrDefault(emptyList()))
+    /** The list as it was last heard, without what the NSFW filter hides. */
+    fun kept() = runCatching { parse(JSONObject(prefs.getString("list", null)!!)) }.getOrDefault(emptyList())
+
+    val items = MutableStateFlow(kept())
 
     private fun parse(o: JSONObject) = objects(o.optJSONArray("items")).map { Item(TwSocial.Series.from(it), it.getLong("place")) }
 

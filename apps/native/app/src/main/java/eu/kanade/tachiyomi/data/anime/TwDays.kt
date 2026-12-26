@@ -28,6 +28,16 @@ object TwDays {
         return Habits(hours.toList(), weekdays.toList(), best?.toPair())
     }
 
+    /** Days in a row up to [today], and the most there ever were. Today not done yet doesn't break it. [days]: day numbers. */
+    fun streak(days: Set<Long>, today: Long): Pair<Int, Int> {
+        fun run(from: Long, step: Int): Int {
+            var n = 0
+            while (from + n * step in days) n++
+            return n
+        }
+        return run(if (today in days) today else today - 1, -1) to (days.filter { it - 1 !in days }.maxOfOrNull { run(it, 1) } ?: 0)
+    }
+
     /** How many chapters and episodes of each genre, the most first. A series counts in each of its genres. */
     fun byGenre(series: List<Pair<List<String>, Int>>): List<Pair<String, Int>> {
         val names = HashMap<String, String>()

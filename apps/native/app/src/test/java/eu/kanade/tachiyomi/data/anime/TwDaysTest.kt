@@ -18,6 +18,14 @@ class TwDaysTest {
     }
 
     @Test
+    fun `a streak goes on while today isn't over, and the longest is kept`() {
+        assertEquals(3 to 3, TwDays.streak(setOf(7, 8, 9), 10))
+        assertEquals(1 to 2, TwDays.streak(setOf(4, 5, 10), 10))
+        assertEquals(0 to 2, TwDays.streak(setOf(4, 5), 10))
+        assertEquals(0 to 0, TwDays.streak(emptySet(), 10))
+    }
+
+    @Test
     fun `genres are counted whatever their capitals, once for each series`() {
         assertEquals(listOf("Action" to 5, "Drama" to 2), TwDays.byGenre(listOf(listOf("Action", "action ") to 3, listOf("ACTION", "Drama", "") to 2, listOf("Horror") to 0)))
     }

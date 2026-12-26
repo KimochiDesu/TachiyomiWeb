@@ -89,21 +89,7 @@ private suspend fun loadTwStats(): TwStats = withContext(Dispatchers.IO) {
     watched.forEach { place(it, eps) }
 
     val days = (read + watched).map(::dayOf).toHashSet()
-    val today = dayOf(System.currentTimeMillis())
-    // today not done yet doesn't break the streak
-    var streak = 0
-    var d = if (today in days) today else today - 1
-    while (d in days) {
-        streak++
-        d--
-    }
-    var longest = 0
-    for (x in days) {
-        if (x - 1 in days) continue
-        var n = 1
-        while (x + n in days) n++
-        longest = maxOf(longest, n)
-    }
+    val (streak, longest) = TwDays.streak(days, dayOf(System.currentTimeMillis()))
     val shown = TwNsfw.now()
     val getManga = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>()
     val mangaGenres = Injekt.get<Database>().historyQueries.getReadBetween(java.util.Date(1), java.util.Date(Long.MAX_VALUE)).awaitAsList()

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This week's strips, in the launcher's list of widgets -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="300dp"
+    android:height="110dp"
+    android:viewportWidth="300"
+    android:viewportHeight="110">
+    <path android:fillAlpha="0.55" android:fillColor="@color/tw_widget_on_panel" android:pathData="M2,0 L52,0 L30,110 L2,110 Z" />
+    <path android:fillAlpha="0.25" android:fillColor="@color/tw_widget_on_panel" android:pathData="M55,0 L95,0 L73,110 L33,110 Z" />
+    <path android:fillAlpha="0.7" android:fillColor="@color/tw_widget_on_panel" android:pathData="M98,0 L138,0 L116,110 L76,110 Z" />
+    <path android:fillAlpha="0.12" android:fillColor="@color/tw_widget_on_panel" android:pathData="M141,0 L181,0 L159,110 L119,110 Z" />
+    <path android:fillAlpha="0.4" android:fillColor="@color/tw_widget_on_panel" android:pathData="M184,0 L224,0 L202,110 L162,110 Z" />
+    <path android:fillAlpha="0.6" android:fillColor="@color/tw_widget_on_panel" android:pathData="M227,0 L267,0 L245,110 L205,110 Z" />
+    <path android:fillAlpha="0.2" android:fillColor="@color/tw_widget_on_panel" android:pathData="M270,0 L298,0 L298,110 L248,110 Z" />
+</vector>
