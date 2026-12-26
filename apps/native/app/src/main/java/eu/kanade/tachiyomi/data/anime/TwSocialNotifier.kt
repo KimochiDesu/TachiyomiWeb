@@ -46,6 +46,7 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
         private const val ID = 0x75c1a1
         private const val TAG = "tw_social:"
         const val EXTRA_WITH = "tw_social_with"
+        const val EXTRA_PAGE = "page"
 
         private val prefs by lazy { Injekt.get<Application>().getSharedPreferences("tw_social_notify", Context.MODE_PRIVATE) }
 
@@ -183,6 +184,7 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                 if (!r.isSuccessful) return
                 org.json.JSONObject(r.body.string())
             }
+            notifyNews(context, me, o)
             val last = o.optJSONObject("lastResult") ?: return
             val at = last.optLong("at")
             val seen = prefs.getLong("chapters:$me", 0L)
@@ -206,6 +208,32 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                 setContentText(lines.take(3).joinToString(", ").ifBlank { "Found by your server" })
                 if (lines.isNotEmpty()) setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
                 setWhen(at)
+            }
+        }
+
+        /** An episode that aired, a sequel, something new of an author you follow: what the website sends to browsers. */
+        private fun notifyNews(context: Context, me: String, o: org.json.JSONObject) {
+            val news = objects(o.optJSONArray("news"))
+            val key = "news:$me"
+            val seen = prefs.getLong(key, 0L)
+            // first time on this phone: only what comes from now on
+            val latest = maxOf(seen, news.maxOfOrNull { it.optLong("at") } ?: 0L, 1L)
+            if (latest != seen) prefs.edit().putLong(key, latest).apply()
+            if (seen == 0L) return
+            news.filter { it.optLong("at") > seen }.forEach { n ->
+                val tag = "news:${n.optString("tag")}"
+                val intent = Intent(context, MainActivity::class.java).apply {
+                    action = MainActivity.INTENT_PAGE
+                    putExtra(EXTRA_PAGE, n.optString("url"))
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                showOn(context, Notifications.CHANNEL_NEW_CHAPTERS, tag, to = PendingIntent.getActivity(context, tag.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)) {
+                    setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+                    setContentTitle(n.optString("title"))
+                    setContentText(n.optString("body"))
+                    setWhen(n.optLong("at"))
+                    setOnlyAlertOnce(false)
+                }
             }
         }
 

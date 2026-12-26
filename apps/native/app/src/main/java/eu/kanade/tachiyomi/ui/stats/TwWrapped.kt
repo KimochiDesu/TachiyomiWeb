@@ -102,7 +102,7 @@ import java.time.ZoneId
 import java.util.Date
 
 /*
- * Tachiyomi Web: "Your year": what was read and watched in a year, and a picture of it to save or send in Social (as
+ * Tachiyomi Web: "Your year" and "Your week": what was read and watched in it, and a picture of it to save or send in Social (as
  * the website's Wrapped). History keeps one row per chapter or episode (when it was last opened), so each counts
  * once, in the year it was last opened.
  */
@@ -120,6 +120,7 @@ private class TopSeries(val manga: Manga?, val anime: AnimeRec?, val count: Int,
 }
 
 private class Wrapped(
+    /** 0: this week, since Monday */
     val year: Int,
     val chapters: Int,
     val episodes: Int,
@@ -128,14 +129,17 @@ private class Wrapped(
     val watchMs: Long,
     val days: Int,
     val streak: Int,
-    /** chapters and episodes together, January first */
+    /** chapters and episodes together, January first; of the week, Monday first */
     val months: List<Int>,
     val genres: List<String>,
     val manga: List<TopSeries>,
     val anime: List<TopSeries>,
 ) {
     val empty get() = chapters == 0 && episodes == 0
+    val name get() = nameOf(year)
 }
+
+private fun nameOf(year: Int) = if (year == 0) "week" else "$year"
 
 private fun day(t: Long): LocalDate = Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()).toLocalDate()
 
@@ -148,12 +152,14 @@ private suspend fun wrappedYears(): List<Int> = withContext(Dispatchers.IO) {
 
 private suspend fun loadWrapped(year: Int): Wrapped = withContext(Dispatchers.IO) {
     val zone = ZoneId.systemDefault()
-    val from = LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
-    val to = LocalDate.of(year + 1, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val today = LocalDate.now()
+    val first = if (year == 0) today.minusDays(today.dayOfWeek.value - 1L) else LocalDate.of(year, 1, 1)
+    val from = first.atStartOfDay(zone).toInstant().toEpochMilli()
+    val to = (if (year == 0) first.plusWeeks(1) else first.plusYears(1)).atStartOfDay(zone).toInstant().toEpochMilli()
 
     class Sum(var count: Int = 0, var ms: Long = 0)
 
-    val months = IntArray(12)
+    val months = IntArray(if (year == 0) 7 else 12)
     val days = HashSet<Long>()
     fun add(sum: Sum, at: Long, done: Boolean, ms: Long) {
         val d = day(at)
@@ -161,7 +167,7 @@ private suspend fun loadWrapped(year: Int): Wrapped = withContext(Dispatchers.IO
         sum.ms += ms
         if (done) {
             sum.count++
-            months[d.monthValue - 1]++
+            months[if (year == 0) d.dayOfWeek.value - 1 else d.monthValue - 1]++
         }
     }
 
@@ -238,7 +244,7 @@ private suspend fun wrappedPicture(context: Context, w: Wrapped, hidden: Set<Str
 
     canvas.drawColor(colors.background.toArgb())
     text("Tachiyomi Web", pad, 100f, full, 34f, colors.primary, medium)
-    text("My ${w.year}", pad, 200f, full, 96f, colors.onSurface, bold)
+    text("My ${w.name}", pad, 200f, full, 96f, colors.onSurface, bold)
 
     val stats = buildList {
         if (w.chapters > 0 || w.episodes == 0) add("%,d".format(w.chapters) to if (w.chapters == 1) "chapter read" else "chapters read")
@@ -299,7 +305,7 @@ private suspend fun wrappedPicture(context: Context, w: Wrapped, hidden: Set<Str
     bitmap
 }
 
-class WrappedScreen : Screen() {
+class WrappedScreen(private val week: Boolean = false) : Screen() {
 
     @Composable
     override fun Content() {
@@ -308,8 +314,8 @@ class WrappedScreen : Screen() {
         val scope = rememberCoroutineScope()
         val social by TwSocial.state.collectAsState()
         val colors = MaterialTheme.colorScheme
-        var year by rememberSaveable { mutableIntStateOf(LocalDate.now().year) }
-        var years by remember { mutableStateOf(listOf(year)) }
+        var year by rememberSaveable { mutableIntStateOf(if (week) 0 else LocalDate.now().year) }
+        var years by remember { mutableStateOf(listOf(LocalDate.now().year)) }
         var data by remember { mutableStateOf<Wrapped?>(null) }
         var error by remember { mutableStateOf<String?>(null) }
         // series left out of the picture (others see it)
@@ -346,13 +352,11 @@ class WrappedScreen : Screen() {
         }
 
         Scaffold(
-            topBar = { AppBar(title = "Your $year", navigateUp = navigator::pop, scrollBehavior = it) },
+            topBar = { AppBar(title = "Your ${nameOf(year)}", navigateUp = navigator::pop, scrollBehavior = it) },
         ) { padding ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(vertical = 8.dp)) {
-                if (years.size > 1) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        years.forEach { y -> FilterChip(selected = y == year, onClick = { year = y }, label = { Text("$y") }) }
-                    }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (listOf(0) + years).forEach { y -> FilterChip(selected = y == year, onClick = { year = y }, label = { Text(if (y == 0) "This week" else "$y") }) }
                 }
                 val d = data
                 if (d == null || d.empty) {
@@ -360,7 +364,7 @@ class WrappedScreen : Screen() {
                         when {
                             error != null -> Text(error!!)
                             d == null -> CircularProgressIndicator()
-                            else -> Text("Nothing read or watched in $year yet", color = colors.onSurfaceVariant)
+                            else -> Text("Nothing read or watched ${if (year == 0) "this week" else "in $year"} yet", color = colors.onSurfaceVariant)
                         }
                     }
                     return@Column
@@ -385,10 +389,12 @@ class WrappedScreen : Screen() {
                         }
                     }
                 }
-                Months(d.months)
+                // Monday first
+                val names = DateFormatSymbols.getInstance().run { if (d.year == 0) weekdays.drop(2) + weekdays[1] else months.toList() }
+                Months(d.months, names)
                 val busiest = d.months.indexOf(d.months.max())
                 Note(
-                    "Your busiest month was ${DateFormatSymbols.getInstance().months[busiest]}." +
+                    "Your busiest ${if (d.year == 0) "day" else "month"} was ${names[busiest]}." +
                         if (d.genres.isNotEmpty()) " Your top genres: ${d.genres.joinToString(", ")}." else "",
                 )
                 val toggle: (String) -> Unit = { hidden = if (it in hidden) hidden - it else hidden + it }
@@ -403,30 +409,30 @@ class WrappedScreen : Screen() {
                     contentAlignment = Alignment.Center,
                 ) {
                     val b = picture
-                    if (b != null) Image(b.asImageBitmap(), contentDescription = "Your $year as a picture", Modifier.fillMaxSize()) else CircularProgressIndicator()
+                    if (b != null) Image(b.asImageBitmap(), contentDescription = "Your ${d.name} as a picture", Modifier.fillMaxSize()) else CircularProgressIndicator()
                 }
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = picture != null, onClick = {
                         val b = picture ?: return@OutlinedButton
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             scope.launch {
-                                val ok = withContext(Dispatchers.IO) { runCatching { savePicture(context, png(b), "my-$year") }.getOrDefault(false) }
+                                val ok = withContext(Dispatchers.IO) { runCatching { savePicture(context, png(b), "my-${nameOf(year)}") }.getOrDefault(false) }
                                 context.toast(if (ok) "Saved to Pictures/Tachiyomi Web" else "Couldn't save it")
                             }
                         } else {
-                            createDoc.launch("my-$year.png")
+                            createDoc.launch("my-${nameOf(year)}.png")
                         }
                     }) { Text("Save") }
                     if (TwSocial.enabled && social.available) {
                         Button(enabled = picture != null, onClick = { sharing = true }) { Text("Send in Social") }
                     }
                 }
-                Note("From the history on this phone. Each chapter or episode counts once, in the year you last opened it.")
+                Note("From the history on this phone. Each chapter or episode counts once, when you last opened it.")
             }
         }
         val b = picture
         if (sharing && b != null) {
-            SocialPeopleDialog("Send your $year", "Send", withNote = true, everyone = true, notePlaceholder = "Add a message (optional)", onDismiss = { sharing = false }) { to, note ->
+            SocialPeopleDialog("Send your ${nameOf(year)}", "Send", withNote = true, everyone = true, notePlaceholder = "Add a message (optional)", onDismiss = { sharing = false }) { to, note ->
                 val bytes = withContext(Dispatchers.Default) { png(b) }
                 // a picture belongs to one conversation, so each gets its own
                 for (id in to) TwSocial.sendMessage(id, note.trim(), TwSocial.uploadImage(bytes))
@@ -445,14 +451,13 @@ class WrappedScreen : Screen() {
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
 
-    /** Chapters and episodes together, per month. */
+    /** Chapters and episodes together, per month (or day of the week). */
     @Composable
-    private fun Months(months: List<Int>) {
-        val names = remember { DateFormatSymbols.getInstance().shortMonths }
+    private fun Months(months: List<Int>, names: List<String>) {
         val max = maxOf(1, months.max())
         Row(
             Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp).height(120.dp)
-                .semantics { contentDescription = "Chapters and episodes per month: " + months.mapIndexed { i, n -> "${names[i]} $n" }.joinToString() },
+                .semantics { contentDescription = "Chapters and episodes: " + months.mapIndexed { i, n -> "${names[i]} $n" }.joinToString() },
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             months.forEachIndexed { i, n ->

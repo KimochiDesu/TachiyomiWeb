@@ -580,6 +580,19 @@ class MainActivity : BaseActivity() {
                 }
                 null
             }
+            // Tachiyomi Web: news of what you follow (TwSocialNotifier): the website's address of the page that has it
+            INTENT_PAGE -> {
+                val page = intent.getStringExtra(eu.kanade.tachiyomi.data.anime.TwSocialNotifier.EXTRA_PAGE).orEmpty()
+                navigator.popUntilRoot()
+                navigator.push(
+                    when {
+                        page.startsWith("/more/authors") -> eu.kanade.tachiyomi.ui.more.AuthorsScreen()
+                        page.startsWith("/more/sequels") -> eu.kanade.tachiyomi.ui.more.SequelsScreen(adapted = "list=anime" in page)
+                        else -> eu.kanade.tachiyomi.ui.anime.SeasonScreen(reminders = true)
+                    },
+                )
+                null
+            }
             else -> return false
         }
 
@@ -604,6 +617,7 @@ class MainActivity : BaseActivity() {
     companion object {
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
         const val INTENT_SOCIAL = "cloud.k1mochi.tachiyomiweb.SOCIAL"
+        const val INTENT_PAGE = "cloud.k1mochi.tachiyomiweb.PAGE"
         const val INTENT_ANIME = "cloud.k1mochi.tachiyomiweb.ANIME"
         const val INTENT_SEARCH_QUERY = "query"
         const val INTENT_SEARCH_FILTER = "filter"

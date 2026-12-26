@@ -33,6 +33,8 @@ import app.cash.sqldelight.async.coroutines.awaitAsList
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.tachiyomi.data.anime.AnimeLibrary
+import eu.kanade.tachiyomi.data.anime.TwDays
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tachiyomi.data.Database
@@ -45,6 +47,7 @@ import java.util.TimeZone
 
 private const val DAY = 86_400_000L
 private const val WEEKS = 12
+private const val GENRES = 8
 
 private class TwStats(
     val streak: Int,
@@ -54,6 +57,9 @@ private class TwStats(
     val animeInLibrary: Int,
     val episodesWatched: Int,
     val watchMillis: Long,
+    /** the most read and watched first */
+    val genres: List<Pair<String, Int>>,
+    val habits: TwDays.Habits,
 )
 
 private fun dayOf(t: Long) = Math.floorDiv(t + TimeZone.getDefault().getOffset(t), DAY)
@@ -98,11 +104,21 @@ private suspend fun loadTwStats(): TwStats = withContext(Dispatchers.IO) {
         while (x + n in days) n++
         longest = maxOf(longest, n)
     }
+    val shown = TwNsfw.now()
+    val getManga = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>()
+    val mangaGenres = Injekt.get<Database>().historyQueries.getReadBetween(java.util.Date(1), java.util.Date(Long.MAX_VALUE)).awaitAsList()
+        .filter { it.read }.groupingBy { it.manga_id }.eachCount()
+        .mapNotNull { (id, n) -> getManga.await(id)?.takeIf { shown.manga(id, it.source) }?.genre?.let { it to n } }
+    val seen = AnimeLibrary.shownHistory().groupBy { it.animeId }.mapNotNull { (id, h) ->
+        val done = db.episodes(id).filter { it.seen }.map { it.id }.toSet()
+        db.anime(id)?.let { it.genres to h.count { x -> x.episodeId in done } }
+    }
     TwStats(
         streak, longest, (0 until WEEKS).map { chapters[it] to eps[it] },
         library.size,
         episodes.count { it.seen },
         (episodes.sumOf { if (it.seen) it.totalSeconds.takeIf { s -> s > 0 } ?: it.lastSecondSeen else it.lastSecondSeen } * 1000).toLong(),
+        TwDays.byGenre(mangaGenres + seen), TwDays.habits(read + watched),
     )
 }
 
@@ -119,17 +135,17 @@ internal fun durationText(ms: Long): String {
 }
 
 fun LazyListScope.TwStatsSections() {
-    item(key = "tw-wrapped") {
+    for (week in listOf(false, true)) item(key = "tw-wrapped $week") {
         val navigator = LocalNavigator.currentOrThrow
         ElevatedCard(
-            onClick = { navigator.push(WrappedScreen()) },
+            onClick = { navigator.push(WrappedScreen(week)) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             shape = MaterialTheme.shapes.extraLarge,
         ) {
             Column(Modifier.padding(16.dp)) {
-                Text("Your ${java.time.LocalDate.now().year}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Your ${if (week) "week" else java.time.LocalDate.now().year}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Your year of reading and watching, with a picture to share",
+                    if (week) "What you read and watched since Monday" else "Your year of reading and watching, with a picture to share",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -159,7 +175,51 @@ fun LazyListScope.TwStatsSections() {
                     Item(durationText(s.watchMillis), "Watch time")
                 }
             }
+            if (s.genres.isNotEmpty()) {
+                Card("Mostly ${s.genres.first().first}") {
+                    val most = s.genres.first().second
+                    s.genres.take(GENRES).forEach { (name, n) ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(name, Modifier.weight(0.38f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            Box(Modifier.weight(0.47f).height(10.dp)) {
+                                Box(Modifier.fillMaxWidth((n.toFloat() / most).coerceAtLeast(0.02f)).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.primary))
+                            }
+                            Text("$n", Modifier.weight(0.15f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text("Chapters and episodes; a series counts in each of its genres.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            s.habits.best?.let { (day, n) ->
+                val names = java.time.format.TextStyle.FULL
+                val locale = java.util.Locale.getDefault()
+                fun weekday(i: Int, style: java.time.format.TextStyle = names) = java.time.DayOfWeek.of(i + 1).getDisplayName(style, locale)
+                val clock = java.time.format.DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "j"), locale)
+                fun hour(i: Int) = java.time.LocalTime.of(i, 0).format(clock)
+                Card("When you read and watch") {
+                    Text("Mostly around ${hour(s.habits.hour)}, and on a ${weekday(s.habits.weekday)}.", style = MaterialTheme.typography.titleMedium)
+                    Bars(s.habits.hours, "By hour: ") { if (it % 6 == 0) hour(it) else "" }
+                    Bars(s.habits.weekdays, "By weekday: ") { weekday(it, java.time.format.TextStyle.SHORT) }
+                    Text(
+                        "Your busiest day was ${day.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))}: $n chapters and episodes.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
+    }
+}
+
+/** A bar for each, with a word under those that have one. */
+@Composable
+private fun Bars(list: List<Int>, about: String, name: (Int) -> String) {
+    val max = maxOf(1, list.max())
+    Column(Modifier.semantics(mergeDescendants = true) { contentDescription = about + list.mapIndexed { i, n -> "${name(i)} $n" }.joinToString() }) {
+        Row(Modifier.fillMaxWidth().height(64.dp), Arrangement.spacedBy(3.dp), Alignment.Bottom) {
+            list.forEach { n -> Box(Modifier.weight(1f).fillMaxHeight((n.toFloat() / max).coerceAtLeast(0.02f)).clip(RoundedCornerShape(3.dp)).background(if (n == max) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))) }
+        }
+        val words = list.indices.filter { name(it).isNotEmpty() }
+        Row(Modifier.fillMaxWidth()) { words.forEach { Text(name(it), Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = if (words.size == list.size) TextAlign.Center else TextAlign.Start) } }
     }
 }
 

@@ -121,6 +121,7 @@ data object MoreTab : Tab {
             onClickAccount = { navigator.push(TachiyomiWebAccountScreen()) },
             onClickSocial = { navigator.push(eu.kanade.tachiyomi.ui.anime.SocialScreen()) },
             onClickToday = { navigator.push(TodayScreen()) },
+            open = { navigator.push(it) },
             onClickReport = { navigator.push(ReportProblemScreen()) },
         )
     }

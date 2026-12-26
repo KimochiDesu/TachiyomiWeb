@@ -9,7 +9,8 @@
 // push: [subscriptions] }. The same subscriptions also get Social's notifications (server/social.mjs) unless social is false.
 // The server's VAPID keys (for web push) are made once in SYNC_DATA/vapid.json.
 //
-//   GET  /__account/updates            { enabled, hours, months, skipCompleted, social, lastRun, lastResult, running, pushKey, pushCount }
+//   GET  /__account/updates            { enabled, hours, months, skipCompleted, social, lastRun, lastResult, running, pushKey, pushCount,
+//                                      news: [{ at, title, body, url, tag }] }  news: for the app, which has no web push
 //   POST /__account/updates            { enabled?, hours?, months?, skipCompleted?, social?, quiet? }   change them
 //                                      quiet: { from: '22:00', to: '07:00', zone } or null: nothing is sent in those hours;
 //                                      one summary goes out when they end (kept meanwhile as held)
@@ -392,10 +393,18 @@ export async function releaseHeld() {
   }
 }
 
+/** What the Android app hears about in its own check (TwSocialNotifier): it has no web push. Social has its own way. */
+const FOR_APP = ['airing', 'sequels', 'authors'];
+const MAX_NEWS = 20;
 /** A notification to every device of an account that signed up for them (Social's, in server/social.mjs). */
 export async function pushToAccount(name, message, pref = 'social') {
-  const prefs = readPrefs(name);
-  return prefs[pref] === false ? 0 : tell(name, prefs, message);
+  let prefs = readPrefs(name);
+  if (prefs[pref] === false) return 0;
+  if (FOR_APP.includes(pref)) {
+    const { title, body, url, tag } = message;
+    prefs = updatePrefs(name, { news: [...(prefs.news ?? []).filter((n) => n.tag !== tag), { at: Date.now(), title, body, url, tag }].slice(-MAX_NEWS) });
+  }
+  return tell(name, prefs, message);
 }
 
 // ---------- HTTP ----------
@@ -427,6 +436,7 @@ function status(name) {
     skipCompleted: p.skipCompleted,
     social: p.social !== false,
     quiet: p.quiet ?? null,
+    news: isQuiet(p.quiet) ? [] : (p.news ?? []),
     lastRun: p.lastRun ?? 0,
     lastResult: p.lastResult ?? null,
     running: !!running,

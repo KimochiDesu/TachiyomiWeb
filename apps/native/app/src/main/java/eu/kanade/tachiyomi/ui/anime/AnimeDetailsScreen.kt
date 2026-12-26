@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.LowPriority
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RemoveDone
 import androidx.compose.material.icons.outlined.SelectAll
@@ -148,6 +149,9 @@ class AnimeDetailsScreen(private val animeId: String) : Screen() {
         val anime = pair?.first
         val episodes = pair?.second?.let { AnimeLibrary.sortEpisodes(it, anime?.episodeOrder) }.orEmpty()
         val next = AnimeLibrary.nextEpisode(episodes)
+        val marks by androidx.compose.runtime.produceState<eu.kanade.tachiyomi.data.anime.TwAniList.Marks?>(null, anime?.title) {
+            value = anime?.title?.let { eu.kanade.tachiyomi.data.anime.TwAniList.marks(it) }
+        }
 
         Scaffold(
             topBar = {
@@ -214,6 +218,16 @@ class AnimeDetailsScreen(private val animeId: String) : Screen() {
                                         },
                                     )
                                     if (anime.favorite == 1) {
+                                        rememberUpNext("anime", anime.source, anime.url)?.let { (label, flip) ->
+                                            androidx.compose.material3.DropdownMenuItem(
+                                                text = { Text(label) },
+                                                leadingIcon = { Icon(Icons.Outlined.LowPriority, contentDescription = null) },
+                                                onClick = {
+                                                    menu = false
+                                                    flip()
+                                                },
+                                            )
+                                        }
                                         androidx.compose.material3.DropdownMenuItem(
                                             text = { Text("Migrate to another source") },
                                             leadingIcon = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
@@ -356,6 +370,11 @@ class AnimeDetailsScreen(private val animeId: String) : Screen() {
                                     }
                                 },
                                 onLongClick = { selected = if (ep.id in selected) selected - ep.id else selected + ep.id },
+                                mark = when {
+                                    ep.fillermark == true || marks?.filler?.contains(ep.episodeNumber) == true -> "Filler"
+                                    marks?.recap?.contains(ep.episodeNumber) == true -> "Recap"
+                                    else -> null
+                                },
                                 trailing = { if (selected.isEmpty()) EpisodeDownloadButton(anime, ep, downloads[ep.id]) },
                             )
                         }
@@ -409,7 +428,7 @@ private fun SectionTitle(text: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodeRow(ep: EpisodeRec, date: String?, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, trailing: @Composable () -> Unit = {}) {
+private fun EpisodeRow(ep: EpisodeRec, date: String?, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, mark: String?, trailing: @Composable () -> Unit = {}) {
     val dim = ep.seen && !selected
     Column(
         Modifier
@@ -437,7 +456,7 @@ private fun EpisodeRow(ep: EpisodeRec, date: String?, selected: Boolean, onClick
         val sub = listOfNotNull(
             date,
             ep.scanlator?.takeIf { it.isNotBlank() },
-            if (ep.fillermark == true) "Filler" else null,
+            mark,
             if (!ep.seen && ep.lastSecondSeen > 0) "Stopped at ${AnimeLibrary.formatSeconds(ep.lastSecondSeen)}" else null,
         ).joinToString(" · ")
         if (sub.isNotEmpty()) {

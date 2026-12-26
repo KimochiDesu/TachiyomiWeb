@@ -13,11 +13,12 @@ import android.util.Rational
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,27 +27,33 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BrightnessMedium
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -58,15 +65,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,14 +105,14 @@ import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.anime.AniSkip
 import eu.kanade.tachiyomi.data.anime.AnimeDownloads
-import eu.kanade.tachiyomi.data.anime.TwSocial
-import android.widget.Toast
 import eu.kanade.tachiyomi.data.anime.AnimeLibrary
 import eu.kanade.tachiyomi.data.anime.AnimePicks
 import eu.kanade.tachiyomi.data.anime.AnimeRec
 import eu.kanade.tachiyomi.data.anime.AnimeSources
 import eu.kanade.tachiyomi.data.anime.AnimeVideos
 import eu.kanade.tachiyomi.data.anime.EpisodeRec
+import eu.kanade.tachiyomi.data.anime.TwCast
+import eu.kanade.tachiyomi.data.anime.TwSocial
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import kotlinx.coroutines.Job
@@ -172,6 +183,10 @@ class AnimePlayerActivity : BaseActivity() {
     private var partyId: String? = null
     private val party = mutableStateOf<TwSocial.Party?>(null)
     private val showInvite = mutableStateOf(false)
+    private val showCast = mutableStateOf(false)
+
+    /** This episode plays on a TV ([TwCast]): the phone only controls it. */
+    private val onTv get() = TwCast.state.value?.episode?.id.let { it != null && it == episode.value?.id }
     private var invited = emptySet<String>()
     private fun askInvite(people: Array<String>) {
         invited = people.toSet()
@@ -417,6 +432,25 @@ class AnimePlayerActivity : BaseActivity() {
         open(intent.getStringExtra(EXTRA_EPISODE))
         partyId?.let(::joinParty)
         lifecycleScope.launch {
+            // back from the TV: the phone goes on from there when you press play
+            var was: TwCast.State? = null
+            TwCast.state.collect { now ->
+                val s = was
+                was = now
+                if (now == null && s != null && s.episode.id == episode.value?.id && !s.ended && s.now() > 0) {
+                    resumeAt = (s.now() * 1000).toLong()
+                    player.seekTo(resumeAt)
+                }
+            }
+        }
+        lifecycleScope.launch {
+            TwCast.error.collect { why ->
+                if (why == null) return@collect
+                Toast.makeText(this@AnimePlayerActivity, why, Toast.LENGTH_LONG).show()
+                TwCast.error.value = null
+            }
+        }
+        lifecycleScope.launch {
             while (isActive) {
                 delay(1000)
                 position.value = player.currentPosition
@@ -608,7 +642,7 @@ class AnimePlayerActivity : BaseActivity() {
                 player.setMediaSource(mediaSource(s, v))
                 player.prepare()
                 if (keep > 0) player.seekTo(keep)
-                player.playWhenReady = partyId == null // in a watch party, the party says when to play
+                player.playWhenReady = partyId == null && !onTv // in a watch party, the party says when to play
                 // nothing within 30 s counts as not working
                 startTimeout = lifecycleScope.launch {
                     delay(30_000)
@@ -632,7 +666,7 @@ class AnimePlayerActivity : BaseActivity() {
         player.setMediaSource(item)
         player.prepare()
         if (resumeAt > 0) player.seekTo(resumeAt)
-        player.playWhenReady = partyId == null
+        player.playWhenReady = partyId == null && !onTv
     }
 
     /** The video didn't play: try the next server (or quality) not tried yet, unless you picked it yourself. */
@@ -799,7 +833,7 @@ class AnimePlayerActivity : BaseActivity() {
 
     private fun save(ended: Boolean = false) {
         val ep = episode.value ?: return
-        if (current.value == null) return
+        if (current.value == null || onTv) return
         if (loading.value && player.currentPosition < 1000) return
         val total = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         val at = if (ended) total else player.currentPosition
@@ -854,6 +888,112 @@ class AnimePlayerActivity : BaseActivity() {
         }
     }
 
+    /** Plays this episode, or [ep], on [tv] from where it is here; the phone's own player waits. */
+    private suspend fun castTo(tv: TwCast.Tv, ep: EpisodeRec? = null) {
+        val a = anime ?: return
+        val to = ep ?: episode.value ?: return
+        save()
+        player.pause()
+        val from = if (ep == null) player.currentPosition / 1000.0 else 0.0
+        TwCast.play(tv, a, to, currentServer.value, current.value?.let(AnimeVideos::label), from)
+        if (ep != null) open(ep.id)
+    }
+
+    @Composable
+    private fun CastDialog() {
+        val tvs by androidx.compose.runtime.produceState<List<TwCast.Tv>?>(null) {
+            runCatching { TwCast.tvs(this@AnimePlayerActivity).collect { value = it } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else value = emptyList() }
+        }
+        var going by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+        var why by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        AlertDialog(
+            onDismissRequest = { showCast.value = false },
+            confirmButton = { TextButton(onClick = { showCast.value = false }) { Text("Close") } },
+            title = { Text("Play on a TV") },
+            text = {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    tvs.orEmpty().forEach { tv ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable(enabled = going == null) {
+                                going = tv.id
+                                why = null
+                                scope.launch {
+                                    runCatching { castTo(tv) }.onSuccess { showCast.value = false }.onFailure { why = it.message ?: "Couldn't play it there" }
+                                    going = null
+                                }
+                            }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Tv, contentDescription = null)
+                            Text(tv.name, Modifier.weight(1f).padding(horizontal = 12.dp))
+                            if (going == tv.id) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                    if (tvs.isNullOrEmpty()) Text("Looking for a Chromecast or a TV with Google Cast on this Wi-Fi…")
+                    why?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error) }
+                    Text("The TV gets the video from your server, which needs this anime's extension too.", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+        )
+    }
+
+    /** What the TV plays, and its controls, instead of the video. */
+    @Composable
+    private fun CastControls(s: TwCast.State) {
+        val white = androidx.compose.ui.graphics.Color.White
+        var held by androidx.compose.runtime.remember { mutableStateOf<Float?>(null) }
+        val now by androidx.compose.runtime.produceState(s.now(), s) {
+            while (true) {
+                value = s.now()
+                delay(500)
+            }
+        }
+        val after = androidx.compose.runtime.remember(s.episode.id) { next() }
+        var going by androidx.compose.runtime.remember { mutableStateOf(false) }
+        Column(
+            // the taps are for these, not for the video under them
+            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).pointerInput(Unit) { detectTapGestures { } }.safeDrawingPadding().padding(start = 32.dp, end = 32.dp, top = 56.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        ) {
+            Icon(Icons.Filled.CastConnected, contentDescription = null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(if (s.ended) "Finished on ${s.tv.name}" else if (s.loading) "Loading on ${s.tv.name}" else "Playing on ${s.tv.name}", color = white, style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.widthIn(max = 620.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(AnimeLibrary.formatSeconds(held?.toDouble() ?: now), color = white)
+                androidx.compose.material3.Slider(
+                    value = held ?: now.toFloat(), onValueChange = { held = it }, valueRange = 0f..s.duration.coerceAtLeast(1.0).toFloat(), enabled = s.duration > 0,
+                    onValueChangeFinished = {
+                        held?.let { TwCast.seek(it.toDouble()) }
+                        held = null
+                    },
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "Where it is" },
+                )
+                Text(AnimeLibrary.formatSeconds(s.duration), color = white)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                IconButton(onClick = { TwCast.seek((s.now() - 10).coerceAtLeast(0.0)) }) { Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds", tint = white) }
+                FilledTonalButton(enabled = !s.ended, onClick = { if (s.paused) TwCast.resume() else TwCast.pause() }) { Text(if (s.paused) "Play" else "Pause") }
+                IconButton(onClick = { TwCast.seek(s.now() + 10) }) { Icon(Icons.Filled.Forward10, contentDescription = "Forward 10 seconds", tint = white) }
+                if (after != null) {
+                    IconButton(enabled = !going, onClick = {
+                        going = true
+                        lifecycleScope.launch {
+                            runCatching { castTo(s.tv, after) }.onFailure { Toast.makeText(this@AnimePlayerActivity, it.message, Toast.LENGTH_LONG).show() }
+                            going = false
+                        }
+                    }) { Icon(Icons.Filled.SkipNext, contentDescription = "Next episode", tint = white) }
+                }
+                TextButton(onClick = TwCast::stop) { Text("Stop") }
+            }
+            Row(Modifier.widthIn(max = 320.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = white)
+                var level by androidx.compose.runtime.remember(s.volume) { mutableStateOf(s.volume.toFloat()) }
+                androidx.compose.material3.Slider(level, { level = it }, onValueChangeFinished = { TwCast.volume(level.toDouble()) }, modifier = Modifier.weight(1f).semantics { contentDescription = "The TV's volume" })
+            }
+        }
+    }
+
     /** The episode after this one (the source lists newest first). */
     private fun next(): EpisodeRec? {
         val ep = episode.value ?: return null
@@ -893,8 +1033,11 @@ class AnimePlayerActivity : BaseActivity() {
         val msg by message
         val busy by loading
         BackHandler { finish() }
+        val tv by TwCast.state.collectAsState()
+        val casting = tv?.takeIf { it.episode.id == ep?.id }
         Box(Modifier.fillMaxSize()) {
-            if (visible || msg != null) {
+            casting?.let { CastControls(it) }
+            if (visible || msg != null || casting != null) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -935,6 +1078,12 @@ class AnimePlayerActivity : BaseActivity() {
                     IconButton(onClick = { showSubStyle.value = true }) {
                         Icon(Icons.Filled.ClosedCaption, contentDescription = "Subtitle style", tint = androidx.compose.ui.graphics.Color.White)
                     }
+                    // in a watch party, everyone's player moves together: a TV's can't
+                    if (partyId == null && eu.kanade.tachiyomi.data.anime.AnimeSync.enabled) {
+                        IconButton(onClick = { showCast.value = true }) {
+                            Icon(if (tv != null) Icons.Filled.CastConnected else Icons.Filled.Cast, contentDescription = "Play on a TV", tint = if (tv != null) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.White)
+                        }
+                    }
                     IconButton(onClick = { showServers.value = true }) {
                         Icon(Icons.Filled.Dns, contentDescription = "Servers and quality", tint = androidx.compose.ui.graphics.Color.White)
                     }
@@ -953,7 +1102,7 @@ class AnimePlayerActivity : BaseActivity() {
                             }
                         }
                     }
-                    if (next() != null) {
+                    if (next() != null && casting == null) {
                         IconButton(onClick = { save(); next()?.let { open(it.id) } }) {
                             Icon(Icons.Filled.SkipNext, contentDescription = "Next episode", tint = androidx.compose.ui.graphics.Color.White)
                         }
@@ -980,8 +1129,8 @@ class AnimePlayerActivity : BaseActivity() {
                 }
             }
             hint.value?.let { GestureHint(it) }
-            SkipButton(Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 16.dp, bottom = 96.dp))
-            if (busy && msg == null) {
+            if (casting == null) SkipButton(Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 16.dp, bottom = 96.dp))
+            if (busy && msg == null && casting == null) {
                 Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(Modifier.size(48.dp), color = androidx.compose.ui.graphics.Color.White)
                     note.value?.let {
@@ -990,7 +1139,7 @@ class AnimePlayerActivity : BaseActivity() {
                     }
                 }
             }
-            if (msg != null) {
+            if (msg != null && casting == null) {
                 Column(
                     Modifier.align(Alignment.Center).padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1012,6 +1161,7 @@ class AnimePlayerActivity : BaseActivity() {
             }
         }
         if (showServers.value) ServersDialog()
+        if (showCast.value) CastDialog()
         if (showFindSource.value) {
             val a = anime
             val ep = episode.value

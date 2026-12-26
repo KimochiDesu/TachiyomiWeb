@@ -25,9 +25,14 @@ test('the app token', async () => {
   const ask = (path, t = token, method = 'GET') =>
     fetch(`http://127.0.0.1:${server.address().port}${path}`, { method, redirect: 'manual', headers: { 'X-API-Token': t } }).then(async (r) => (r.status === 200 && (await r.text()) === 'in as ann'));
   for (const path of ['/__social', '/__social/state', '/sync', '/__anilist/airing', '/__anilist/series?kind=anime&title=x']) assert.equal(await ask(path), true, path);
-  for (const path of ['/ext/extensions', '/proxy?url=x', '/__anilistx', '/__reminders']) assert.equal(await ask(path), false, path);
+  for (const path of ['/ext/extensions', '/proxy?url=x', '/__anilistx', '/__remindersx']) assert.equal(await ask(path), false, path);
   assert.equal(await ask('/__anilist/airing', token, 'POST'), false);
   assert.equal(await ask('/__anilist/airing', 'not a token'), false);
+  for (const p of ['/__follows', '/__sequels', '/__reminders', '/__admin/overview']) assert.equal(await ask(p), true, p);
+  // an episode's videos for a TV, not the rest of the extensions
+  assert.equal(await ask('/ext/anime/12/play', token, 'POST'), true);
+  assert.equal(await ask('/ext/anime/12/stream'), false);
+  assert.equal(await ask('/ext/anime/12/preferences', token, 'POST'), false);
 });
 
 test('browsers are listed, and can be signed out', async () => {

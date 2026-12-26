@@ -530,7 +530,7 @@ private fun MangaScreenSmallImpl(
                             // SY <--
                         )
                         // Tachiyomi Web: its trailer and characters
-                        if (state.source !is StubSource) eu.kanade.tachiyomi.ui.anime.SeriesExtras(anime = false, state.manga.ogTitle)
+                        eu.kanade.tachiyomi.ui.anime.SeriesExtras(anime = false, state.manga.ogTitle, state.manga.author)
                     }
 
                     // SY -->
@@ -825,7 +825,7 @@ fun MangaScreenLargeImpl(
                             // SY <--
                         )
                         // Tachiyomi Web: its trailer and characters
-                        if (state.source !is StubSource) eu.kanade.tachiyomi.ui.anime.SeriesExtras(anime = false, state.manga.ogTitle)
+                        eu.kanade.tachiyomi.ui.anime.SeriesExtras(anime = false, state.manga.ogTitle, state.manga.author)
                         // SY -->
                         if (!state.showRecommendationsInOverflow || state.showMergeWithAnother) {
                             MangaInfoButtons(

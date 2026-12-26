@@ -171,6 +171,9 @@ fun MangaInfoBox(
     }
 }
 
+/** Tachiyomi Web: Add to Up next (or take it off) in the menu: its text and what it does; null when it can't be. */
+val LocalUpNext = androidx.compose.runtime.compositionLocalOf<Pair<String, () -> Unit>?> { null }
+
 /** Tachiyomi Web: the comments people on your server wrote about this series: the button's text and what it opens. */
 val LocalSeriesComments = androidx.compose.runtime.compositionLocalOf<Pair<String, () -> Unit>?> { null }
 

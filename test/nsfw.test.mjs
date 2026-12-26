@@ -14,11 +14,13 @@ writeFileSync(process.env.USERS_FILE, JSON.stringify({ users }));
 registerHooks({ load: (url, ctx, next) => (url.endsWith('/server/runner.mjs') ? { format: 'module', shortCircuit: true, source: `export const safeSources = async () => new Set(['1']); export const runnerCover = async () => null; export const runnerCall = async () => ({}); export const sourceNames = async () => new Map(); export const runnerInfo = () => ({}); export const recentFailures = () => []; export const whenReady = async () => true;` } : next(url, ctx)) });
 const { handleSocial } = await import('../server/social.mjs');
 const { handleNsfw, keepTags, nsfwTest } = await import('../server/nsfw.mjs');
+const { handleUpNext } = await import('../server/upnext.mjs');
 const { commitChanges, storeFor } = await import('../server/sync.mjs');
 const srv = http.createServer((req, res) => {
   req.user = users[req.headers['x-as']];
   const path = new URL(req.url, 'http://x').pathname;
   if (path === '/__account/nsfw') return void handleNsfw(req, res);
+  if (path === '/__account/upnext') return void handleUpNext(req, res);
   void handleSocial(req, res, path);
 });
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
@@ -59,4 +61,17 @@ test('open on your phone: the last one sent, once, and only your own', async () 
   assert.equal((await call('ann', 'POST', '/__social/open/take', {})).series, null);
   assert.equal((await call('bo', 'POST', '/__social/open/take', {})).series.title, 'B');
   assert.equal((await call('bo', 'POST', '/__social/open/take', {})).series, null);
+});
+
+test('up next, for the app: in your order, what is tagged NSFW apart', async () => {
+  const add = (id, fields) => ({ t: 'manga', id: `2::/${id}`, op: 'put', ts: Date.now(), full: true, fields: { id: `2::/${id}`, sourceId: '2', url: `/${id}`, title: id, favorite: 1, ...fields } });
+  commitChanges(storeFor('ann'), [add('x', { categories: [] }), add('y', { categories: [] }), add('gone', { favorite: 0 })]);
+  const put = (url, place) => call('ann', 'POST', '/__account/upnext', { kind: 'manga', sourceId: '2', url, place });
+  assert.equal((await put('/gone', 5)).status, 404);
+  assert.equal((await put('/x', -1)).status, 400);
+  await put('/x', 20);
+  assert.deepEqual((await put('/y', 10)).items.map((i) => i.title), ['y', 'x']);
+  assert.deepEqual((await call('ann', 'GET', '/__account/upnext?nsfw=1')).items, []);
+  assert.deepEqual((await put('/y', 0)).items.map((i) => i.title), ['x']);
+  assert.deepEqual((await call('bo', 'GET', '/__account/upnext')).items, []);
 });

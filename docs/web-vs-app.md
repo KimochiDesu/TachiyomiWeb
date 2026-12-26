@@ -16,7 +16,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | All pages of a chapter at once, warm light at night | Yes | The reader's own color filter |
 | Time and battery in the reader, your own shortcuts | Yes | No |
 | Data saver for manga pages | Yes | The app's own (Settings) |
-| Quick search (library, pages, settings, people) | Yes (Ctrl+K) | No |
+| Quick search (library, pages, settings, people) | Yes (Ctrl+K) | Yes (More → Search everything) |
 | Theme from your own color, series pages colored by their cover | Yes | No |
 | Save or share a page, send it in a chat | Yes | Save and share (the phone's share menu) |
 | Downloads for offline reading | Yes (in the browser) | Yes (on the phone) |
@@ -30,22 +30,25 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Recommendations (AniList, MangaUpdates, MAL) | Yes | Yes |
 | Trackers (AniList, MAL, Kitsu…) | AniList and MyAnimeList, once an admin has registered the site; also follows what you read in the app | Yes, all of them |
 | Merged entries, custom covers and info | Yes | Yes |
-| Stats | Reading and watching, streaks, the last year day by day, a year ago today | Reading and watching, streaks, the last 12 weeks, with Mihon's tracker stats |
-| Sequels of what you finished | Yes, with notifications | No |
+| Stats | Reading and watching, streaks, the last year day by day, a year ago today, genres, when you read | Reading and watching, streaks, the last 12 weeks, genres, when you read, with Mihon's tracker stats |
+| Sequels of what you finished, the anime of your manga | Yes, with notifications | Yes, with notifications (More → Sequels and anime) |
 | Anime by season, exact air times | Yes | Yes |
 | Trailers, characters and voice actors | Yes | Yes |
 | Character cards, a voice actor's other roles, birthdays today | Yes | No |
-| Watch and reading order, reminders when an episode airs | Yes | No |
-| Find by mood, everything else an author made, news when your manga gets an anime | Yes | The news, as a notification |
-| Charts (also by year, hidden gems, short and finished), made for you, reviews, everything else a studio made | Yes | No |
+| Watch and reading order, reminders when an episode airs | Yes | Yes |
+| Find by mood | Yes | No |
+| Everything else an author made, news when your manga gets an anime | Yes | Yes |
+| Reviews from AniList | Yes | Yes |
+| Charts (also by year, hidden gems, short and finished), made for you, everything else a studio made | Yes | No |
 | Recommendations for an anime | Yes | No |
-| What can I finish?, series left behind, pick for me | Yes | No |
+| What can I finish?, series left behind | Yes | No |
+| Pick for me | Yes | Yes |
 | Today (where you stopped, what's new, what comes out) | Yes | Yes (More → Today) |
 | Journal, library check-up | Yes | No |
 | List of the chapters while you read, time left in the chapter, when the next one probably comes | Yes | No |
 | Failed pages load again when the connection is back | Yes | No |
 | Talk about a chapter at its end | Yes | No (such comments show as spoilers) |
-| Go on here with what was open on another device | Yes | No |
+| Go on with what was open on another device | Yes (Go on here) | Yes (Today, and the Continue widget) |
 | Keep the next chapters on the device while you read | Yes (Settings → Downloads) | Yes (Mihon's Download ahead) |
 | Download only on Wi-Fi | In Chrome on Android | Yes |
 | Updates with one row per series | Yes | No |
@@ -55,14 +58,15 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Move double pages by one | Yes | Yes |
 | Filter the library by tags | Yes | By searching for them |
 | Letters A to Z beside the library, Undo after removing a series | Yes | No |
-| Up next, ready for a trip, what takes the space | Yes | No |
-| Blind date, compare two series, when you read | Yes | No |
+| Up next, ready for a trip | Yes | Yes (one list of Up next; the trip's chapters are downloaded on the phone) |
+| What takes the space | Yes | Mihon's own (Data and storage) |
+| Blind date, compare two series | Yes | No |
 | NSFW filter: tagged categories hidden, with a view and a history of their own | Yes | Yes |
 | Tag a whole extension as NSFW for everyone | Admins | Follows it; tag it on the website |
 | Open on your phone | Sends a series | Opens it: at once while open, else at the next start (or from a notification) |
-| Follow an author, genres you read most, Your week | Yes | No |
+| Follow an author, genres you read most, Your week | Yes | Yes |
 | Out today on the home screen | No | Yes (a widget) |
-| Errors people ran into | Admins, on the admin page | No |
+| Admin page: invite links, people and groups, problem reports, errors, failing sources, extension updates, backups | Yes | Yes (More → Admin, for admins). A whole problem report is read on the website |
 | What's new, with a tour if you want it | Yes | No |
 | Release dates as a file for your calendar app | Yes | No |
 | TV mode (remote or gamepad), a speed kept for each show | Yes | No |
@@ -84,10 +88,12 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | All the lines to search, repeat a part, louder sound and clearer voices | Yes | No |
 | Brightness, contrast and color of the picture, no black bars | Yes | No |
 | Openings and endings skipped by themselves | Yes (**Skip openings**) | Yes (a switch in the player) |
-| Phone as a remote, a glow around the video, openings and endings as songs, filler and recap marks | Yes | No |
+| Phone as a remote, openings and endings as songs, filler and recap marks | Yes | Yes |
+| A glow around the video | Yes | No |
+| Cast to a TV | Chromecast (Chrome, Edge) and AirPlay (Safari) | Chromecast. The TV gets the video from your server, which needs the anime's extension too |
 | Next episode at the credits | Yes | No |
 | When would I be done with this anime? | Yes | No |
-| Find an anime from a screenshot (trace.moe) | Yes | No |
+| Find an anime from a screenshot (trace.moe) | Yes | Yes |
 | Touch controls (brightness, volume, skip, hold for 2×) | Yes (swipes in full screen only; brightness darkens the picture), and keyboard shortcuts | Yes |
 | Downloads | No | Yes |
 | Tracking (AniList, MAL) | Yes, once set up | Yes |
@@ -123,7 +129,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Forwarding | Yes | Yes |
 | Reply and mark as read from the notification | No | Yes |
 | Bold, italic, struck out and spoilers in messages | Yes | Shows them |
-| Groups of people who see only each other and the admins | Yes (admins set them on the admin page) | Follows them; set them on the website |
+| Groups of people who see only each other and the admins | Yes (admins set them on the admin page) | Yes (More → Admin) |
 | Announcements from admins | Yes | Shows them; write them on the website |
 | @mentions in Everyone | Yes | Yes |
 | Delete your own message | Yes | Yes |

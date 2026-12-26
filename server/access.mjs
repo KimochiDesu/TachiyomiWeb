@@ -208,11 +208,17 @@ export async function checkAccess(req, res) {
     url.pathname === '/__social' || url.pathname.startsWith('/__social/') || url.pathname === '/skiptimes' ||
     // and what AniList knows about series (server/anilist.mjs)
     (req.method === 'GET' && url.pathname.startsWith('/__anilist/')) ||
+    // sequels, episode reminders and followed authors
+    ['/__sequels', '/__reminders', '/__follows'].includes(url.pathname) ||
+    // the admin page (admins only, as everything there: server/admin.mjs)
+    url.pathname.startsWith('/__admin/') ||
+    // an episode's videos, to play on a TV: the TV gets them from here (server.mjs, castRequest)
+    (req.method === 'POST' && /^\/ext\/anime\/-?\d+\/(videos|hoster|play)$/.test(url.pathname)) ||
     // and problem reports (server/problems.mjs)
     (req.method === 'POST' && url.pathname === '/__problem'))) {
     // the Android app's token (server/syncyomi.mjs) works for the account settings, covers (for those its
     // phone can't load: a source it doesn't have, a site that turns phones away), the anime sync, Social, skip
-    // times, AniList and problem reports, nothing else
+    // times, AniList and what comes from it, the admin page, videos for a TV and problem reports, nothing else
     user = userForAppToken(String(req.headers['x-api-token']));
   } else {
     const header = req.headers.authorization ?? '';

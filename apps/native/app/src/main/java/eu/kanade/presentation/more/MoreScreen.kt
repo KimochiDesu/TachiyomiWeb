@@ -16,6 +16,13 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.LowPriority
+import androidx.compose.material.icons.outlined.Luggage
+import androidx.compose.material.icons.outlined.NextPlan
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SettingsRemote
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.HorizontalDivider
@@ -38,7 +45,15 @@ import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebAccountApi
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.tachiyomi.R
+import cafe.adriel.voyager.core.screen.Screen
+import eu.kanade.tachiyomi.ui.more.AdminScreen
+import eu.kanade.tachiyomi.ui.more.AuthorsScreen
 import eu.kanade.tachiyomi.ui.more.DownloadQueueState
+import eu.kanade.tachiyomi.ui.more.QuickSearchScreen
+import eu.kanade.tachiyomi.ui.more.RemoteScreen
+import eu.kanade.tachiyomi.ui.more.SequelsScreen
+import eu.kanade.tachiyomi.ui.more.TripScreen
+import eu.kanade.tachiyomi.ui.more.UpNextScreen
 import tachiyomi.core.common.Constants
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
@@ -76,6 +91,7 @@ fun MoreScreen(
     onClickSocial: () -> Unit = {},
     onClickReport: () -> Unit = {},
     onClickToday: () -> Unit = {},
+    open: (Screen) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
 
@@ -167,6 +183,20 @@ fun MoreScreen(
                     onPreferenceClick = onClickToday,
                 )
             }
+
+            fun page(title: String, subtitle: String?, icon: ImageVector, screen: () -> Screen) = item(key = title) {
+                TextPreferenceWidget(title = title, subtitle = subtitle, icon = icon, onPreferenceClick = { open(screen()) })
+            }
+            page("Search everything", "Your library, people and every page of the app", Icons.Outlined.Search) { QuickSearchScreen() }
+            if (syncAccount.isNotEmpty()) {
+                page("Up next", "What you want to read or watch next, in your order", Icons.Outlined.LowPriority) { UpNextScreen() }
+                page("Remote", "For the player on your computer or TV", Icons.Outlined.SettingsRemote) { RemoteScreen() }
+                page("Sequels and anime", "Of what you finished and read", Icons.Outlined.NextPlan) { SequelsScreen() }
+                page("Authors you follow", null, Icons.Outlined.FavoriteBorder) { AuthorsScreen() }
+            }
+            page("Ready for a trip", "Chapters for when there's no connection", Icons.Outlined.Luggage) { TripScreen() }
+            if (syncMe?.admin == true) page("Admin", "Invite links, people and your server", Icons.Outlined.AdminPanelSettings) { AdminScreen() }
+            item { HorizontalDivider() }
 
             // SY -->
             if (!showNavUpdates) {

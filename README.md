@@ -50,7 +50,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
   a removal with **Undo**, and keep what you want next in **Up next**, in your own order (More → Up next).
   Hold Shift and click to select a whole range, show **Updates** with one row per series, and pick from what you **searched
   before** in the search of all sources.
-- **Ready for a trip** (More, on the website): say how long you're away and it downloads enough chapters for that. **What
+- **Ready for a trip** (More, on the website and in the app): say how long you're away and it downloads enough chapters for that. **What
   takes the space** (Settings → Downloads) lists downloaded chapters by series, to delete what you've read.
 - **The next chapters on this device** (Settings → Downloads, on the website): while you read, the next 1 to 10 chapters are
   downloaded ahead. **Download only on Wi-Fi** makes downloads wait on mobile data (in Chrome on Android, the browser that
@@ -63,7 +63,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Open on your phone** (⋮ on a series, on the website): the app goes to that series the next time you open it, once, or
   right away if it's open. When it's closed you get a notification to tap. A phone's browser with the site open works too.
 - **What's new** (More, on the website): the news as a list, with a short tour if you want one. It never opens by itself.
-- **Quick search** on the website (Ctrl+K, or More → Search everything): your library, pages, settings and people from one
+- **Quick search** (Ctrl+K on the website; More → Search everything on both): your library, pages, settings and people from one
   box, or your sources for what you typed.
 - **Your own color**: make a whole theme from any color, and series pages take the color of their cover (Settings →
   Appearance, on the website).
@@ -74,7 +74,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Charts** (Browse, on the website): what's trending, coming soon, highest rated and best known, also of any year back to
   1960, **hidden gems** few people know, and what's **short and finished**, for manga and anime. **Made for you** picks
   from what people recommend for the series you open most, and says which of them led to it.
-- **On a series' page** on the website: **Reviews** from AniList, with the spoilers their writers marked kept covered, and
+- **On a series' page**: **Reviews** from AniList (also in the app), with the spoilers their writers marked kept covered, and
   for anime **If you liked this**, what people who liked it recommend.
 - **Blind date** (Browse, on the website): a story without its name and cover; say yes to find out what it is. **Compare two
   series** (More) puts two of them side by side.
@@ -82,17 +82,17 @@ browser on any computer, on a tablet, or for your family, each with their own li
   on one page; on the website also whose birthday it is.
 - **What can I finish?** (More, on the website): say how much time you have and see the series that fit, at your own
   reading speed. **Left behind** next to it lists what you began and stopped opening, and **Pick for me** chooses for you.
-- **Authors you follow** (More, on the website): follow an author, and hear when AniList lists something new of theirs
-  (tap an author's name on a series' page, then Follow).
+- **Authors you follow** (More, on the website and in the app): follow an author, and hear when AniList lists something new of theirs
+  (tap an author's name on a series' page, or **More by the author** in the app, then Follow).
 - **Journal** and **Library check-up** (More, on the website): what you began and finished, month by month; and which of
   your manga miss chapters, went quiet or have nothing to read, with a search on your other sources.
 - **In the player** on the website: **Lines** lists everything that's said, to search and jump to, **Repeat** plays a part
   or a line again and again, **Sound** goes up to 300% and makes quiet voices clearer (not in Safari), and **Picture**
   changes brightness, contrast and color and cuts off black bars. **Skip openings** leaves openings and endings out by
   themselves (also in the app), at the credits a button goes to the **next episode**, and **When would I be done?** in an anime's menu says when you'd finish it.
-- **Phone remote** (More → Remote, on the website): play, pause and skip what's playing in your browser on another
+- **Phone remote** (More → Remote, on the website and in the app): play, pause and skip what's playing in your browser on another
   screen. **Glow around it** (Picture) puts the video's colors softly around it, **Songs** on a show's page lists its openings
-  and endings, and episodes that are **filler or recap** say so.
+  and endings, and episodes that are **filler or recap** say so (those two also in the app).
 - **Tracking** with AniList and MyAnimeList on the website: link a series once and the chapters you read and episodes
   you watch update your list (see **Tracking** below).
 - **Release calendar** (Updates → calendar button, on the website and in the app): when each series in your library will
@@ -103,7 +103,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
   scores, studios, trailers and the next episode's time. What's in your library is marked, and the rest is one tap from a
   search in your sources. A series' own page shows its trailer, its characters and who voices them, and when the next
   episode airs. On the website, tap a character to read about them (spoilers stay covered) or a voice for their other
-  roles, see the **watch or reading order** of a series with its sequels and films, and ask to be **told when an
+  roles. On both, see the **watch or reading order** of a series with its sequels and films, and ask to be **told when an
   episode airs**, also for anime that isn't in your library. When a manga you read **gets an anime**, you hear about that too. The player
   remembers the speed of each show. The server asks AniList for the title only; a trailer loads from YouTube once you open it.
 - **Categories that fill themselves** (Edit categories → Fills itself, on the website): by genre and status, such as
@@ -114,9 +114,9 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Your year** (Statistics → Your year): the chapters and episodes of a year, the time, your longest streak, busiest month
   and top series, with a picture of it to save or send in Social. Leave any series out of the picture first. Each
   chapter or episode counts once, in the year you last opened it.
-- **When you read** (Statistics, on the website): your hours, your days of the week and your busiest day, and **Genres**,
-  what you read and watch most. **Your week** is a small summary of the last seven days.
-- **Sequels** (More → Sequels, on the website): the new seasons, sequels, side stories and spin-offs of what you
+- **When you read** (Statistics, on the website and in the app): your hours, your days of the week and your busiest day, and **Genres**,
+  what you read and watch most. **Your week** is a small summary of what you read and watched this week.
+- **Sequels** (More → Sequels, on the website and in the app): the new seasons, sequels, side stories and spin-offs of what you
   finished that aren't in your library, with a notification when there's a new one or an announced one starts. The server
   looks up the titles people finished on AniList once a week.
 - **Time left**: "about 6 hours to finish" on each series on the website, from the time your last chapters took and how
@@ -130,8 +130,8 @@ browser on any computer, on a tablet, or for your family, each with their own li
   own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode, on the website your
   own subtitle files (SRT, ASS, VTT), and picture-in-picture
   (with the subtitles in Chrome and Edge)
-  and casting to a TV with Chromecast or AirPlay). Updates,
-  History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, find an anime from a screenshot (on the website; the picture goes to
+  and casting to a TV with Chromecast or AirPlay; the app casts to a Chromecast too, with the video coming from your server). Updates,
+  History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, find an anime from a screenshot (the picture goes to
   [trace.moe](https://trace.moe), which names the show, episode and moment), or move a show to
   another source. On the website they run on the server; in the Android app they run on the phone, with downloads,
   background checks for new episodes and AniList/MyAnimeList tracking. Both players have touch controls: swipe up or
@@ -172,7 +172,7 @@ browser on any computer, on a tablet, or for your family, each with their own li
 - **Groups of people** (More → Admin): put people in groups you name, and each group sees only its own people and the
   admins, in Social, chat, comments and scores, with an Everyone chat of its own. An invite link can put someone straight in
   one. Extensions and sources stay the same for everyone.
-- **An admin page** (More → Admin): accounts and who's online, the extension runner, sources that failed today, storage,
+- **An admin page** (More → Admin, on the website and in the app): accounts and who's online, the extension runner, sources that failed today, storage,
   backups, invite links, and **extension updates** that the server installs by itself. Once a day the server also opens a
   chapter or episode from each source people use, and tells the admins when a source **stops working**.
 - **Report a problem** (More, on the website and in the app): people write what went wrong and a debug report goes with it

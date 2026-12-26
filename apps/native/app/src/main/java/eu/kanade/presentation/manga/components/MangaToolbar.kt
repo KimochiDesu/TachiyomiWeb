@@ -56,6 +56,7 @@ fun MangaToolbar(
     modifier: Modifier = Modifier,
 ) {
     val isActionMode = actionModeCounter > 0
+    val upNext = LocalUpNext.current
     AppBar(
         titleContent = {
             if (isActionMode) {
@@ -131,6 +132,8 @@ fun MangaToolbar(
                             ),
                         )
                     }
+                    // Tachiyomi Web
+                    upNext?.let { (title, onClick) -> add(AppBar.OverflowAction(title = title, onClick = onClick)) }
                     if (onClickMigrate != null) {
                         add(
                             AppBar.OverflowAction(

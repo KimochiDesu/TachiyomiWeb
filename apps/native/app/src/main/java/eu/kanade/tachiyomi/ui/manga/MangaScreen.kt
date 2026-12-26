@@ -180,6 +180,8 @@ class MangaScreen(
         // Tachiyomi Web: comments people on your server wrote about it (not on what's only on this phone)
         val twComments = eu.kanade.tachiyomi.ui.anime.rememberCommentCount("manga", successState.manga.ogTitle.takeIf { !successState.source.isLocalOrStub() })
         androidx.compose.runtime.CompositionLocalProvider(
+            eu.kanade.presentation.manga.components.LocalUpNext provides successState.manga.takeIf { it.favorite && successState.source.id != tachiyomi.source.local.LocalSource.ID && it.source != MERGED_SOURCE_ID }
+                ?.let { eu.kanade.tachiyomi.ui.anime.rememberUpNext("manga", it.source, it.url) },
             eu.kanade.presentation.manga.components.LocalSeriesComments provides twComments?.let { n ->
                 (if (n > 0) "Comments ($n)" else "Comments") to {
                     val m = successState.manga

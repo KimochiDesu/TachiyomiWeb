@@ -91,6 +91,9 @@ test('quiet hours: held, then one summary', async () => {
   await releaseHeld();
   await releaseHeld();
   assert.deepEqual(told, ['bo: 2 notifications while it was quiet']);
+  // what the app asks for: its kinds only, the newest of each tag
+  for (const [pref, tag] of [['airing', 'a'], ['airing', 'a'], ['sequels', 'b'], ['social', 'c']]) await pushToAccount('bo', { title: tag, body: '', url: '/', tag }, pref);
+  assert.deepEqual((await call('bo', 'GET', '/__account/updates')).news.map((n) => n.tag), ['a', 'b']);
   assert.equal(summaryOf([{ title: 'Two' }, { title: 'One' }].map((x) => ({ ...x, url: '/' }))).body, 'One · Two');
 });
 

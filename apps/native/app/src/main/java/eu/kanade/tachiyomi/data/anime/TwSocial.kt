@@ -464,8 +464,13 @@ object TwSocial {
 
     private fun notifyNew() = scope.launch { runCatching { TwSocialNotifier.check(app) } }
 
+    /** What a player on another of your devices says ([eu.kanade.tachiyomi.ui.more.RemoteScreen]). */
+    val remote = kotlinx.coroutines.flow.MutableSharedFlow<JSONObject>(extraBufferCapacity = 32)
+    suspend fun sendRemote(msg: JSONObject) = withContext(Dispatchers.IO) { call("POST", "/remote", msg) }
+
     private fun onEvent(ev: JSONObject) {
         when (ev.optString("type")) {
+            "remote" -> remote.tryEmit(ev.getJSONObject("msg"))
             // (re)connected: catch up, and tell about anything that came while away
             "open" -> takeOpen()
             "hello" -> scope.launch {
