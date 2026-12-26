@@ -1,9 +1,11 @@
 package eu.kanade.tachiyomi.data.sync.service
 
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.network.await
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /** Tachiyomi Web: whether your server's library changed, without downloading it. */
 object TachiyomiWebSyncCheck {
@@ -26,6 +28,15 @@ object TachiyomiWebSyncCheck {
             .build()
         return client.newCall(request).await().use { it.code == 304 }
     }
+}
+
+/**
+ * Tachiyomi Web: whether [manga] was read after what this device knows: [known] has when each chapter (by url) was
+ * last read here, or, negative, when its history was removed. History of a chapter it doesn't list can't be applied.
+ */
+internal fun readSince(manga: BackupManga, known: Map<String, Long>): Boolean {
+    val chapters = manga.chapters.mapTo(HashSet()) { it.url }
+    return manga.history.any { it.lastRead > abs(known[it.url] ?: 0L) && it.url in chapters }
 }
 
 /** Tachiyomi Web: a sync error in plain words; not reaching the server says so. */

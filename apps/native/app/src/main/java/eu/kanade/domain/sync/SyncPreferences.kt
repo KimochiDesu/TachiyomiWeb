@@ -29,6 +29,8 @@ class SyncPreferences(
     // Tachiyomi Web: the last sync that built and compared the whole library (quick ones skip that when neither
     // side changed), and the last sync's error with its time, shown on the More tab
     val lastFullSync: Preference<Long> = preferenceStore.getLong(Preference.appStateKey("tw_last_full_sync"), 0L)
+    /** Tachiyomi Web: this app has taken the history of series outside the library; older versions left it out. */
+    val outsideLibrarySynced: Preference<Boolean> = preferenceStore.getBoolean(Preference.appStateKey("tw_outside_library_synced"), false)
     val lastSyncError: Preference<String> = preferenceStore.getString(Preference.appStateKey("tw_last_sync_error"), "")
     val lastSyncErrorAt: Preference<Long> = preferenceStore.getLong(Preference.appStateKey("tw_last_sync_error_at"), 0L)
 

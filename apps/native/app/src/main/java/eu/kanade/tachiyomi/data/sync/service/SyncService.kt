@@ -170,7 +170,9 @@ abstract class SyncService(
                     }
                 }
                 local == null && remote != null -> {
-                    if (lastSyncTime == 0L || remote.lastModifiedAt > lastSyncTime) {
+                    // Tachiyomi Web: one that isn't in the library (read on the website) can't have been removed
+                    // from it here: it's kept, however old
+                    if (lastSyncTime == 0L || !remote.favorite || remote.lastModifiedAt > lastSyncTime) {
                         updateCategories(remote, remoteCategoriesMapByOrder)
                         remote.twCustomAt = 0
                         remote.history = remote.history.filter { it.lastRead > 0 }
@@ -185,6 +187,9 @@ abstract class SyncService(
                     val history = mergeHistory(local.history, remote.history)
                     local.history = history
                     remote.history = history
+                    // outside the library the two chapter lists may never have been synced: one missing on a side
+                    // wasn't deleted there
+                    val chaptersSince = if (local.favorite && remote.favorite) lastSyncTime else 0L
                     val customAt = remote.twCustomAt
                     remote.twCustomAt = 0
                     // Compare versions to decide which manga to keep
@@ -192,14 +197,14 @@ abstract class SyncService(
                         logcat(LogPriority.DEBUG, logTag) {
                             "Keeping local version of ${local.title} with merged chapters."
                         }
-                        local.chapters = mergeChapters(local.chapters, remote.chapters, lastSyncTime, syncOptions.chapters)
+                        local.chapters = mergeChapters(local.chapters, remote.chapters, chaptersSince, syncOptions.chapters)
                         updateCategories(local, localCategoriesMapByOrder)
                         local
                     } else {
                         logcat(LogPriority.DEBUG, logTag) {
                             "Keeping remote version of ${remote.title} with merged chapters."
                         }
-                        remote.chapters = mergeChapters(local.chapters, remote.chapters, lastSyncTime, syncOptions.chapters)
+                        remote.chapters = mergeChapters(local.chapters, remote.chapters, chaptersSince, syncOptions.chapters)
                         updateCategories(remote, remoteCategoriesMapByOrder)
                         // cleared on the website since the last sync (a restore only ever sets custom info)
                         if (lastSyncTime > 0 && customAt / 1000 >= lastSyncTime && !remote.hasCustomInfo) {

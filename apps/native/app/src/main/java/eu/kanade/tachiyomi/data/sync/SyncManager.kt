@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.data.sync.service.SyncData
 import eu.kanade.tachiyomi.data.sync.service.SyncYomiSyncService
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebSearches
 import eu.kanade.tachiyomi.data.sync.service.TachiyomiWebSyncCheck
+import eu.kanade.tachiyomi.data.sync.service.readSince
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
@@ -100,6 +101,8 @@ class SyncManager(
         // Tachiyomi Web: the sync counts from when it started, so changes made elsewhere while it runs are
         // newer than it (SY took the time at the end, which could treat those as removed here)
         val syncStartedAt = Date().time
+        // Tachiyomi Web: get the whole library once more, for the history older versions of the app left out
+        if (!syncPreferences.outsideLibrarySynced.get()) syncPreferences.lastSyncEtag.set("")
         // Tachiyomi Web: an automatic sync with nothing to do (no change here since the last sync, and none on the
         // server) stops here, without building the library copy: most syncs on opening the app are like that
         if (!manual && quickSyncPossible()) {
@@ -186,6 +189,7 @@ class SyncManager(
         val remoteBackup = syncService?.doSync(syncData)
         if (remoteBackup != null) {
             syncPreferences.lastFullSync.set(syncStartedAt)
+            syncPreferences.outsideLibrarySynced.set(true)
             syncPreferences.lastSyncError.set("")
         }
 
@@ -225,6 +229,7 @@ class SyncManager(
 
         val (filteredFavorites, nonFavorites) = filterFavoritesAndNonFavorites(remoteBackup)
         updateNonFavorites(nonFavorites)
+        val toRestore = filteredFavorites + readElsewhere(nonFavorites)
 
         // Tachiyomi Web: your server doesn't keep settings, so the merged ones are only this device's from the
         // start of the sync, and applying them would undo every change since: the sync's own position
@@ -239,7 +244,7 @@ class SyncManager(
         val remoteSourcePreferences = if (syncsSettings) remoteBackup.backupSourcePreferences else emptyList()
 
         val newSyncData = backup.copy(
-            backupManga = filteredFavorites,
+            backupManga = toRestore,
             backupCategories = remoteBackup.backupCategories,
             backupSources = remoteBackup.backupSources,
             backupPreferences = remotePreferences,
@@ -251,7 +256,7 @@ class SyncManager(
             // SY <--
         )
 
-        val hasMangaChanges = filteredFavorites.isNotEmpty()
+        val hasMangaChanges = toRestore.isNotEmpty()
         val hasCategoryChanges = remoteBackup.backupCategories != backup.backupCategories
         val hasSourceChanges = remoteBackup.backupSources != backup.backupSources
         val hasPreferenceChanges = remotePreferences.isNotEmpty() && remotePreferences != backup.backupPreferences
@@ -377,6 +382,17 @@ class SyncManager(
             }
         }
         for (key in customInfoCleared) ids[key]?.let { setCustomMangaInfo.set(CustomMangaInfo(id = it, title = null)) }
+    }
+
+    /** Tachiyomi Web: the series outside the library that were read on another device since this one knew. */
+    private suspend fun readElsewhere(nonFavorites: List<BackupManga>): List<BackupManga> {
+        if (nonFavorites.none { it.history.isNotEmpty() }) return emptyList()
+        val ids = getAllMangaFromDB().associate { (it.source to it.url) to it.id }
+        val known = database.historyQueries.getOutsideLibrary().awaitAsList().groupBy { it.manga_id }
+        return nonFavorites.filter { m ->
+            val here = known[ids[m.source to m.url]].orEmpty()
+            readSince(m, here.associate { it.url to (it.last_read?.time ?: 0L) })
+        }
     }
 
     private suspend fun getAllMangaThatNeedsSync(): List<Manga> {

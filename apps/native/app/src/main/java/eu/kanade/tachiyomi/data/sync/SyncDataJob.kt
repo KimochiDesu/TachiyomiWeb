@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
@@ -58,6 +59,10 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         return try {
             SyncManager(context).syncData(manual)
             Result.success()
+        } catch (e: CancellationException) {
+            // Tachiyomi Web: Android stopped it (battery savers do, Huawei's above all) or you cancelled it: not a
+            // failure. WorkManager runs one that Android stopped again by itself.
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             // Tachiyomi Web: an automatic sync that can't reach the server (no internet) fails quietly and is tried
@@ -131,7 +136,12 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 if (!waiting) wm.enqueueUniqueWork(TAG_NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
                 return
             }
-            wm.enqueueUniqueWork(TAG_NOW, ExistingWorkPolicy.KEEP, request)
+            // Nothing runs: one still waiting was stopped by Android or is to be retried, maybe much later. This one
+            // takes its place, except that an automatic sync leaves one you asked for.
+            val manualWaiting = !manual &&
+                wm.getWorkInfosByTag(TAG_MANUAL).get().any { it.state == WorkInfo.State.ENQUEUED }
+            val policy = if (manualWaiting) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
+            wm.enqueueUniqueWork(TAG_NOW, policy, request)
         }
 
         fun stop(context: Context) {
