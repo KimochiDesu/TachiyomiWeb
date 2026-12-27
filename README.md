@@ -22,6 +22,9 @@
   <a href="https://kimochidesu.github.io/TachiyomiWeb/">
     <img alt="Website" src="https://img.shields.io/badge/website-open-2979ff?labelColor=27303D&style=flat">
   </a>
+  <a href="https://discord.gg/trJfSHdksb">
+    <img alt="Discord" src="https://img.shields.io/badge/discord-join-5865F2?labelColor=27303D&logo=discord&logoColor=FFFFFF&style=flat">
+  </a>
 </div>
 
 <h2 align="center">Download</h2>
@@ -91,6 +94,10 @@ None come built in: you add the repos you choose. Tachiyomi Web doesn't include 
 no affiliation with Tachiyomi, Mihon, Aniyomi, LNReader or the content providers available.
 
 Requests for a source belong with the makers of its extension or plugin.
+
+## Help and news
+
+Join the [Discord server](https://discord.gg/trJfSHdksb) to ask questions and hear about new versions.
 
 ## Building
 
