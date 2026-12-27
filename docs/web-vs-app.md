@@ -11,6 +11,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Library, reading progress, history | Same | Same |
 | Updates (new chapters) | Yes, and the server checks on its own with notifications (web push) | Yes, the app's own library update; the server's findings reach it at the next sync, with a notification |
 | Update rhythm (check each series as often as it gets chapters) | Yes | Yes: Mihon's "Skip entries outside release period" (on by default) |
+| Manga in pages, manhwa as a long strip, by itself | Yes | Yes |
 | Reader | Paged and long strip, per-series settings, crop borders, auto-scroll | TachiyomiSY's reader: more modes, filters, double pages |
 | Page bookmarks (More → Page bookmarks) | Yes, on all your browsers | No |
 | All pages of a chapter at once, warm light at night | Yes | The reader's own color filter |
@@ -149,6 +150,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Report a message or a person to the admins | Yes (admins see reports in Settings → Account) | Yes (admins: the flag at the top of Social) |
 | Online status | Online on the website, in the app or both, or "Seen 5 min ago" | Online on the website, in the app or both, or "Seen 5 min ago" |
 | Notifications | Web push, even with the site closed | At once while open, else every 15 minutes |
+| No chat notices while you read or watch | Yes, the count waits on Social | Yes, told once you close the reader or player |
 
 ## Offline
 

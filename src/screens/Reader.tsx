@@ -8,6 +8,7 @@ import { db, displayTitle, pageId, type Chapter, type Manga, type ReadingMode } 
 import { withoutDuplicates } from '../lib/chapterVersions';
 import { enqueueDownloads, getChapterPages } from '../lib/downloads';
 import { openedHere } from '../lib/goOn';
+import { isStripSeries, isTallPage, looksLikeStrip } from '../lib/longStrip';
 import { ChapterTalk } from '../components/ChapterTalk';
 import { useImageSrc } from '../lib/images';
 import { markChapters } from '../lib/library';
@@ -46,6 +47,11 @@ const MODE_ICON: Record<Mode, string> = {
   webtoon: 'view_day',
   continuous: 'view_agenda',
 };
+
+const isPaged = (m: Mode) => m === 'ltr' || m === 'rtl' || m === 'vertical';
+/** The mode of a series without one of its own. */
+const usualMode = (st: Settings, manga: Manga | undefined, strip: boolean): Mode =>
+  st.autoStrip && isPaged(st.readingMode) && manga && (strip || isStripSeries((manga.custom?.genres ?? manga.genres), getSource(manga.sourceId)?.name)) ? 'webtoon' : st.readingMode;
 
 function zoneFor(layout: TapLayout, x: number, y: number): Zone {
   // x, y are 0..1 within the viewport
@@ -92,6 +98,9 @@ export default function Reader() {
   const [pageSheet, setPageSheet] = useState(false);
   const [grid, setGrid] = useState(false);
   const [auto, setAuto] = useState(false); // auto-scroll
+  // told by its pages to be a long strip, now or the last time
+  const [strip, setStrip] = useState(false);
+  const shapes = useRef(new Map<string, boolean>());
   // opened at a bookmarked page (?page=): looking at it doesn't change how far you've read
   const looking = useRef(-1);
   // 1 = the scale type's size; paged modes zoom in only, webtoon modes also out (narrower column)
@@ -128,6 +137,8 @@ export default function Reader() {
       const { chapter: ch, manga: m, order: list } = await openChapter(chapterId);
       if (!alive) return;
       setManga(m);
+      setStrip(!!localStorage.getItem(STRIP_KEY + m.id));
+      shapes.current.clear();
       setZoomLevel(savedZoom(m.id));
       setShift(localStorage.getItem(SHIFT_KEY + m.id) === '1');
       setChapter(ch);
@@ -163,8 +174,15 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapterId]);
 
-  const mode: Mode = manga?.readingMode && manga.readingMode !== 'default' ? manga.readingMode : st.readingMode;
-  const paged = mode === 'ltr' || mode === 'rtl' || mode === 'vertical';
+  const usual = usualMode(st, manga, strip);
+  const mode: Mode = manga?.readingMode && manga.readingMode !== 'default' ? manga.readingMode : usual;
+  const paged = isPaged(mode);
+  const onSize = (src: string, img: HTMLImageElement) => {
+    shapes.current.set(src, isTallPage(img.naturalWidth, img.naturalHeight));
+    if (strip || !manga || !looksLikeStrip([...shapes.current.values()])) return;
+    localStorage.setItem(STRIP_KEY + manga.id, '1');
+    setStrip(true);
+  };
   pagedRef.current = paged;
   const neighbour = (c: Chapter | undefined, dir: 1 | -1) => neighbourOf(order, c, dir);
   const nextCh = neighbour(chapter, 1);
@@ -555,14 +573,14 @@ export default function Reader() {
           ) : (
             <div className={`spread${mode === 'rtl' ? ' rtl' : ''}`} key={`${chapterId}:${page}`}>
               {(spreads[spreadOf(page)] ?? [page]).map((i) => (
-                <ReaderImage key={i} src={pages[i]} index={i} crop={st.cropBorders} double={(spreads[spreadOf(page)] ?? []).length > 1} />
+                <ReaderImage key={i} src={pages[i]} index={i} crop={st.cropBorders} onSize={onSize} double={(spreads[spreadOf(page)] ?? []).length > 1} />
               ))}
             </div>
           )}
           {/* preload upcoming pages */}
           <div style={{ display: 'none' }}>
             {pages.slice(page + 1, page + 1 + st.preloadPages).map((p) => (
-              <Preload key={p} src={p} />
+              <Preload key={p} src={p} onSize={onSize} />
             ))}
           </div>
         </div>
@@ -702,7 +720,7 @@ export default function Reader() {
           onClose={() => setPageSheet(false)}
         />
       )}
-      {sheet && <ReaderSheet st={st} mangaMode={manga?.readingMode ?? 'default'} onMode={setMode} onClose={() => setSheet(false)} />}
+      {sheet && <ReaderSheet st={st} mangaMode={manga?.readingMode ?? 'default'} usual={usual} onMode={setMode} onClose={() => setSheet(false)} />}
     </div>
   );
 }
@@ -743,14 +761,15 @@ function bgColor(bg: ReaderBg) {
   return '#000000';
 }
 
-function Preload({ src }: { src: string }) {
+type OnSize = (src: string, img: HTMLImageElement) => void;
+function Preload({ src, onSize }: { src: string; onSize: OnSize }) {
   const s = useImageSrc(src);
-  return s ? <img src={s} alt="" /> : null;
+  return s ? <img src={s} alt="" onLoad={(e) => onSize(src, e.currentTarget)} /> : null;
 }
 
 /** every failed page loads again */
 const RETRY = 'tw-retry-pages';
-function ReaderImage({ src, index, double, crop }: { src: string; index: number; double?: boolean; crop?: boolean }) {
+function ReaderImage({ src, index, double, crop, onSize }: { src: string; index: number; double?: boolean; crop?: boolean; onSize?: OnSize }) {
   const resolved = useImageSrc(src);
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -823,7 +842,7 @@ function ReaderImage({ src, index, double, crop }: { src: string; index: number;
           src={cut?.src ?? url}
           alt={`Page ${index + 1}`}
           draggable={false}
-          onLoad={() => setState('ok')}
+          onLoad={(e) => (setState('ok'), onSize?.(src, e.currentTarget))}
           onError={() => setState('error')}
           style={ready ? (cut?.css ? ({ objectViewBox: cut.css } as React.CSSProperties) : undefined) : { position: 'absolute', opacity: 0 }}
         />
@@ -873,6 +892,7 @@ interface Segment {
 
 const ZOOM_KEY = 'readerZoom:';
 const SHIFT_KEY = 'readerShift:';
+const STRIP_KEY = 'readerStrip:';
 /** The zoom last used for this entry, so the next chapter opens the same */
 function savedZoom(mangaId: string) {
   const v = Number(localStorage.getItem(ZOOM_KEY + mangaId));
@@ -988,7 +1008,7 @@ const Webtoon = forwardRef<
   );
 });
 
-function ReaderSheet({ st, mangaMode, onMode, onClose }: { st: Settings; mangaMode: ReadingMode; onMode: (m: ReadingMode) => void; onClose: () => void }) {
+function ReaderSheet({ st, mangaMode, usual, onMode, onClose }: { st: Settings; mangaMode: ReadingMode; usual: Mode; onMode: (m: ReadingMode) => void; onClose: () => void }) {
   const [tab, setTab] = useState<'mode' | 'general' | 'filter'>('mode');
   const set = (p: Partial<Settings>) => setSettings(p);
   const row = (label: string, value: boolean, key: keyof Settings) => (
@@ -1020,7 +1040,7 @@ function ReaderSheet({ st, mangaMode, onMode, onClose }: { st: Settings; mangaMo
             {(Object.keys(MODE_LABEL) as ReadingMode[]).map((m) => (
               <button key={m} className={`chip${mangaMode === m ? ' selected' : ''}`} onClick={() => onMode(m)}>
                 {m !== 'default' && <Icon name={MODE_ICON[m as Mode]} />}
-                {m === 'default' ? `Default (${MODE_LABEL[st.readingMode]})` : MODE_LABEL[m]}
+                {m === 'default' ? `Default (${MODE_LABEL[usual]})` : MODE_LABEL[m]}
               </button>
             ))}
           </div>
@@ -1032,6 +1052,7 @@ function ReaderSheet({ st, mangaMode, onMode, onClose }: { st: Settings; mangaMo
               </button>
             ))}
           </div>
+          {row('Long strip for manhwa and webtoons', st.autoStrip, 'autoStrip')}
           <div className="list-header">Tap zones</div>
           <div className="chip-row" style={{ flexWrap: 'wrap' }}>
             {(

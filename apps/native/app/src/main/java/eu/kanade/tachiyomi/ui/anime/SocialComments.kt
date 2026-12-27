@@ -179,6 +179,7 @@ class CommentsScreen(private val kind: String, private val title: String, privat
         var busy by remember { mutableStateOf(false) }
         val focus = remember { FocusRequester() }
 
+        OwnKeyboardRoom()
         DisposableEffect(Unit) {
             TwSocial.connect()
             onDispose { TwSocial.disconnect() }

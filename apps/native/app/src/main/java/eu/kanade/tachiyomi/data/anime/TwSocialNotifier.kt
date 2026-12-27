@@ -18,7 +18,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.ui.anime.player.AnimePlayerActivity
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.novel.NovelReaderActivity
+import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.concurrent.TimeUnit
@@ -67,6 +70,9 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
             val now = System.currentTimeMillis()
             val edit = prefs.edit()
             val since = prefs.getLong("since:$me", 0L).takeIf { it > 0 } ?: now.also { edit.putLong("since:$me", it) }
+            tellPlans(context, s, me, now)
+            // reading or watching: nothing is marked as told, so it comes once the reader or player is closed
+            if (TwSocial.immersed > 0) return
             val onScreen = TwSocial.screens > 0
 
             // recommendations
@@ -132,16 +138,6 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
                     }
                 }
             }
-            // planned watch parties you're going to. While the app is open the server says when (notifyPlan); in the
-            // background this check comes every 15 minutes, so it tells about what starts before the next one
-            for ((with, m) in s.plans) {
-                val plan = m.plan ?: continue
-                val key = "plan:${m.id}"
-                if (plan.going[me] != true || prefs.contains(key) || plan.time - now !in -30 * 60_000L..15 * 60_000L) continue
-                edit.putLong(key, plan.time)
-                notifyPlan(context, with, m)
-            }
-            prefs.all.keys.filter { it.startsWith("plan:") && s.plans.none { (_, m) -> "plan:${m.id}" == it } }.forEach { edit.remove(it) }
             // admins: new reports
             val reportsKey = "reports:$me"
             if (s.admin && s.openReports > prefs.getInt(reportsKey, 0)) {
@@ -157,6 +153,45 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
             known.filter { id -> s.invites.none { it.id == id } }.forEach { cancelTag(context, "party:$it") }
             edit.putStringSet("invites:$me", s.invites.map { it.id }.toSet())
             edit.apply()
+        }
+
+        /**
+         * Planned watch parties you're going to. While the app is open the server says when (notifyPlan); in the
+         * background this check comes every 15 minutes, so it tells about what starts before the next one.
+         */
+        private fun tellPlans(context: Context, s: TwSocial.Snapshot, me: String, now: Long) {
+            val edit = prefs.edit()
+            for ((with, m) in s.plans) {
+                val plan = m.plan ?: continue
+                val key = "plan:${m.id}"
+                if (plan.going[me] != true || prefs.contains(key) || plan.time - now !in -30 * 60_000L..15 * 60_000L) continue
+                edit.putLong(key, plan.time)
+                notifyPlan(context, with, m)
+            }
+            prefs.all.keys.filter { it.startsWith("plan:") && s.plans.none { (_, m) -> "plan:${m.id}" == it } }.forEach { edit.remove(it) }
+            edit.apply()
+        }
+
+        /** Counts the readers and players on screen ([TwSocial.immersed]); after the last one, tells what waited. */
+        val quietWhileReading = object : android.app.Application.ActivityLifecycleCallbacks {
+            private fun counts(a: android.app.Activity) = a is ReaderActivity || a is NovelReaderActivity || a is AnimePlayerActivity
+
+            override fun onActivityStarted(activity: android.app.Activity) {
+                if (counts(activity)) TwSocial.immersed++
+            }
+
+            override fun onActivityStopped(activity: android.app.Activity) {
+                if (!counts(activity)) return
+                TwSocial.immersed--
+                // turning the phone closes and opens it again: only when it stays closed
+                TwSocial.notifyNew(2000)
+            }
+
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(activity: android.app.Activity) = Unit
         }
 
         /** "Open on your phone" pressed while the app was closed: Android doesn't let it open itself, a tap does. */

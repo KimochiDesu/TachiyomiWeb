@@ -310,8 +310,8 @@
     <string name="reader_cache_size">Reader cache size</string>
     <string name="reader_cache_size_summary">The amount of images to save on device while reading. Higher values will result in a smoother reading experience, at the cost of higher disk space usage</string>
     <string name="preserve_reading_position">Preserve reading position on read entries</string>
-    <string name="auto_webtoon_mode">Auto Webtoon Mode</string>
-    <string name="auto_webtoon_mode_summary">Use auto webtoon mode for entries that are detected to likely use the long strip format</string>
+    <string name="auto_webtoon_mode">Long strip for manhwa and webtoons</string>
+    <string name="auto_webtoon_mode_summary">Found by the tags, the source or the shape of the pages. A mode you choose for a series stays</string>
     <string name="enable_zoom_out">Enable zoom out</string>
     <string name="tap_scroll_page">Tap scroll by page</string>
     <string name="tap_scroll_page_summary">Tapping will scroll by page instead of screen size when this option is enabled</string>

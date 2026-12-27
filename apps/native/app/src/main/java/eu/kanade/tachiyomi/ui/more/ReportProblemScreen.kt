@@ -37,6 +37,7 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.anime.AnimeSync
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.ui.anime.OwnKeyboardRoom
 import eu.kanade.tachiyomi.util.CrashLogUtil
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
@@ -68,6 +69,7 @@ class ReportProblemScreen : Screen() {
         var report by remember { mutableStateOf<String?>(null) }
         var shown by rememberSaveable { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
+        OwnKeyboardRoom()
         LaunchedEffect(Unit) {
             report = withContext(Dispatchers.IO) {
                 runCatching { DebugReport.make(context) }.getOrElse { "The report couldn't be put together: ${it.message}" }

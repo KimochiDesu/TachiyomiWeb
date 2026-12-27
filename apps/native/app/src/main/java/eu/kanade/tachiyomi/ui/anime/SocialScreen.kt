@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.anime
 
+import android.view.WindowManager
 import android.content.ContentValues
 import android.os.Build
 import android.provider.MediaStore
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -487,6 +489,25 @@ internal fun WhileOnScreen(start: () -> Unit, stop: () -> Unit) {
         onDispose {
             owner.lifecycle.removeObserver(observer)
             if (on) stop()
+        }
+    }
+}
+
+private var typingScreens = 0
+
+/**
+ * The keyboard leaves the window where it is: for screens that make room for it themselves (imePadding). Otherwise
+ * Android may push the whole window up too, and what you type in ends up far above the keyboard.
+ */
+@Composable
+internal fun OwnKeyboardRoom() {
+    val window = androidx.activity.compose.LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        typingScreens++
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        onDispose {
+            // the next screen may have asked for it before this one goes
+            if (--typingScreens == 0) window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED)
         }
     }
 }
@@ -1005,6 +1026,7 @@ class SocialChatScreen(private val with: String) : Screen() {
             TwSocial.connect()
             onDispose { TwSocial.disconnect() }
         }
+        OwnKeyboardRoom()
         // on screen: its messages are read as they come, and don't notify
         WhileOnScreen(
             {
@@ -1166,7 +1188,7 @@ class SocialChatScreen(private val with: String) : Screen() {
                 )
             },
         ) { padding ->
-            Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize().imePadding()) {
                 PinnedBar(messages.orEmpty()) { finding = true }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {

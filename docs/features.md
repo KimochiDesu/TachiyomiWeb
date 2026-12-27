@@ -35,6 +35,8 @@ Back to the [README](../README.md). [What the website and the app each have](web
 
 ## Reading
 
+- **Manga in pages, manhwa as a long strip**, by itself, on the website and in the app: told by a series' tags, its source,
+  or the shape of its pages. A reading mode you choose for a series stays, and Settings → Reader turns this off.
 - **Reader tools** on the website: crop the empty borders of pages, auto-scroll (or auto page turn) at your own speed,
   and tap **This page** to bookmark it, save or share the picture, or send it straight to a Social chat. Bookmarked
   pages are kept together under More → Page bookmarks, on all your devices. **All pages** shows the whole chapter as small
@@ -170,6 +172,8 @@ Back to the [README](../README.md). [What the website and the app each have](web
   tab lists the newest comments on every series (on the website also only on the ones in your library).
   Recommendations, messages and watch party invites come as notifications (web push on the website, Android
   notifications in the app, Windows notifications in the Windows app while it runs), and any conversation can be muted, on either side, without losing its messages.
+  While you read or watch, none of it shows: the app tells you once you close the reader or player, the website keeps the
+  count on Social. Only watch parties you planned or asked to be reminded of still come, and the chat of a party you're in.
   Read receipts, typing, Like / Added it on recommendations, profiles with downloadable pictures, a personal
   note on anyone's profile that only you see (also shown on the admin page), and reports
   of messages or people that go to the server's admins. The chat works like Discord's: pictures (pasted or

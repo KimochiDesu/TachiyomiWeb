@@ -224,6 +224,9 @@ class ReaderPreferences(
 
     val useAutoWebtoon: Preference<Boolean> = preferenceStore.getBoolean("eh_use_auto_webtoon", true)
 
+    /** Tachiyomi Web: the series whose pages told they're long strips (their ids here) */
+    val longStrips: Preference<Set<String>> = preferenceStore.getStringSet("tw_long_strips", emptySet())
+
     val continuousVerticalTappingByPage: Preference<Boolean> = preferenceStore.getBoolean("continuous_vertical_tapping_by_page", false)
 
     val cropBordersContinuousVertical: Preference<Boolean> = preferenceStore.getBoolean("crop_borders_continues_vertical", false)

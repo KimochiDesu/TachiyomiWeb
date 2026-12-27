@@ -54,12 +54,17 @@ fun Manga.mangaType(sourceName: String? = Injekt.get<SourceManager>().get(source
  * read types
  */
 fun Manga.defaultReaderType(type: MangaType = mangaType()): Int? {
-    return if (type == MangaType.TYPE_MANHWA || type == MangaType.TYPE_WEBTOON) {
+    // Tachiyomi Web: also where a site tags everything "Manga"
+    val tagged = genre.orEmpty().any { isManhwaTag(it) || isWebtoonTag(it) }
+    return if (tagged || type == MangaType.TYPE_MANHWA || type == MangaType.TYPE_WEBTOON) {
         ReadingMode.WEBTOON.flagValue
     } else {
         null
     }
 }
+
+/** Tachiyomi Web: a long strip by the pages seen: at least two tall ones, and more than half (as src/lib/longStrip.ts) */
+fun looksLikeStrip(tall: Collection<Boolean>) = tall.count { it }.let { it >= 2 && it * 2 > tall.size }
 
 private fun isMangaTag(tag: String): Boolean {
     return tag.contains("manga", true) ||

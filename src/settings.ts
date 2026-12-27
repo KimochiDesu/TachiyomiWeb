@@ -71,6 +71,8 @@ export interface Settings {
   lastLibraryUpdate: number;
   // Reader
   readingMode: Exclude<ReadingMode, 'default'>;
+  /** manhwa and webtoons as a long strip, where the series has no mode of its own (lib/longStrip.ts) */
+  autoStrip: boolean;
   tapLayout: TapLayout;
   invertTap: boolean;
   scaleType: ScaleType;
@@ -180,6 +182,7 @@ export const DEFAULT_SETTINGS: Settings = {
   updateCategories: [],
   lastLibraryUpdate: 0,
   readingMode: 'rtl',
+  autoStrip: true,
   tapLayout: 'default',
   invertTap: false,
   scaleType: 'fitScreen',

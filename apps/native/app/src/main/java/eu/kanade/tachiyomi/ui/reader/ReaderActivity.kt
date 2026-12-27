@@ -107,8 +107,6 @@ import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import exh.source.isEhBasedSource
 import exh.ui.ifSourcesLoaded
-import exh.util.defaultReaderType
-import exh.util.mangaType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -301,6 +299,8 @@ class ReaderActivity : BaseActivity() {
                     ReaderViewModel.Event.ReloadViewerChapters -> {
                         viewModel.state.value.viewerChapters?.let(::setChapters)
                     }
+
+                    ReaderViewModel.Event.ViewerChanged -> updateViewer()
 
                     ReaderViewModel.Event.PageChanged -> {
                         displayRefreshHost.flash()
@@ -983,9 +983,7 @@ class ReaderActivity : BaseActivity() {
         }
 
         val manga = viewModel.state.value.manga
-        val defaultReaderType = manga?.defaultReaderType(
-            manga.mangaType(sourceName = sourceManager.get(manga.source)?.name),
-        )
+        val defaultReaderType = viewModel.autoReadingMode()
         if (
             readerPreferences.useAutoWebtoon.get() &&
             (manga?.readingMode?.toInt() ?: ReadingMode.DEFAULT.flagValue) == ReadingMode.DEFAULT.flagValue &&

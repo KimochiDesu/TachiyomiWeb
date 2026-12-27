@@ -445,6 +445,7 @@ function ReaderSettings() {
           ['continuous', 'Continuous vertical'],
         ]}
       />
+      {sw('Long strip for manhwa and webtoons', 'autoStrip', 'Found by the tags, the source or the shape of the pages. A mode you choose for a series stays')}
       {sw('Show page number', 'showPageNumber')}
       {sw('Show the time left in the chapter', 'readerTimeLeft', 'Beside the page number, from how long your pages usually take')}
       {sw('Show the time and the battery', 'readerClock', "In the corner while you read. Some browsers don't tell the battery")}

@@ -223,6 +223,9 @@ object TwSocial {
     /** how many Social screens are on screen: what they show doesn't notify */
     @Volatile var screens = 0
 
+    /** how many readers and players are on screen: other people's messages wait until they're closed */
+    @Volatile var immersed = 0
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jsonType = "application/json".toMediaType()
     private val client by lazy {
@@ -475,7 +478,10 @@ object TwSocial {
         TwSocialNotifier.cancelOpen(app)
     }
 
-    private fun notifyNew() = scope.launch { runCatching { TwSocialNotifier.check(app) } }
+    internal fun notifyNew(wait: Long = 0) = scope.launch {
+        delay(wait)
+        runCatching { TwSocialNotifier.check(app) }
+    }
 
     /** What a player on another of your devices says ([eu.kanade.tachiyomi.ui.more.RemoteScreen]). */
     val remote = kotlinx.coroutines.flow.MutableSharedFlow<JSONObject>(extraBufferCapacity = 32)
@@ -512,7 +518,7 @@ object TwSocial {
                 val r = extensionRequest(ev.getJSONObject("request"))
                 if (_state.value.admin) {
                     if (r.status == "open") scope.launch { load() }
-                } else if (r.status == "installed") {
+                } else if (r.status == "installed" && immersed == 0) {
                     scope.launch(Dispatchers.Main) { runCatching { android.widget.Toast.makeText(app, "${r.name} is installed on the server: you asked for it", android.widget.Toast.LENGTH_LONG).show() } }
                 }
             }

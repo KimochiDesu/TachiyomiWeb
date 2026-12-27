@@ -142,6 +142,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         runCatching { eu.kanade.tachiyomi.data.anime.AnimeUpdateJob.setup(this) }
         // Tachiyomi Web: Social's notifications (recommendations, messages, invites) while the app is closed
         runCatching { eu.kanade.tachiyomi.data.anime.TwSocialNotifier.setup(this) }
+        registerActivityLifecycleCallbacks(eu.kanade.tachiyomi.data.anime.TwSocialNotifier.quietWhileReading)
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 

@@ -320,6 +320,11 @@ export async function loadSocial() {
 
 let events: EventSource | null = null;
 
+/** What other people do, said in a pop-up; never over a chapter or an episode (the Social badge has it afterwards). */
+const tell: typeof toast = (...a) => {
+  if (!/^\/(reader|watch)\//.test(location.pathname)) toast(...a);
+};
+
 function onEvent(e: MessageEvent) {
   let ev: any;
   try {
@@ -352,7 +357,7 @@ function onEvent(e: MessageEvent) {
       // sending the same series again replaces the earlier one
       socialStore.set((p) => ({ ...p, shares: [ev.share, ...p.shares.filter((x) => !same(x))] }));
       const from = personName(personById(ev.share.from));
-      toast(`${from} recommended ${ev.share.series.title}`);
+      tell(`${from} recommended ${ev.share.series.title}`);
       break;
     }
     case 'seen':
@@ -360,7 +365,7 @@ function onEvent(e: MessageEvent) {
       break;
     case 'party-invite': {
       socialStore.set((p) => ({ ...p, invites: [ev.party, ...p.invites.filter((x) => x.id !== ev.party.id)] }));
-      toast(`${personName(personById(ev.from))} invited you to watch ${ev.party.series.title} together (see Social)`);
+      tell(`${personName(personById(ev.from))} invited you to watch ${ev.party.series.title} together (see Social)`);
       break;
     }
     case 'party-end':
@@ -384,7 +389,7 @@ function onEvent(e: MessageEvent) {
       const set = (x: Share) => (x.id === ev.id ? { ...x, reaction: ev.reaction } : x);
       socialStore.set((p) => ({ ...p, shares: p.shares.map(set), sent: p.sent.map(set) }));
       const sh = s.sent.find((x) => x.id === ev.id);
-      if (sh && ev.by !== s.me && ev.reaction) toast(`${personName(personById(ev.by))} ${ev.reaction === 'added' ? 'added' : 'liked'} ${sh.series.title}`);
+      if (sh && ev.by !== s.me && ev.reaction) tell(`${personName(personById(ev.by))} ${ev.reaction === 'added' ? 'added' : 'liked'} ${sh.series.title}`);
       break;
     }
     case 'message-reaction':
@@ -431,12 +436,12 @@ function onEvent(e: MessageEvent) {
       const r: ExtensionRequest = ev.request;
       const had = extensionRequestStore.get().list.find((x) => x.id === r.id);
       extensionRequestStore.set((p) => ({ ...p, list: [r, ...p.list.filter((x) => x.id !== r.id)] }));
-      if (s.admin && r.status === 'open') toast(`${r.name} was requested (Browse → Extensions)`);
-      else if (!s.admin && r.status === 'installed' && had?.status !== 'installed') toast(`${r.name} is installed: you asked for it`);
+      if (s.admin && r.status === 'open') tell(`${r.name} was requested (Browse → Extensions)`);
+      else if (!s.admin && r.status === 'installed' && had?.status !== 'installed') tell(`${r.name} is installed: you asked for it`);
       break;
     }
     case 'report':
-      toast(`${personName(personById(ev.report.from))} reported ${personName(personById(ev.report.user))} (Settings → Account)`);
+      tell(`${personName(personById(ev.report.from))} reported ${personName(personById(ev.report.user))} (Settings → Account)`);
       break;
     case 'mutes':
       socialStore.set((p) => ({ ...p, mutes: ev.mutes ?? [] }));
@@ -480,11 +485,11 @@ function onEvent(e: MessageEvent) {
       if (ev.message.plan) loadSocial();
       if (watching && !mine) call('GET', `/messages?with=${encodeURIComponent(key)}`).catch(() => {});
       // a muted conversation still counts as unread, but quietly (a mention is always said)
-      if (!mine && !watching && mentionsMe) toast(`${personName(personById(ev.message.from))} mentioned you: ${(plainText(ev.message.text) || 'Picture').slice(0, 60)}`);
+      if (!mine && !watching && mentionsMe) tell(`${personName(personById(ev.message.from))} mentioned you: ${(plainText(ev.message.text) || 'Picture').slice(0, 60)}`);
       else if (!mine && !watching && !s.mutes.includes(key)) {
         const who = personName(personById(ev.message.from));
         const said = (plainText(ev.message.text) || 'Picture').slice(0, 60);
-        toast(isShared(key) ? `${who} (${convTitle(key)}): ${said}` : `${who}: ${said}`);
+        tell(isShared(key) ? `${who} (${convTitle(key)}): ${said}` : `${who}: ${said}`);
       }
       break;
     }

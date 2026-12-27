@@ -186,6 +186,7 @@ class PagerPageHolder(
                             mergePages(Buffer().readFrom(source), source2?.let { Buffer().readFrom(it) })
                         }
                         // SY <--
+                        viewer.activity.viewModel.pageSeen(page, ImageUtil.isStripPage(itemSource))
                         val isAnimated = ImageUtil.isAnimatedAndSupported(itemSource)
                         val background = if (!isAnimated && viewer.config.automaticBackground) {
                             ImageUtil.chooseBackground(context, itemSource.peek())

@@ -58,6 +58,7 @@ import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
 import exh.source.isEhBasedManga
 import exh.util.defaultReaderType
+import exh.util.looksLikeStrip
 import exh.util.mangaType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -922,13 +923,35 @@ class ReaderViewModel @JvmOverloads constructor(
         // SY -->
         return when {
             resolveDefault && readingMode == ReadingMode.DEFAULT && readerPreferences.useAutoWebtoon.get() -> {
-                manga.defaultReaderType(manga.mangaType(sourceName = sourceManager.get(manga.source)?.name))
-                    ?: default
+                autoReadingMode() ?: default
             }
             resolveDefault && readingMode == ReadingMode.DEFAULT -> default
             else -> manga.readingMode.toInt()
         }
         // SY <--
+    }
+
+    /** Tachiyomi Web: a long strip by its tags, its source or the pages seen; null for anything else */
+    fun autoReadingMode(): Int? {
+        val manga = manga ?: return null
+        if (manga.id.toString() in readerPreferences.longStrips.get()) return ReadingMode.WEBTOON.flagValue
+        return manga.defaultReaderType(manga.mangaType(sourceName = sourceManager.get(manga.source)?.name))
+    }
+
+    private val shapes = java.util.concurrent.ConcurrentHashMap<Pair<Long?, Int>, Boolean>()
+
+    /** Tachiyomi Web: a page came up in a paged viewer. Once they look like a long strip, the series is read as one. */
+    fun pageSeen(page: ReaderPage, tall: Boolean) {
+        val manga = manga ?: return
+        shapes[page.chapter.chapter.id to page.index] = tall
+        if (!readerPreferences.useAutoWebtoon.get() || manga.readingMode.toInt() != ReadingMode.DEFAULT.flagValue) return
+        if (!ReadingMode.isPagerType(getMangaReadingMode()) || !looksLikeStrip(shapes.values)) return
+        readerPreferences.longStrips.set(readerPreferences.longStrips.get() + manga.id.toString())
+        viewModelScope.launchIO {
+            state.value.viewerChapters?.currChapter?.let { it.requestedPage = it.chapter.last_page_read }
+            eventChannel.send(Event.ViewerChanged)
+            eventChannel.send(Event.ReloadViewerChapters)
+        }
     }
 
     /**
@@ -1451,6 +1474,7 @@ class ReaderViewModel @JvmOverloads constructor(
 
     sealed interface Event {
         data object ReloadViewerChapters : Event
+        data object ViewerChanged : Event
         data object PageChanged : Event
         data class SetOrientation(val orientation: Int) : Event
         data class SetCoverResult(val result: SetAsCoverResult) : Event

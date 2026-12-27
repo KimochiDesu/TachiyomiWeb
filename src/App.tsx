@@ -162,7 +162,7 @@ export default function App() {
               <span className="pill">
                 <Icon name={t.icon} />
                 {t.to === '/more' && queued > 0 && <span className="nav-badge">{queued}</span>}
-                {t.to === '/social' && social > 0 && <span className="nav-badge">{social}</span>}
+                {t.to === '/social' && social > 0 && !isReader && <span className="nav-badge">{social}</span>}
               </span>
               {t.label}
             </NavLink>

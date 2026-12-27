@@ -130,6 +130,12 @@ object ImageUtil {
         return options.outWidth > options.outHeight
     }
 
+    /** Tachiyomi Web: far taller than a book's page (about 1.4 times its width): a piece of a long strip */
+    fun isStripPage(imageSource: BufferedSource): Boolean {
+        val options = extractImageOptions(imageSource)
+        return options.outWidth > 0 && options.outHeight > options.outWidth * 1.8
+    }
+
     /**
      * Extract the 'side' part from [BufferedSource] and return it as [BufferedSource].
      */
