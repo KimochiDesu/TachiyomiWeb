@@ -53,6 +53,42 @@ class FakeImageHeaderInterceptor : Interceptor {
     }
 
     companion object {
-        fun wrap(client: OkHttpClient): OkHttpClient = client.newBuilder().addInterceptor(FakeImageHeaderInterceptor()).build()
+        fun wrap(client: OkHttpClient): OkHttpClient = client.newBuilder()
+            .addInterceptor(FakeImageHeaderInterceptor())
+            .addInterceptor(SubtitleDrawingsInterceptor())
+            .build()
+    }
+}
+
+/** Takes ASS drawings out of WebVTT and SRT subtitles (as the runner does for the website: Subtitles.kt). */
+class SubtitleDrawingsInterceptor : Interceptor {
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val res = chain.proceed(chain.request())
+        val path = chain.request().url.encodedPath.lowercase()
+        if (res.code != 200 || !(path.endsWith(".vtt") || path.endsWith(".srt"))) return res
+        val type = res.body.contentType()
+        val body = withoutDrawings(res.body.string()).toResponseBody(type)
+        return res.newBuilder().header("Content-Length", body.contentLength().toString()).body(body).build()
+    }
+
+    companion object {
+        /** "m 0 0 l 57 0 57 8 0 8": a box behind a sign that a converter upstream kept as words. */
+        private val drawing = Regex("^m\\s+-?[\\d.]+\\s+-?[\\d.]+(\\s+([mnlbspc]|-?[\\d.]+))*$", RegexOption.IGNORE_CASE)
+        private val tag = Regex("<[^>]*>")
+        private val gap = Regex("\n{2,}")
+
+        /** Leaves out cues that are only a drawing, and cues repeated with the same time and words. */
+        fun withoutDrawings(subtitles: String): String {
+            val seen = HashSet<String>()
+            return subtitles.replace("\r\n", "\n").replace('\r', '\n').split(gap).filter { block ->
+                val lines = block.lines()
+                val at = lines.indexOfFirst { "-->" in it }
+                if (at < 0) return@filter true
+                val words = lines.drop(at + 1).map { it.replace(tag, "").trim() }.filter { it.isNotEmpty() }
+                if (words.isNotEmpty() && words.all { drawing.matches(it) }) return@filter false
+                seen.add(lines.drop(at).joinToString("\n"))
+            }.joinToString("\n\n")
+        }
     }
 }

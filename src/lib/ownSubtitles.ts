@@ -60,10 +60,30 @@ function fromAss(text: string) {
   return `WEBVTT\n\n${cues.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0)).map((c) => c.cue).join('\n')}`;
 }
 
+/** "m 0 0 l 57 0 57 8 0 8": a box behind a sign that a converter upstream kept as words. */
+const DRAWING = /^m\s+-?[\d.]+\s+-?[\d.]+(\s+([mnlbspc]|-?[\d.]+))*$/i;
+
+/** Leaves out cues that are only a drawing, and cues repeated with the same time and words (as Subtitles.kt). */
+function withoutDrawings(vtt: string) {
+  const seen = new Set<string>();
+  return vtt
+    .split(/\n{2,}/)
+    .filter((block) => {
+      const lines = block.split('\n');
+      const at = lines.findIndex((l) => l.includes('-->'));
+      if (at < 0) return true;
+      const words = lines.slice(at + 1).map((l) => l.replace(/<[^>]*>/g, '').trim()).filter(Boolean);
+      if (words.length && words.every((w) => DRAWING.test(w))) return false;
+      const cue = lines.slice(at).join('\n');
+      return !seen.has(cue) && !!seen.add(cue);
+    })
+    .join('\n\n');
+}
+
 export function toVtt(raw: string): string {
   const text = clean(raw);
-  if (/^\s*WEBVTT/.test(text)) return text.trimStart();
-  return /^\s*\[(script info|v4\+? styles|events)\]/im.test(text) ? fromAss(text) : fromSrt(text);
+  if (/^\s*WEBVTT/.test(text)) return withoutDrawings(text.trimStart());
+  return /^\s*\[(script info|v4\+? styles|events)\]/im.test(text) ? fromAss(text) : withoutDrawings(fromSrt(text));
 }
 
 /** Older files aren't UTF-8: then they are read as Western European (or UTF-16 when they say so). */
