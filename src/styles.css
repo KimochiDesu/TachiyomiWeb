@@ -259,6 +259,10 @@ img {
   color: var(--on-surface-variant);
   vertical-align: middle;
 }
+.side-switch {
+  margin-left: 12px;
+  vertical-align: middle;
+}
 .topbar .search-field {
   flex: 1;
   min-width: 0;

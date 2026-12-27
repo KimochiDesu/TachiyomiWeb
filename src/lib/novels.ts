@@ -1,9 +1,18 @@
 // Light novels (LNReader's plugins, run by server/novels.mjs) are kept like manga: same tables, library, updates and
 // history. What tells them apart is their source's id, a negative number; Tachiyomi's are never negative.
 import type { Chapter, Manga } from '../db';
+import { createStore } from './store';
 
 export const isNovelSource = (sourceId: string) => sourceId.startsWith('-');
 export const isNovel = (m: Pick<Manga, 'sourceId'>) => isNovelSource(m.sourceId);
+
+/** What the Library shows: the button beside its title and a tap on Library in the menu switch it, as in the app. */
+export const librarySide = createStore<'manga' | 'novel'>(sessionStorage.getItem('library-side') === 'novel' ? 'novel' : 'manga');
+export function switchLibrarySide() {
+  librarySide.set((s) => (s === 'manga' ? 'novel' : 'manga'));
+  sessionStorage.setItem('library-side', librarySide.get());
+  window.scrollTo(0, 0);
+}
 
 /** Whether a chapter is text: a novel's, or one of a book (EPUB) from this device (sources/local.ts). */
 export const isTextChapter = (chapterId: string) => isNovelSource(chapterId) || (chapterId.startsWith('0::') && chapterId.includes('/text~'));

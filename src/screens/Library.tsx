@@ -1,4 +1,4 @@
-import { isNovel } from '../lib/novels';
+import { isNovel, librarySide, switchLibrarySide } from '../lib/novels';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -69,11 +69,7 @@ export default function Library() {
   const nav = useNavigate();
   const st = useSettings();
   const all = useLibrary();
-  // novels apart from manga, once there are any
-  const hasNovels = !!all?.some((e) => isNovel(e.manga));
-  const [side, setSide] = useState<'manga' | 'novel'>(() => (sessionStorage.getItem('library-side') === 'novel' ? 'novel' : 'manga'));
-  useEffect(() => sessionStorage.setItem('library-side', side), [side]);
-  const novels = hasNovels && side === 'novel';
+  const novels = librarySide.use() === 'novel';
   const library = useMemo(() => all?.filter((e) => isNovel(e.manga) === novels), [all, novels]);
   const nsfw = nsfwStore.use().on;
   const categories = useLiveQuery(() => db.categories.orderBy('order').toArray(), []) ?? [];
@@ -88,6 +84,8 @@ export default function Library() {
   const [seed] = useState(() => Math.random());
 
   useEffect(() => sessionStorage.setItem('library-tab', tab), [tab]);
+  // nothing stays selected on the side that's no longer shown
+  useEffect(() => setSelected(new Set()), [novels]);
 
   const filtered = useMemo(() => {
     if (!library) return [];
@@ -194,7 +192,7 @@ export default function Library() {
     // a long library is drawn bit by bit: up to there first
     flushSync(() => progressive.atLeast(index + 60));
     const el = gridBox.current?.firstElementChild?.children[index];
-    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (showTabs ? 120 : 72) - (hasNovels ? 48 : 0) });
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (showTabs ? 120 : 72) });
   };
   const showTabs = st.showCategoryTabs && groups.length > 1;
   const selecting = selected.size > 0;
@@ -265,6 +263,9 @@ export default function Library() {
           title={
             <>
               Library
+              <button type="button" className="chip side-switch" title={`Show ${novels ? 'manga' : 'novels'}`} onClick={switchLibrarySide}>
+                {novels ? 'Novels' : 'Manga'} <Icon name="swap_horiz" />
+              </button>
               {st.showItemCount && <span className="count">{showTabs ? current?.entries.length : total}</span>}
             </>
           }
@@ -298,18 +299,6 @@ export default function Library() {
 
       {!searching && !selecting && <GoOnBar />}
 
-      {hasNovels && !selecting && (
-        <Tabs
-          fill
-          value={novels ? 'novel' : 'manga'}
-          onChange={setSide}
-          tabs={[
-            { value: 'manga', label: 'Manga' },
-            { value: 'novel', label: 'Novels' },
-          ]}
-        />
-      )}
-
       {showTabs && (
         <Tabs
           tabs={groups.map((g) => ({ value: g.key, label: g.name, count: st.showItemCount ? g.entries.length : undefined }))}
@@ -336,6 +325,12 @@ export default function Library() {
 
       {!library ? (
         <Spinner />
+      ) : total === 0 && novels ? (
+        <Empty message="No novels in your library yet. Add some from a novel source.">
+          <button className="btn tonal" onClick={() => nav('/browse?kind=novel')}>
+            Browse novel sources
+          </button>
+        </Empty>
       ) : total === 0 ? (
         <Empty message="Your library is empty">
           <button className="btn tonal" onClick={() => nav('/browse')}>

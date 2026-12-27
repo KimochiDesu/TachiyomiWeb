@@ -59,6 +59,7 @@ Back to the [README](../README.md). [What the website and the app each have](web
 - On the website and in the app: **LNReader's plugins**, beside manga and anime in Library, Updates, History and Browse. An admin adds
   a plugin list and installs plugins on the website (Browse → Novels → Extensions); they run on the server, so the app
   needs nothing installed and has them right away.
+- In the Library, the **Manga ⇄** button beside the title switches to novels; so does tapping **Library** again.
 - **A reader for text**: five color themes, size, line space, margins, book or plain letters, straight edges, and it
   **reads aloud** with your device's voice, chapter after chapter.
 - It remembers how far you are in a chapter as a percent, and goes on there on your other devices. Bookmarks, downloads,

@@ -9,6 +9,7 @@ import { Icon, SnackbarHost, Spinner } from './components/ui';
 import { db } from './db';
 import { resumeDownloads } from './lib/downloads';
 import { maybeAutoUpdate, wrapDirectCoverUrls } from './lib/library';
+import { switchLibrarySide } from './lib/novels';
 import { loadRepos } from './lib/repos';
 import { startSmartCategories } from './lib/smartCategories';
 import { startSync } from './lib/sync';
@@ -145,7 +146,17 @@ export default function App() {
             <img src="/icon.svg" alt="Tachiyomi Web" className="rail-logo" />
           </Link>
           {tabs.map((t) => (
-            <NavLink key={t.to} to={t.to} end={t.to === '/more' && tabs.some((x) => x.to === location.pathname)} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+            <NavLink
+              key={t.to}
+              to={t.to}
+              end={t.to === '/more' && tabs.some((x) => x.to === location.pathname)}
+              onClick={(e) => {
+                // Library again: its other side (a click for a new tab stays one)
+                if (t.to !== '/library' || location.pathname !== '/library' || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                e.preventDefault();
+                switchLibrarySide();
+              }}
+              className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
               <span className="pill">
                 <Icon name={t.icon} />
                 {t.to === '/more' && queued > 0 && <span className="nav-badge">{queued}</span>}
