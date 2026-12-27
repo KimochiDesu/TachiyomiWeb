@@ -3,7 +3,7 @@ Light novels, and your own books. Update both the server and the app: novels nee
 ## Light novels
 
 - Novels sit beside manga and anime, on the website and in the app, with one library, history and place on every device.
-- They come from LNReader's plugins. An admin adds a plugin list on the website, under **Browse → Extensions**.
+- They come from LNReader's plugins. An admin adds a plugin list on the website, under **Browse → Novels → Extensions → Novel extension repos**.
 - A reader for text: themes, letters, sizes, and reading aloud. Chapters can be downloaded.
 
 ## Your own books
