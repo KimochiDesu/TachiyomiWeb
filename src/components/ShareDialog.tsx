@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorMessage, toast } from '../lib/store';
-import { EVERYONE, lastSeenText, loadSocial, personName, shareSeries, useSocial, type SharedSeries } from '../lib/social';
+import { EVERYONE, lastSeenText, loadSocial, onlineText, personName, shareSeries, useSocial, type SharedSeries } from '../lib/social';
 import { Avatar } from '../screens/AccountSettings';
 import { Dialog, Icon, Spinner } from './ui';
 
@@ -113,7 +113,7 @@ export function ShareDialog({
               <div key={p.id} className="row" role="checkbox" aria-checked={chosen.has(p.id)} onClick={() => toggle(p.id)}>
                 <span style={{ position: 'relative', display: 'inline-flex' }}>
                   <Avatar user={p} size={36} />
-                  {p.online && <span className="online-dot" title="Online" />}
+                  {p.online && <span className="online-dot" title={onlineText(p)} />}
                 </span>
                 <div className="body">
                   <div className="primary-text">{personName(p)}</div>

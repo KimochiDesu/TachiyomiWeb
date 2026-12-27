@@ -9,6 +9,7 @@ export interface AdminUser {
   /** the group of people they're in ("main" until an admin moves them) */
   group: string;
   online: boolean;
+  on?: string[];
   lastSeen: number;
   updates: { enabled: boolean; lastRun: number; lastResult: { checked?: number; newChapters?: number; failed?: number } | null; devices: number };
 }

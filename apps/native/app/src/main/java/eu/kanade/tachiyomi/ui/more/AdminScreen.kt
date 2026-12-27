@@ -59,6 +59,7 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.anime.AnimeSync
 import eu.kanade.tachiyomi.data.anime.TwAniList
 import eu.kanade.tachiyomi.data.anime.TwServer
+import eu.kanade.tachiyomi.data.anime.TwSocial
 import eu.kanade.tachiyomi.data.anime.objects
 import eu.kanade.tachiyomi.data.anime.strings
 import eu.kanade.tachiyomi.data.anime.text
@@ -185,7 +186,7 @@ class AdminScreen : Screen() {
                             TachiyomiWebAvatar(u.optString("id"), u.optLong("avatar"), name, 36.dp)
                             Column {
                                 Text(name + if (u.optBoolean("admin")) " · admin" else if (groups.size > 1) " · ${groupName(u.optString("group"))}" else "")
-                                Text(if (u.optBoolean("online")) "Online" else if (u.optLong("lastSeen") > 0) "Last seen ${ago(u.optLong("lastSeen"))}" else "Not seen since the server started", style = MaterialTheme.typography.bodySmall, color = if (u.optBoolean("online")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (u.optBoolean("online")) TwSocial.onlineText(strings(u.optJSONArray("on"))) else if (u.optLong("lastSeen") > 0) "Last seen ${ago(u.optLong("lastSeen"))}" else "Not seen since the server started", style = MaterialTheme.typography.bodySmall, color = if (u.optBoolean("online")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

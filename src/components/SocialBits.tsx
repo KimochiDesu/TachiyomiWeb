@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { Dialog, Icon } from './ui';
 import { createStore, errorMessage, toast } from '../lib/store';
 import { avatarUrl } from '../lib/account';
-import { imageUrl, lastSeenText, personById, personName, reportUser, setStatus, useSocial, type Group, type Message, type Person } from '../lib/social';
+import { imageUrl, lastSeenText, onlineText, personById, personName, reportUser, setStatus, useSocial, type Group, type Message, type Person } from '../lib/social';
 import { Avatar } from '../screens/AccountSettings';
 import { EmojiGlyph } from './EmojiPicker';
 import { rememberEmoji } from '../lib/emoji';
@@ -41,7 +41,7 @@ export function PersonAvatar({ person, size = 36, open = true }: { person?: Pers
       }
     >
       <Avatar user={person} size={size} />
-      {person.online && <span className="online-dot" title="Online" />}
+      {person.online && <span className="online-dot" title={onlineText(person)} />}
     </span>
   );
 }

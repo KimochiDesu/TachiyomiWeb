@@ -18,6 +18,8 @@ export interface Person {
   displayName: string;
   avatar: number;
   online: boolean;
+  /** where: 'web', 'app' or both */
+  on?: string[];
   lastSeen: number;
   /** a line they wrote about themselves */
   status?: string;
@@ -333,7 +335,7 @@ function onEvent(e: MessageEvent) {
       openListeners.forEach((fn) => fn());
       break;
     case 'presence':
-      socialStore.set((p) => ({ ...p, people: p.people.map((x) => (x.id === ev.id ? { ...x, online: ev.online, lastSeen: ev.lastSeen } : x)) }));
+      socialStore.set((p) => ({ ...p, people: p.people.map((x) => (x.id === ev.id ? { ...x, online: ev.online, on: ev.on, lastSeen: ev.lastSeen } : x)) }));
       break;
     case 'remote':
       remoteListeners.forEach((fn) => fn(ev.msg));
@@ -957,8 +959,11 @@ export function useLoadSocial() {
   }, []);
 }
 
+export const onlineText = ({ on }: { on?: string[] }) =>
+  on?.length === 2 ? 'Online on website and app' : on?.[0] === 'app' ? 'Online in the app' : on?.[0] === 'web' ? 'Online on the website' : 'Online';
+
 export function lastSeenText(p: Person) {
-  if (p.online) return 'Online';
+  if (p.online) return onlineText(p);
   if (!p.lastSeen) return 'Not seen yet';
   const mins = Math.round((Date.now() - p.lastSeen) / 60000);
   if (mins < 1) return 'Seen just now';

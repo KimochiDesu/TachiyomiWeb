@@ -18,7 +18,7 @@ const anilist = http.createServer((req, res) => {
   res.end(JSON.stringify({ data: { Media: { title: { romaji: 'SHOW!', english: null, native: null }, synonyms: [], relations: { edges } } } }));
 });
 await new Promise((ok) => anilist.listen(0, '127.0.0.1', ok));
-Object.assign(process.env, { USERS_FILE: join(dir, 'users.json'), SYNC_DATA: join(dir, 'sync'), RUNNER_DATA: join(dir, 'runner'), GAME_STEP_MS: '60', PLAN_TICK_MS: '20', SEQUEL_PACE_MS: '1', ANILIST_API: `http://127.0.0.1:${anilist.address().port}` });
+Object.assign(process.env, { USERS_FILE: join(dir, 'users.json'), SYNC_DATA: join(dir, 'sync'), RUNNER_DATA: join(dir, 'runner'), GAME_STEP_MS: '60', PLAN_TICK_MS: '20', AWAY_MS: '50', SEQUEL_PACE_MS: '1', ANILIST_API: `http://127.0.0.1:${anilist.address().port}` });
 writeFileSync(process.env.USERS_FILE, JSON.stringify({ users }));
 // a runner whose covers are a tiny PNG
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -52,6 +52,29 @@ const until = async (fn) => { for (let i = 0; i < 100; i++) { const v = await fn
 let ts = Date.now();
 const put = (name, t, id, fields) => commitChanges(storeFor(name), [{ t, id, op: 'put', ts: ++ts, full: true, fields: { id, ...fields } }]);
 startSocial();
+
+test('online on the website, in the app, or both', async () => {
+  const open = async (as, q = '') => {
+    const stop = new AbortController();
+    const r = await fetch(`http://127.0.0.1:${srv.address().port}/__social/events${q}`, { headers: { 'x-as': as }, signal: stop.signal });
+    const heard = [];
+    (async () => { for await (const c of r.body.pipeThrough(new TextDecoderStream())) for (const l of c.split('\n')) if (l.startsWith('data:')) heard.push(JSON.parse(l.slice(5))); })().catch(() => {});
+    return { heard: () => heard.filter((e) => e.type === 'presence' && e.id === 'b1').map((e) => `${e.online} ${e.on}`), close: () => stop.abort() };
+  };
+  const ann = await open('ann', '?tab=x&visible=1');
+  const web = await open('bo', '?tab=t1&visible=1');
+  const second = await open('bo', '?tab=t2&visible=0'); // nothing new to tell
+  const app = await open('bo');
+  await until(() => ann.heard().length === 2);
+  assert.deepEqual((await call('ann', 'GET', '/__social/state')).people.find((p) => p.id === 'b1').on, ['web', 'app']);
+  web.close();
+  second.close();
+  await until(() => ann.heard().length === 3);
+  app.close();
+  await until(() => ann.heard().length === 4);
+  assert.deepEqual(ann.heard(), ['true web', 'true web,app', 'true app', 'false ']);
+  ann.close();
+});
 
 test('pinned messages: by either person, and kept', async () => {
   const { message } = await post('bo', '/messages', { to: 'a1', text: 'Keep me' });

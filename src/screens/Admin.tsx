@@ -10,7 +10,7 @@ import { formatBytes, formatDate, formatTime } from '../lib/format';
 import { errorMessage, toast } from '../lib/store';
 import { Avatar } from './AccountSettings';
 import { PersonNote } from '../components/PersonNote';
-import { useSocial } from '../lib/social';
+import { onlineText, useSocial } from '../lib/social';
 
 const HOURS = [3, 6, 12, 24, 48];
 const USES = [1, 2, 3, 5, 10, 25];
@@ -253,7 +253,7 @@ export default function Admin() {
                 }
                 sub={
                   <>
-                    {u.online ? <span style={{ color: 'var(--primary)' }}>Online</span> : `Last seen ${ago(u.lastSeen)}`}
+                    {u.online ? <span style={{ color: 'var(--primary)' }}>{onlineText(u)}</span> : `Last seen ${ago(u.lastSeen)}`}
                     {' · '}
                     {u.updates.enabled
                       ? u.updates.lastRun

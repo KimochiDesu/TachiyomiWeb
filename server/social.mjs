@@ -142,6 +142,7 @@ const sent = new Map(); // userId -> recent message times
 /** id -> watch party { id, host, members: Set, invited: Set, series, episode, state: { playing, position, at, by } } */
 const parties = new Map();
 const PARTY_IDLE = 6 * 3600e3;
+const AWAY_MS = Number(process.env.AWAY_MS) || 8000;
 /** userId -> (website tab id -> on screen) */
 const tabs = new Map();
 const PUSH_GAP = 60_000;
@@ -456,9 +457,19 @@ function nextStep(key, id) {
 
 const emojiView = () => data.emojis.map((e) => ({ name: e.name, image: e.image }));
 const online = (id) => (streams.get(id)?.size ?? 0) > 0;
+/** where they are online: 'web', 'app' or both */
+const onlineOn = (id) => ['web', 'app'].filter((k) => [...(streams.get(id) ?? [])].some((res) => res.from === k));
+/** userId -> what the others were last told of it */
+const toldOn = new Map();
+function tellPresence(id) {
+  const on = onlineOn(id);
+  if ((toldOn.get(id) ?? '') === `${on}`) return;
+  toldOn.set(id, `${on}`);
+  emitAbout(id, { type: 'presence', id, online: on.length > 0, on, lastSeen: lastSeen.get(id) });
+}
 
 function person(u) {
-  return { id: u.id, name: u.name, displayName: u.displayName || '', avatar: u.avatar || 0, online: online(u.id), lastSeen: lastSeen.get(u.id) ?? 0, status: data.statuses[u.id] ?? '' };
+  return { id: u.id, name: u.name, displayName: u.displayName || '', avatar: u.avatar || 0, online: online(u.id), on: onlineOn(u.id), lastSeen: lastSeen.get(u.id) ?? 0, status: data.statuses[u.id] ?? '' };
 }
 
 export function emit(userId, event) {
@@ -481,7 +492,7 @@ function emitAbout(who, event) {
 
 /** Whether an account has a tab open now, and when it last used the site (for the admin page). */
 export function presence(id) {
-  return { online: online(id), lastSeen: lastSeen.get(id) ?? 0 };
+  return { online: online(id), on: onlineOn(id), lastSeen: lastSeen.get(id) ?? 0 };
 }
 
 /** Remember that this account is using the site (any signed-in request). */
@@ -1107,17 +1118,17 @@ export async function handleSocial(req, res, path) {
       if (mine.size >= 20) return send(res, 429, { error: 'Too many open tabs' });
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
       res.write('retry: 5000\ndata: {"type":"hello"}\n\n');
-      const cameOnline = mine.size === 0;
-      mine.add(res);
       // a website tab says who it is and whether it's on screen (the app doesn't: it notifies by itself)
       const tab = url.searchParams.get('tab');
       const tabId = tab && tab.length <= 64 ? tab : null;
+      res.from = tab ? 'web' : 'app';
+      mine.add(res);
       if (tabId) {
         if (!tabs.has(me)) tabs.set(me, new Map());
         tabs.get(me).set(tabId, url.searchParams.get('visible') === '1');
       }
       lastSeen.set(me, Date.now());
-      if (cameOnline) emitAbout(me, { type: 'presence', id: me, online: true, lastSeen: Date.now() });
+      tellPresence(me);
       const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
       const close = () => {
         clearInterval(ping);
@@ -1129,13 +1140,12 @@ export async function handleSocial(req, res, path) {
         lastSeen.set(me, Date.now());
         save();
         // a reload closes and reopens the stream: wait a moment before telling the others
-        if (mine.size === 0)
-          setTimeout(() => {
-            if (online(me)) return;
-            emitAbout(me, { type: 'presence', id: me, online: false, lastSeen: lastSeen.get(me) });
-            // gone for good: out of any watch party
-            for (const p of [...parties.values()]) if (p.members.has(me)) leaveParty(p, me);
-          }, 8000);
+        setTimeout(() => {
+          tellPresence(me);
+          if (online(me)) return;
+          // gone for good: out of any watch party
+          for (const p of [...parties.values()]) if (p.members.has(me)) leaveParty(p, me);
+        }, AWAY_MS);
       };
       req.on('close', close);
       res.on('error', close);

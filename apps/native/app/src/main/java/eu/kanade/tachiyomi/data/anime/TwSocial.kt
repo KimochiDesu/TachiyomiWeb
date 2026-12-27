@@ -34,7 +34,7 @@ object TwSocial {
     const val EVERYONE = "everyone"
 
     /** [name] is the display name; [user] the sign-in name; [avatar] the picture's version (0: none) */
-    data class Person(val id: String, val name: String, val online: Boolean, val user: String = "", val avatar: Long = 0, val lastSeen: Long = 0)
+    data class Person(val id: String, val name: String, val online: Boolean, val user: String = "", val avatar: Long = 0, val lastSeen: Long = 0, val on: List<String> = emptyList())
 
     data class Series(
         val sourceId: String,
@@ -259,15 +259,23 @@ object TwSocial {
     private fun person(o: JSONObject) =
         Person(
             o.getString("id"), o.optString("displayName").ifBlank { o.optString("name") }, o.optBoolean("online"),
-            o.optString("name"), o.optLong("avatar"), o.optLong("lastSeen"),
+            o.optString("name"), o.optLong("avatar"), o.optLong("lastSeen"), strings(o.optJSONArray("on")),
         )
 
     fun person(id: String) = _state.value.people.find { it.id == id }
 
-    /** "Online", or when they were last seen ("Seen 5 min ago"), as the website says it */
+    /** [on]: "web", "app" or both */
+    fun onlineText(on: List<String>) = when {
+        on.size == 2 -> "Online on website and app"
+        "app" in on -> "Online in the app"
+        "web" in on -> "Online on the website"
+        else -> "Online"
+    }
+
+    /** Where they're online, or when they were last seen ("Seen 5 min ago"), as the website says it */
     fun lastSeenText(p: Person?): String {
         if (p == null) return ""
-        if (p.online) return "Online"
+        if (p.online) return onlineText(p.on)
         if (p.lastSeen <= 0) return "Offline"
         val m = (System.currentTimeMillis() - p.lastSeen) / 60_000
         return when {
@@ -612,7 +620,7 @@ object TwSocial {
             }
             "presence" -> _state.value = _state.value.copy(
                 people = _state.value.people.map {
-                    if (it.id == ev.optString("id")) it.copy(online = ev.optBoolean("online"), lastSeen = ev.optLong("lastSeen").takeIf { l -> l > 0 } ?: it.lastSeen) else it
+                    if (it.id == ev.optString("id")) it.copy(online = ev.optBoolean("online"), on = strings(ev.optJSONArray("on")), lastSeen = ev.optLong("lastSeen").takeIf { l -> l > 0 } ?: it.lastSeen) else it
                 },
             )
             "share" -> {

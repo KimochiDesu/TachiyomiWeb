@@ -159,7 +159,7 @@ Back to the [README](../README.md). [What the website and the app each have](web
 
 ## Social
 
-- **Social**: share series and anime with other people on your server, see who's online, chat, and watch an episode
+- **Social**: share series and anime with other people on your server, see who's online and whether that's on the website, in the app or both, chat, and watch an episode
   together in a watch party (play, pause and seek reach everyone in it, on the website and in the app).
   Every series and anime page has **Comments** shared by everyone on your server: one thread per series, whichever
   source you read it from, with replies, reactions, @mentions, spoiler tags, editing, and reports. Replies and
