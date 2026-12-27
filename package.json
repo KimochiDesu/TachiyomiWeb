@@ -2,7 +2,7 @@
   "name": "tachiyomi-web",
   "private": true,
   "license": "MIT",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Tachiyomi Web - a free and open source manga reader for the browser, based on TachiyomiSY",
   "type": "module",
   "scripts": {
