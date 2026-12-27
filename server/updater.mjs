@@ -25,7 +25,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { join, resolve } from 'node:path';
 import { runnerCall } from './runner.mjs';
 import { commitChanges, key, storeFor } from './sync.mjs';
-import { NAME_RE } from './users.mjs';
+import { getUser, NAME_RE } from './users.mjs';
+import { hiddenFrom } from './hidden.mjs';
 import { nsfwTest } from './nsfw.mjs';
 
 const ROOT = resolve(process.env.SYNC_DATA ?? 'data/sync');
@@ -200,7 +201,9 @@ async function doRun(only) {
   const wanted = new Map();
   for (const name of due) {
     const store = storeFor(name);
+    const hidden = hiddenFrom(getUser(name)).sources;
     for (const s of dueSeries(store, readPrefs(name), now, nsfwTest(name))) {
+      if (hidden.has(String(s.manga.sourceId))) continue;
       const k = `${s.manga.sourceId}\u0000${s.manga.url}`;
       const w = wanted.get(k) ?? { sourceId: s.manga.sourceId, url: s.manga.url, holders: [] };
       w.holders.push({ name, ...s });

@@ -8,9 +8,10 @@
 //
 //   BOOKS_DIR      where they go (default: books/ next to users.json, so data/books)
 //   BOOK_MAX_MB    the largest file (default 95: Cloudflare takes no more than 100 MB)
+// Someone can share theirs in Social (server/social.mjs): whoever adds it gets a book of their own, in their own space.
 // The nightly backups leave them out: they'd be copied again every night.
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, createWriteStream, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -49,8 +50,44 @@ const list = (user) => readJson(join(folder(user), 'index.json'), []);
 const usedBy = (user) => list(user).reduce((n, b) => n + b.size, 0);
 export const removeBooksOf = (user) => user && rmSync(folder(user), { recursive: true, force: true });
 
+/** Books of someone's as Social shares them; throws when one isn't theirs (anymore). */
+export function sharedBooks(user, ids) {
+  const wanted = Array.isArray(ids) ? [...new Set(ids)].slice(0, 50) : [];
+  const books = list(user).filter((b) => wanted.includes(b.id));
+  if (!books.length || books.length !== wanted.length) throw new UserError("This book isn't on the server");
+  // a source nobody has: an app from before this looks for the title instead
+  return { kind: 'book', sourceId: '-1', url: `book:${books.map((b) => b.id).sort().join(',')}`, title: books[0].title, sourceName: books[0].name.split('.').pop().toUpperCase(), books: books.map((b) => b.id), size: books.reduce((n, b) => n + b.size, 0) };
+}
+
+/** Gives someone's books to another person, who keeps them whatever the first does with theirs. */
+export function giveBooks(from, to, ids) {
+  const mine = list(to);
+  const books = list(from).filter((b) => ids.includes(b.id) && !mine.some((m) => m.id === b.id));
+  if (ids.some((id) => ![...mine, ...books].some((b) => b.id === id))) throw new UserError("This book isn't on the server anymore: ask for it again");
+  if (!books.length) return;
+  checkRoom(to, books.reduce((n, b) => n + b.size, 0));
+  mkdirSync(folder(to), { recursive: true });
+  for (const b of books) {
+    const [theirs, copy] = [join(folder(from), b.id), join(folder(to), b.id)];
+    rmSync(copy, { force: true });
+    try {
+      linkSync(theirs, copy); // the same file on the disk, until the last one deletes theirs
+    } catch {
+      copyFileSync(theirs, copy); // a disk that can't
+    }
+  }
+  writeJson(join(folder(to), 'index.json'), [...mine, ...books.map((b) => ({ ...b, at: Date.now() }))]);
+  emit(to, { type: 'books' });
+}
+
 /** the size of the uploads under way, by person: it counts towards the limit too */
 const coming = new Map();
+function checkRoom(user, size) {
+  const { limitMb } = booksStatus();
+  if (!limitMb) throw new UserError('This server keeps no books');
+  const used = usedBy(user) + (coming.get(user) ?? 0);
+  if (used + size > limitMb * MB) throw new UserError(`There's no room for it: your books can take up to ${limitMb} MB on the server, and ${(used / MB).toFixed(1)} MB is used`);
+}
 
 async function take(req, user, url) {
   const text = (k) => (url.searchParams.get(k) ?? '').trim().slice(0, 200);
@@ -61,10 +98,7 @@ async function take(req, user, url) {
   const size = Number(url.searchParams.get('size'));
   if (!Number.isSafeInteger(size) || size < 1) throw new UserError('How large is the book?');
   if (size > MAX) throw new UserError(`The server takes books of up to ${Math.round(MAX / MB)} MB`);
-  const { limitMb } = booksStatus();
-  if (!limitMb) throw new UserError('This server keeps no books');
-  const used = usedBy(user) + (coming.get(user) ?? 0);
-  if (used + size > limitMb * MB) throw new UserError(`There's no room for it: your books can take up to ${limitMb} MB on the server, and ${(used / MB).toFixed(1)} MB is used`);
+  checkRoom(user, size);
 
   coming.set(user, (coming.get(user) ?? 0) + size);
   const tmp = join(folder(user), `${randomUUID()}.tmp`);

@@ -25,7 +25,8 @@ import { BOOKS_DIR, booksStatus, setBooks } from './books.mjs';
 import { listBackups, makeBackup } from './backups.mjs';
 import { extensionUpdatesStatus, runExtensionUpdates, setExtensionUpdates } from './extupdates.mjs';
 import { createInvite, listInvites, openInviteCount, revokeInvite } from './invites.mjs';
-import { recentFailures, runnerInfo, serverExtensions, sourceNames } from './runner.mjs';
+import { hiddenIn, setHidden } from './hidden.mjs';
+import { installedExtensions, recentFailures, runnerInfo, serverExtensions, sourceNames } from './runner.mjs';
 import { adminErrors, adminProblems } from './problems.mjs';
 import { circlesChanged, forgetCircle, presence } from './social.mjs';
 import { runSourceChecks, setSourceChecks, sourceChecksStatus } from './sourcecheck.mjs';
@@ -110,6 +111,8 @@ async function failingSources() {
   return [...by.values()].sort((a, b) => b.count - a.count).slice(0, 20);
 }
 
+const groups = () => listCircles().map((g) => ({ ...g, hidden: hiddenIn(g.id) }));
+
 async function overview() {
   const users = listUsers().map((u) => ({ id: u.id, name: u.name, displayName: u.displayName, avatar: u.avatar, admin: u.admin, created: u.created, group: u.circle, ...presence(u.id), updates: updateStatus(u.name) }));
   let extensions = null;
@@ -117,12 +120,15 @@ async function overview() {
     const list = await serverExtensions();
     extensions = { count: list.length, anime: list.filter((e) => e.pkg.includes('.animeextension.')).length, unknownRepo: list.filter((e) => !e.repoUrl).length };
   } catch {}
+  // to choose which a group doesn't have
+  const installed = (await installedExtensions().catch(() => [])).map(({ pkg, name, lang, kind }) => ({ pkg, name, lang, kind }));
   const mem = process.memoryUsage();
   return {
     server: { version: VERSION, startedAt: started, node: process.version, platform: process.platform, memory: mem.rss, heap: mem.heapUsed, systemFree: freemem(), systemTotal: totalmem() },
     runner: runnerInfo(),
     users,
-    groups: listCircles(),
+    groups: groups(),
+    installed,
     online: users.filter((u) => u.online).length,
     extensions,
     extensionUpdates: extensionUpdatesStatus(),
@@ -167,14 +173,20 @@ export async function handleAdmin(req, res, path) {
     }
     const g = /^\/__admin\/groups(?:\/(main|[a-f0-9]{12}))?$/.exec(path);
     if (g && req.method === 'POST') {
-      const { id, moved } = saveCircle(g[1], await readJson(req));
+      const b = await readJson(req);
+      const hide = b.hidden;
+      if (hide !== undefined && !(Array.isArray(hide) && hide.every((p) => typeof p === 'string' && /^[\w.-]{1,200}$/.test(p)))) throw new UserError('Which extensions?');
+      const installed = hide?.length ? await installedExtensions().catch(() => []) : [];
+      const { id, moved } = saveCircle(g[1], b);
       circlesChanged(moved);
-      return send(res, 200, { id, groups: listCircles() });
+      if (hide) setHidden(id, hide, installed);
+      return send(res, 200, { id, groups: groups() });
     }
     if (g?.[1] && req.method === 'DELETE') {
       circlesChanged(removeCircle(g[1]));
       forgetCircle(g[1]);
-      return send(res, 200, { groups: listCircles() });
+      setHidden(g[1], [], []);
+      return send(res, 200, { groups: groups() });
     }
     const m = /^\/__admin\/invites\/([\w-]{1,20})$/.exec(path);
     if (m && req.method === 'DELETE') return send(res, revokeInvite(m[1]) ? 200 : 404, { invites: listInvites() });

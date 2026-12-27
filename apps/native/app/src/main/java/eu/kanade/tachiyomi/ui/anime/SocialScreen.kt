@@ -281,14 +281,37 @@ class SocialScreen(private val inTab: Boolean = false) : Screen() {
                                 Text(
                                     listOfNotNull(
                                         timeText(sh.at),
-                                        if (sh.series.kind == "anime") "Anime" else null,
+                                        when (sh.series.kind) {
+                                            "anime" -> "Anime"
+                                            "book" -> "Book"
+                                            else -> null
+                                        },
                                         sh.series.sourceName,
+                                        if (sh.series.kind == "book") android.text.format.Formatter.formatShortFileSize(context, sh.series.size) else null,
                                     ).joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 if (sh.note.isNotBlank()) Text("“${sh.note}”", style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (sh.series.kind == "book") {
+                                    var adding by remember { mutableStateOf(false) }
+                                    val added = sh.reaction == "added"
+                                    FilterChip(
+                                        selected = added,
+                                        enabled = !added && !adding,
+                                        onClick = {
+                                            adding = true
+                                            scope.launch {
+                                                runCatching { eu.kanade.tachiyomi.data.novel.TwBooks.addShared(sh) }
+                                                    .onSuccess { context.toast("Added: it's on its way to your devices") }
+                                                    .onFailure { context.toast(it.message ?: "Couldn't add it") }
+                                                adding = false
+                                            }
+                                        },
+                                        label = { Text(if (added) "In your library" else "Add to my library") },
+                                        leadingIcon = { Icon(if (added) Icons.Outlined.LibraryAddCheck else Icons.Outlined.AddCircleOutline, contentDescription = null, Modifier.size(18.dp)) },
+                                    )
+                                } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     for ((r, label) in listOf("like" to "Like", "added" to "Added it")) {
                                         FilterChip(
                                             selected = sh.reaction == r,

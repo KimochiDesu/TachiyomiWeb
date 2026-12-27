@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Close
@@ -271,6 +272,9 @@ internal fun SeriesCover(series: TwSocial.Series, modifier: Modifier) {
         AnimeCover(series.thumbnailUrl, sourceId, modifier)
     } else {
         Box(modifier.aspectRatio(2f / 3f).clip(RoundedCornerShape(8)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            if (series.kind == "book") {
+                Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = null, Modifier.align(Alignment.Center))
+            }
             if (!series.thumbnailUrl.isNullOrBlank()) {
                 coil3.compose.AsyncImage(
                     model = tachiyomi.domain.manga.model.MangaCover(0L, sourceId, false, series.thumbnailUrl, 0L),
@@ -285,6 +289,11 @@ internal fun SeriesCover(series: TwSocial.Series, modifier: Modifier) {
 
 /** Opens a series someone shared: from its source, as on the website; else a manga is searched for by its title. */
 internal suspend fun openSeries(navigator: Navigator, context: Context, series: TwSocial.Series) {
+    if (series.kind == "book") {
+        val here = eu.kanade.tachiyomi.data.novel.TwBooks.local(series.title)
+        if (here != null) navigator.push(eu.kanade.tachiyomi.ui.manga.MangaScreen(here)) else context.toast("This book isn't in your library on this phone")
+        return
+    }
     if (series.kind == "anime") {
         val rec = withContext(Dispatchers.IO) {
             AnimeLibrary.upsert(

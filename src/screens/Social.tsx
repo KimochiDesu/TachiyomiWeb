@@ -5,9 +5,12 @@ import { Dialog, Empty, Icon, IconButton, Menu, OverflowMenu, Spinner, Tabs, Top
 import { openShared } from '../lib/openShared';
 import { partyEpisodeId, watchPath } from '../lib/anime';
 import { createStore, errorMessage, toast } from '../lib/store';
+import { fetchBooks } from '../lib/books';
+import { formatBytes } from '../lib/format';
 import { avatarUrl } from '../lib/account';
 import { enablePush, getServerUpdates, pushEnabledHere, pushSupported, setServerUpdates } from '../lib/serverUpdates';
 import {
+  addSharedBook,
   closeThread,
   convTitle,
   dismissInvite,
@@ -244,10 +247,22 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
       toast(errorMessage(e));
     }
   };
+  const [adding, setAdding] = useState('');
+  const addBook = async (sh: Share) => {
+    setAdding(sh.id);
+    try {
+      await addSharedBook(sh.id);
+      toast('Added: it’s on its way to your devices');
+      fetchBooks().catch((e) => toast(errorMessage(e)));
+    } catch (e) {
+      toast(errorMessage(e), undefined, 7000);
+    }
+    setAdding('');
+  };
   const react = (sh: Share, r: 'like' | 'added') => reactToShare(sh.id, sh.reaction === r ? null : r).catch((e) => toast(errorMessage(e)));
   if (!shares.length) {
     return incoming ? (
-      <Empty message="Nothing yet. When someone on this server shares a series or an anime with you, it shows up here." face="(・_・)" />
+      <Empty message="Nothing yet. When someone on this server shares a series, an anime or a book with you, it shows up here." face="(・_・)" />
     ) : (
       <Empty message="You haven't shared anything yet. Open a series or an anime (or select some in your library) and press Share." />
     );
@@ -256,7 +271,9 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
     <div className="share-grid container">
       {shares.map((sh) => {
         const who = personById(incoming ? sh.from : sh.to);
-        const tag = [sh.series.kind === 'anime' ? 'Anime' : 'Manga', sh.series.sourceName].filter(Boolean).join(' · ');
+        const book = sh.series.kind === 'book';
+        const added = sh.reaction === 'added';
+        const tag = [book ? 'Book' : sh.series.kind === 'anime' ? 'Anime' : 'Manga', sh.series.sourceName, book && formatBytes(sh.series.size ?? 0)].filter(Boolean).join(' · ');
         return (
           <div
             key={sh.id}
@@ -266,7 +283,13 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
             onClick={() => open(sh)}
             onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open(sh)}
           >
-            <Cover src={sh.series.thumbnailUrl} className="cover share-cover" />
+            {book ? (
+              <div className="cover share-cover" style={{ display: 'grid', placeItems: 'center' }}>
+                <Icon name="menu_book" />
+              </div>
+            ) : (
+              <Cover src={sh.series.thumbnailUrl} className="cover share-cover" />
+            )}
             <div className="share-body">
               <div className="share-title">{sh.series.title}</div>
               <div className="share-tag">{tag}</div>
@@ -280,12 +303,18 @@ function ShareList({ shares, incoming }: { shares: Share[]; incoming?: boolean }
               <span style={{ flex: 1 }} />
               {incoming ? (
                 <div className="share-reactions" onClick={(e) => e.stopPropagation()}>
+                  {book ? (
+                    <button className={`chip${added ? ' selected' : ''}`} disabled={added || adding === sh.id} onClick={() => addBook(sh)}>
+                      <Icon name={added ? 'library_add_check' : 'library_add'} filled={added} /> {added ? 'In your library' : adding === sh.id ? 'Adding…' : 'Add to my library'}
+                    </button>
+                  ) : (<>
                   <button className={`chip${sh.reaction === 'like' ? ' selected' : ''}`} aria-pressed={sh.reaction === 'like'} onClick={() => react(sh, 'like')}>
                     <Icon name="thumb_up" filled={sh.reaction === 'like'} /> Like
                   </button>
                   <button className={`chip${sh.reaction === 'added' ? ' selected' : ''}`} aria-pressed={sh.reaction === 'added'} onClick={() => react(sh, 'added')}>
                     <Icon name="library_add_check" filled={sh.reaction === 'added'} /> Added it
                   </button>
+                  </>)}
                 </div>
               ) : sh.reaction ? (
                 <div className="secondary-text small-text share-reaction">

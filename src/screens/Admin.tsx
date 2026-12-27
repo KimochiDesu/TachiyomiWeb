@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog, Dialog, Icon, IconButton, Spinner, Switch, TopBar } from '../components/ui';
 import { accountStore } from '../lib/account';
-import { adminApi, inviteLink, MAIN_GROUP, type AdminUser, type Invite, type Overview, type PeopleGroup, type Problem, type SeenError, type SourceChecks } from '../lib/admin';
+import { adminApi, inviteLink, MAIN_GROUP, type AdminUser, type InstalledExtension, type Invite, type Overview, type PeopleGroup, type Problem, type SeenError, type SourceChecks } from '../lib/admin';
 import { formatBytes, formatDate, formatTime } from '../lib/format';
 import { errorMessage, toast } from '../lib/store';
 import { Avatar } from './AccountSettings';
@@ -280,10 +280,10 @@ export default function Admin() {
                   key={g.id}
                   icon="groups"
                   title={g.name}
-                  sub={`${names.length} ${names.length === 1 ? 'person' : 'people'}${names.length ? `: ${names.join(', ')}` : ''}${g.id === MAIN_GROUP ? '. New accounts start here.' : ''}`}
+                  sub={`${names.length} ${names.length === 1 ? 'person' : 'people'}${names.length ? `: ${names.join(', ')}` : ''}${g.id === MAIN_GROUP ? '. New accounts start here.' : ''}${g.hidden.length ? `${g.id === MAIN_GROUP ? '' : '.'} ${g.hidden.length} extension${g.hidden.length === 1 ? '' : 's'} hidden from them.` : ''}`}
                   trailing={
                     <div style={{ display: 'flex' }}>
-                      <IconButton icon="edit" label={g.id === MAIN_GROUP ? `Rename ${g.name}` : `Rename ${g.name}, or choose who is in it`} onClick={() => setGroup(g)} />
+                      <IconButton icon="edit" label={`Edit ${g.name}: its name, ${g.id === MAIN_GROUP ? '' : 'people '}and extensions`} onClick={() => setGroup(g)} />
                       {g.id !== MAIN_GROUP && <IconButton icon="delete" label={`Delete ${g.name}`} onClick={() => setDropGroup(g)} />}
                     </div>
                   }
@@ -547,6 +547,7 @@ export default function Admin() {
         <PeopleGroupDialog
           group={group === 'new' ? null : group}
           users={data.users}
+          installed={data.installed}
           groupName={groupName}
           onClose={() => setGroup(null)}
           onSaved={() => (setGroup(null), load())}
@@ -576,10 +577,12 @@ export default function Admin() {
   );
 }
 
-/** A new group, or an existing one's name and people (the main one: only its name, it has whoever isn't in another). */
-function PeopleGroupDialog({ group, users, groupName, onClose, onSaved }: { group: PeopleGroup | null; users: AdminUser[]; groupName: (id: string) => string; onClose: () => void; onSaved: () => void }) {
+/** A new group, or an existing one's name and people (the main one has whoever isn't in another), and what's hidden from them. */
+function PeopleGroupDialog({ group, users, installed, groupName, onClose, onSaved }: { group: PeopleGroup | null; users: AdminUser[]; installed: InstalledExtension[]; groupName: (id: string) => string; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(group?.name ?? '');
   const [people, setPeople] = useState(() => users.filter((u) => group && !u.admin && u.group === group.id).map((u) => u.id));
+  const [hidden, setHidden] = useState(() => group?.hidden ?? []);
+  const [find, setFind] = useState('');
   const [saving, setSaving] = useState(false);
   const main = group?.id === MAIN_GROUP;
   const toggle = (id: string) => setPeople((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
@@ -597,7 +600,7 @@ function PeopleGroupDialog({ group, users, groupName, onClose, onSaved }: { grou
             disabled={saving || !name.trim()}
             onClick={() => {
               setSaving(true);
-              adminApi.saveGroup(group?.id ?? null, { name, people: main ? undefined : people }).then(onSaved, (e) => (toast(errorMessage(e)), setSaving(false)));
+              adminApi.saveGroup(group?.id ?? null, { name, people: main ? undefined : people, hidden }).then(onSaved, (e) => (toast(errorMessage(e)), setSaving(false)));
             }}
           >
             Save
@@ -629,6 +632,30 @@ function PeopleGroupDialog({ group, users, groupName, onClose, onSaved }: { grou
           </p>
         </>
       )}
+      <div className="field-label" style={{ marginTop: 16 }}>Extensions hidden from them{hidden.length > 0 && ` (${hidden.length})`}</div>
+      <p className="small-text muted" style={{ margin: '0 0 8px' }}>
+        They don't see or open these. Series they already have from them stay in their library, but don't open on the website. Admins always see everything.
+      </p>
+      {installed.length > 8 && <input className="textfield" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search extensions" aria-label="Search extensions" />}
+      <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+        {installed
+          .filter((e) => e.name.toLowerCase().includes(find.trim().toLowerCase()))
+          .map((e) => (
+            <label key={e.pkg} className="row" style={{ padding: '8px 0' }}>
+              <span className="body">
+                <span className="primary-text">{e.name}</span>
+                <span className="secondary-text"> {[e.lang === 'all' ? 'Multi' : e.lang, e.kind === 'anime' ? 'anime' : e.kind === 'novel' ? 'novels' : ''].filter(Boolean).join(', ')}</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={hidden.includes(e.pkg)}
+                onChange={() => setHidden((l) => (l.includes(e.pkg) ? l.filter((x) => x !== e.pkg) : [...l, e.pkg]))}
+                style={{ width: 20, height: 20, marginRight: 4, accentColor: 'var(--primary)' }}
+              />
+            </label>
+          ))}
+        {!installed.length && <p className="small-text muted">No extensions are installed, or the runner isn't running.</p>}
+      </div>
     </Dialog>
   );
 }

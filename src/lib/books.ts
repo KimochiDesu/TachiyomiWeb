@@ -91,7 +91,7 @@ export const fetchBooks = () =>
         if ((e as Error).name === 'QuotaExceededError') break;
       }
     }
-    if (added) toast(added === 1 ? 'A book from your other devices was added to your library' : `${added} books from your other devices were added to your library`);
+    if (added) toast(added === 1 ? 'A book from your server was added to your library' : `${added} books from your server were added to your library`);
   });
 
 /** Takes an entry's books off the server, so they don't come back here. */

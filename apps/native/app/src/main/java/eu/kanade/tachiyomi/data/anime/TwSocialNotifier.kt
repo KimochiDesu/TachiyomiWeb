@@ -347,7 +347,7 @@ class TwSocialNotifier(context: Context, params: WorkerParameters) : CoroutineWo
             show(context, "shares", null) {
                 setCategory(NotificationCompat.CATEGORY_SOCIAL)
                 if (one != null) {
-                    setContentTitle("${TwSocial.name(one.from)} recommended")
+                    setContentTitle(TwSocial.name(one.from) + if (one.series.kind == "book") " shared a book with you" else " recommended")
                     setContentText(one.series.title + if (one.note.isNotBlank()) " · “${one.note}”" else "")
                 } else {
                     setContentTitle(if (from.size == 1) "${TwSocial.name(from[0])} recommended ${unseen.size} series" else "${unseen.size} recommendations")

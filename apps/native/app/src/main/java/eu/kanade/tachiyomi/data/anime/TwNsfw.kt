@@ -32,8 +32,15 @@ import uy.kohesive.injekt.api.get
  */
 object TwNsfw {
 
-    /** [categories]: manga categories by name; [left]: entries of those that aren't in the library any more, "source url" */
-    data class Tags(val sources: Set<Long> = emptySet(), val categories: Set<String> = emptySet(), val left: Set<String> = emptySet()) {
+    /** [categories]: manga categories by name; [left]: entries of those that aren't in the library any more, "source url";
+     * [hidden], [hiddenPkgs]: the sources and extensions the admins keep from your group (server/hidden.mjs), in either view */
+    data class Tags(
+        val sources: Set<Long> = emptySet(),
+        val categories: Set<String> = emptySet(),
+        val left: Set<String> = emptySet(),
+        val hidden: Set<Long> = emptySet(),
+        val hiddenPkgs: Set<String> = emptySet(),
+    ) {
         val any get() = sources.isNotEmpty() || categories.isNotEmpty() || left.isNotEmpty()
     }
 
@@ -62,9 +69,16 @@ object TwNsfw {
     }
 
     internal fun parse(o: JSONObject): Tags {
-        fun strings(k: String) = o.optJSONArray(k)?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
+        fun strings(k: String): List<String> = strings(o.optJSONArray(k))
         val left = o.optJSONArray("left")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { "${it.getString("source")} ${it.getString("url")}" } } }.orEmpty()
-        return Tags(strings("sources").mapNotNull { it.toLongOrNull() }.toSet(), strings("categories").toSet(), left.toSet())
+        val hidden = o.optJSONObject("hidden")
+        return Tags(
+            strings("sources").mapNotNull { it.toLongOrNull() }.toSet(),
+            strings("categories").toSet(),
+            left.toSet(),
+            strings(hidden?.optJSONArray("sources")).mapNotNull { it.toLongOrNull() }.toSet(),
+            strings(hidden?.optJSONArray("pkgs")).toSet(),
+        )
     }
 
     private suspend fun call(body: JSONObject?) = withContext(Dispatchers.IO) {
@@ -92,7 +106,7 @@ object TwNsfw {
     /** Renamed here: it stays hidden until the server has heard. */
     fun renamed(from: String, to: String) = _tags.value.let { if (from in it.categories) _tags.value = it.copy(categories = it.categories + to) }
 
-    fun sourceShown(id: Long) = _on.value || id !in _tags.value.sources
+    fun sourceShown(id: Long) = _tags.value.let { id !in it.hidden && (_on.value || id !in it.sources) }
 
     /** Whether the list of categories names it. */
     fun categoryShown(name: String) = _on.value || name !in _tags.value.categories

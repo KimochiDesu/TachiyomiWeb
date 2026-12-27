@@ -32,7 +32,11 @@ export interface SharedSeries {
   thumbnailUrl?: string;
   author?: string;
   sourceName?: string;
-  kind?: 'manga' | 'anime';
+  /** 'book': someone's own books (lib/books.ts), added by whoever gets them */
+  kind?: 'manga' | 'anime' | 'book';
+  /** a book's files on the server, and their size in bytes */
+  books?: string[];
+  size?: number;
 }
 
 export interface Share {
@@ -601,6 +605,12 @@ export function sendTyping(to: string) {
 export async function reactToShare(id: string, reaction: 'like' | 'added' | null) {
   socialStore.set((p) => ({ ...p, shares: p.shares.map((x) => (x.id === id ? { ...x, reaction, seen: true } : x)) }));
   await call('POST', `/shares/${encodeURIComponent(id)}/react`, { reaction });
+}
+
+/** Adds a shared book to your own ones; it arrives as those from your other devices do. Throws when there's no room. */
+export async function addSharedBook(id: string) {
+  await call('POST', `/shares/${encodeURIComponent(id)}/react`, { reaction: 'added' });
+  socialStore.set((p) => ({ ...p, shares: p.shares.map((x) => (x.id === id ? { ...x, reaction: 'added', seen: true } : x)) }));
 }
 
 /** Tell the server's admins about an account, or one of its messages. */

@@ -17,6 +17,14 @@ export interface AdminUser {
 export interface PeopleGroup {
   id: string;
   name: string;
+  /** the extensions (pkg) they don't have */
+  hidden: string[];
+}
+export interface InstalledExtension {
+  pkg: string;
+  name: string;
+  lang: string;
+  kind?: string;
 }
 export const MAIN_GROUP = 'main';
 export interface ExtensionUpdateEntry {
@@ -87,6 +95,7 @@ export interface Overview {
   runner: { status: string; error: string | null; startedAt: number; restarts: number; memory: number | null; memoryLimit: string };
   users: AdminUser[];
   groups: PeopleGroup[];
+  installed: InstalledExtension[];
   online: number;
   extensions: { count: number; anime: number; unknownRepo: number } | null;
   extensionUpdates: ExtensionUpdates;
@@ -138,7 +147,7 @@ export const adminApi = {
   invites: () => call<{ invites: Invite[] }>('GET', '/invites'),
   createInvite: (o: { uses: number; days: number; note: string; group: string }) => call<{ invite: Invite }>('POST', '/invites', o),
   /** no `id`: a new group. `people` (ids): who's in it; whoever is left out goes back to the main one */
-  saveGroup: (id: string | null, o: { name: string; people?: string[] }) => call<{ id: string; groups: PeopleGroup[] }>('POST', `/groups${id ? `/${id}` : ''}`, o),
+  saveGroup: (id: string | null, o: { name: string; people?: string[]; hidden?: string[] }) => call<{ id: string; groups: PeopleGroup[] }>('POST', `/groups${id ? `/${id}` : ''}`, o),
   deleteGroup: (id: string) => call<{ groups: PeopleGroup[] }>('DELETE', `/groups/${id}`),
   revokeInvite: (id: string) => call<{ invites: Invite[] }>('DELETE', `/invites/${id}`),
 };

@@ -34,7 +34,7 @@ import {
   useExtensionRequests,
   type ExtensionRequest,
 } from '../lib/social';
-import { HIDDEN, libraryManga, nsfwStore, tagExtension } from '../lib/nsfw';
+import { HIDDEN, hiddenStore, libraryManga, nsfwStore, tagExtension } from '../lib/nsfw';
 
 type BrowseTab = 'sources' | 'feed' | 'extensions' | 'migrate';
 
@@ -531,6 +531,7 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
   };
 
   // repo catalog: filtered by enabled languages, NSFW setting and search
+  const hidden = hiddenStore.use();
   const catalog = useMemo(() => {
     const seen = new Set<string>();
     const out: RepoExtension[] = [];
@@ -539,7 +540,7 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
         if (seen.has(e.pkg)) continue;
         seen.add(e.pkg);
         if ((e.kind ?? 'manga') !== kind) continue;
-        if (runnerPkgs.has(e.pkg)) continue; // shown under Installed
+        if (runnerPkgs.has(e.pkg) || hidden.includes(e.pkg)) continue; // shown under Installed
         const web = WEB_IMPLEMENTATIONS[e.pkg];
         if (web && st.installedExtensions.includes(web)) continue; // shown under Installed
         if (!st.showNsfwExtensions && e.nsfw) continue;
@@ -556,7 +557,7 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
         a.name.localeCompare(b.name),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repos.repos, st.extensionRepos, st.installedExtensions, st.enabledLanguages, st.showNsfwExtensions, q, runner.extensions, kind]);
+  }, [repos.repos, st.extensionRepos, st.installedExtensions, st.enabledLanguages, st.showNsfwExtensions, q, runner.extensions, kind, hidden]);
   const repoName = (url: string) => repos.repos[url]?.shortName ?? repos.repos[url]?.name ?? '';
 
   const row = (e: (typeof EXTENSIONS)[number], isInstalled: boolean) => (

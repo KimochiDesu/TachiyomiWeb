@@ -73,7 +73,9 @@ Back to the [README](../README.md). [What the website and the app each have](web
 - An EPUB with a story is split into its own chapters and opens in the reader for text; a PDF or an EPUB of pictures opens in the
   page reader.
 - **EPUB and PDF books you add on the website are kept on your server too**, so your app and your other browsers get them the next time
-  they open. Other people on the server don't see them. Deleting one on the website takes it off the server; devices that have it keep theirs.
+  they open. Other people on the server don't see them unless you share one. Deleting one on the website takes it off the server; devices that have it keep theirs.
+- **Share a book** with someone on your server: Share on its page. They get it in Social and choose **Add to my library**; it's then their own
+  copy, on their devices and in their space, and stays when you delete yours. The server keeps the file once.
 - **The server's owner decides how much and where**: More → Admin → People's books sets the space each person has (500 MB at first, 0
   for none), and `BOOKS_DIR` the folder or disk ([setup](setup.md)). What isn't taken stays in the browser.
 - CBZ and ZIP files, pictures, and books you add in the app stay on that device. Your place in a book isn't shared between devices.
@@ -207,7 +209,8 @@ Back to the [README](../README.md). [What the website and the app each have](web
   lets someone make their own account (the page also gives the server address and links to the Android and Windows apps).
 - **Groups of people** (More → Admin): put people in groups you name, and each group sees only its own people and the
   admins, in Social, chat, comments and scores, with an Everyone chat of its own. An invite link can put someone straight in
-  one. Extensions and sources stay the same for everyone.
+  one. You can also **hide extensions from a group**: its people don't see or open them, while the admins still have all. The app
+  leaves them out too, but someone who installs one from a repo of their own can still open what they have from it.
 - **An admin page** (More → Admin, on the website and in the app): accounts and who's online, the extension runner, sources that failed today, storage,
   backups, invite links, and **extension updates** that the server installs by itself. Once a day the server also opens a
   chapter or episode from each source people use, and tells the admins when a source **stops working**.

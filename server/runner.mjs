@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { isLoopback } from './access.mjs';
+import { hiddenFrom, keepHidden } from './hidden.mjs';
 import { keepTags } from './nsfw.mjs';
 import { getCover, putCover } from './covers.mjs';
 import { isNovelSource, novelCall, novelExtensions, novelImage } from './novels.mjs';
@@ -208,7 +209,15 @@ async function listWithOrigins() {
   const origins = readOrigins();
   const list = await res.json();
   keepTags(list);
+  keepHidden(list);
   return [...list.map((e) => ({ ...e, repoUrl: origins[e.pkg] ?? null })), ...novelExtensions()];
+}
+
+/** Every installed extension with its sources; without the runner (or Java) those for novels. */
+export async function installedExtensions() {
+  if (await whenReady(15_000)) return listWithOrigins();
+  if (novelExtensions().length) return novelExtensions();
+  throw new Error(state.error || 'The extension runner is not running');
 }
 
 /** Source id -> name, for every source of the installed extensions (manga and anime). */
@@ -378,6 +387,11 @@ export async function handleRunner(req, res) {
     if (isPrefs && req.method === 'POST' && !admin) {
       return sendJson(res, 403, { error: 'Only an admin can change extension settings.' });
     }
+    const hidden = hiddenFrom(req.user);
+    const [, , sourceId, op] = path.split('/');
+    // covers still show: what others share or talk about has them
+    if (hidden.sources.has(sourceId) && op !== 'cover') return sendJson(res, 403, { error: "This extension isn't available to you on this server" });
+    if (hidden.sources.size && /^\/(anime-)?sources$/.test(path)) return sendJson(res, 403, { error: 'Ask for /ext/extensions' });
     if (await handleNovels(req, res, url, path, admin)) return;
     if (isPrefs && !admin) {
       try {
@@ -393,12 +407,7 @@ export async function handleRunner(req, res) {
       // the installed extensions with the repo each came from, so every account sees their icons (even without
       // that repo in its own list)
       try {
-        // novels don't need the runner (nor Java)
-        if (!(await whenReady(15_000))) {
-          if (novelExtensions().length) return sendJson(res, 200, novelExtensions());
-          throw new Error(state.error || 'The extension runner is not running');
-        }
-        return sendJson(res, 200, await listWithOrigins());
+        return sendJson(res, 200, (await installedExtensions()).filter((e) => !hidden.pkgs.has(e.pkg)));
       } catch (e) {
         return sendJson(res, 502, { error: e.message });
       }

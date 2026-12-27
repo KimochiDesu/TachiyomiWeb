@@ -109,6 +109,7 @@ class MangaScreen(
         val scope = rememberCoroutineScope()
         var twShareChoice by remember { mutableStateOf(false) }
         var twRecommend by remember { mutableStateOf(false) }
+        var twBook by remember { mutableStateOf<eu.kanade.tachiyomi.data.anime.TwSocial.Series?>(null) }
         val lifecycleOwner = LocalLifecycleOwner.current
         val screenModel = rememberScreenModel {
             MangaScreenModel(context, lifecycleOwner.lifecycle, mangaId, fromSource, smartSearchConfig != null)
@@ -174,6 +175,13 @@ class MangaScreen(
             eu.kanade.tachiyomi.ui.anime.SocialPeopleDialog("Recommend “${m.title}”", "Send", withNote = true, onDismiss = { twRecommend = false }) { to, note ->
                 eu.kanade.tachiyomi.data.anime.TwSocial.share(to, eu.kanade.tachiyomi.data.anime.TwSocial.seriesOf(m), note)
                 context.toast("Sent: they'll see it under Social")
+            }
+        }
+
+        twBook?.let { book ->
+            eu.kanade.tachiyomi.ui.anime.SocialPeopleDialog("Share “${successState.manga.title}”", "Send", withNote = true, onDismiss = { twBook = null }) { to, note ->
+                eu.kanade.tachiyomi.data.anime.TwSocial.share(to, book, note)
+                context.toast("Sent: they can add it under Social")
             }
         }
 
@@ -244,7 +252,15 @@ class MangaScreen(
                 // Tachiyomi Web: signed in, Share also offers to recommend it to people on your server
                 onShareClicked = {
                     if (eu.kanade.tachiyomi.data.anime.TwSocial.enabled) twShareChoice = true else shareManga(context, screenModel.manga, screenModel.source)
-                }.takeIf { isHttpSource },
+                }.takeIf { isHttpSource } ?: {
+                    // your own book: only the server's copy can be shared
+                    scope.launch {
+                        runCatching { eu.kanade.tachiyomi.data.novel.TwBooks.shared(successState.manga.url) }
+                            .onSuccess { if (it == null) context.toast("This is only on this phone. Books you add on the website can be shared") else twBook = it }
+                            .onFailure { context.toast(it.message) }
+                    }
+                    Unit
+                }.takeIf { successState.manga.source == tachiyomi.source.local.LocalSource.ID && eu.kanade.tachiyomi.data.anime.TwSocial.enabled },
                 onDownloadActionClicked = screenModel::runDownloadAction.takeIf { !successState.source.isLocalOrStub() },
                 onEditCategoryClicked = screenModel::showChangeCategoryDialog.takeIf { successState.manga.favorite },
                 onEditFetchIntervalClicked = screenModel::showSetFetchIntervalDialog.takeIf {

@@ -78,6 +78,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Backups (.tachibk) | Server makes them nightly (to a second disk too, if set); import/export | Yes |
 | Report a problem, with a debug report | Yes (admins read them on the admin page) | Yes, with the app's log |
 | Your own files (EPUB, PDF, CBZ, ZIP) | Yes. EPUB and PDF are kept on the server too, for the app and other browsers | Gets the books added on the website. Its own stay on the phone; also Open with and Share |
+| Share a book with someone on your server, and add one shared with you | Yes | Yes, for books that are on the server |
 
 ## Light novels
 
@@ -141,6 +142,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Reply and mark as read from the notification | No | Yes |
 | Bold, italic, struck out and spoilers in messages | Yes | Shows them |
 | Groups of people who see only each other and the admins | Yes (admins set them on the admin page) | Yes (More → Admin) |
+| Extensions hidden from a group | Not listed, and they don't open | Not listed in Browse. One installed from someone's own repo still opens |
 | Announcements from admins | Yes | Shows them; write them on the website |
 | @mentions in Everyone | Yes | Yes |
 | Delete your own message | Yes | Yes |

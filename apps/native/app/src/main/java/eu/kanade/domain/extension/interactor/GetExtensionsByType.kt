@@ -2,6 +2,7 @@ package eu.kanade.domain.extension.interactor
 
 import eu.kanade.domain.extension.model.Extensions
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.data.anime.TwNsfw
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
 import kotlinx.coroutines.flow.Flow
@@ -20,7 +21,8 @@ class GetExtensionsByType(
             extensionManager.installedExtensionsFlow,
             extensionManager.untrustedExtensionsFlow,
             extensionManager.availableExtensionsFlow,
-        ) { enabledLanguages, _installed, _untrusted, _available ->
+            TwNsfw.tags,
+        ) { enabledLanguages, _installed, _untrusted, _available, tags ->
             val (updates, installed) = _installed
                 .filter { (showNsfwSources || !it.isNsfw) }
                 .sortedWith(
@@ -37,7 +39,9 @@ class GetExtensionsByType(
                 .filter { extension ->
                     _installed.none { it.pkgName == extension.pkgName } &&
                         _untrusted.none { it.pkgName == extension.pkgName } &&
-                        (showNsfwSources || !extension.isNsfw)
+                        (showNsfwSources || !extension.isNsfw) &&
+                        // Tachiyomi Web: not what the admins hide from your group
+                        extension.pkgName !in tags.hiddenPkgs
                 }
                 .flatMap { ext ->
                     ext.sources.filter { it.lang in enabledLanguages }

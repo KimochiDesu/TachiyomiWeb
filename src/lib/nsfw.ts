@@ -13,12 +13,15 @@ function kept(): string[] {
 }
 /** on: the NSFW view; sources: those of the tagged extensions, as last heard (so nothing flashes up before the server answers) */
 export const nsfwStore = createStore<{ on: boolean; sources: string[] }>({ on: false, sources: kept() });
+/** extensions (pkg) the admins hide from your group (server/hidden.mjs): not even offered to ask for */
+export const hiddenStore = createStore<string[]>([]);
 
 async function call(body?: unknown) {
   const r = await fetch('/__account/nsfw', body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
   const data = await r.json();
   if (!r.ok) throw new Error(data.error ?? `HTTP ${r.status}`);
   localStorage.setItem(KEY, JSON.stringify(data.sources));
+  if (String(data.hidden?.pkgs ?? []) !== String(hiddenStore.get())) hiddenStore.set(data.hidden?.pkgs ?? []);
   if (String(data.sources) !== String(nsfwStore.get().sources)) nsfwStore.set((s) => ({ ...s, sources: data.sources }));
 }
 /** Said when something is tagged: the only place that tells the way. */

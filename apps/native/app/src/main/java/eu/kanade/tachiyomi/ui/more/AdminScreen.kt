@@ -196,7 +196,7 @@ class AdminScreen : Screen() {
                     groups.forEach { g ->
                         val id = g.optString("id")
                         val names = users.filter { !it.optBoolean("admin") && it.optString("group") == id }.map { it.text("displayName") ?: it.optString("name") }
-                        Line(g.optString("name"), names.joinToString().ifEmpty { "Nobody" } + if (id == MAIN) ". New accounts start here." else "") {
+                        Line(g.optString("name"), names.joinToString().ifEmpty { "Nobody" } + (if (id == MAIN) ". New accounts start here." else "") + strings(g.optJSONArray("hidden")).size.let { if (it > 0) (if (id == MAIN) " " else ". ") + "${many(it, "extension")} hidden from them." else "" }) {
                             IconButton(onClick = { editing = id }) { Icon(Icons.Outlined.Edit, contentDescription = "Change ${g.optString("name")}") }
                             if (id != MAIN) IconButton(onClick = { asking = "Delete the group ${g.optString("name")}? Its people go back to the main one." to { TwServer.call("/__admin/groups/$id", method = "DELETE") } }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete ${g.optString("name")}") }
                         }
@@ -288,7 +288,8 @@ class AdminScreen : Screen() {
                 }
             }
             editing?.let { id ->
-                GroupDialog(id, groups.find { it.optString("id") == id }?.optString("name").orEmpty(), users.filter { !it.optBoolean("admin") }, onClose = { editing = null }) { body ->
+                val group = groups.find { it.optString("id") == id }
+                GroupDialog(id, group?.optString("name").orEmpty(), strings(group?.optJSONArray("hidden")).toSet(), objects(d.optJSONArray("installed")), users.filter { !it.optBoolean("admin") }, onClose = { editing = null }) { body ->
                     TwServer.call("/__admin/groups" + if (id.isEmpty()) "" else "/$id", body)
                     editing = null
                     round++
@@ -386,10 +387,12 @@ class AdminScreen : Screen() {
     }
 
     @Composable
-    private fun GroupDialog(id: String, now: String, users: List<JSONObject>, onClose: () -> Unit, save: suspend (JSONObject) -> Unit) {
+    private fun GroupDialog(id: String, now: String, hiddenNow: Set<String>, extensions: List<JSONObject>, users: List<JSONObject>, onClose: () -> Unit, save: suspend (JSONObject) -> Unit) {
         var name by remember { mutableStateOf(now) }
         var people by remember { mutableStateOf(users.filter { id.isNotEmpty() && it.optString("group") == id }.map { it.optString("id") }.toSet()) }
-        SaveDialog(if (id.isEmpty()) "New group" else "Change the group", "Save", name.isNotBlank(), onClose, { save(JSONObject().put("name", name.trim()).apply { if (id != MAIN) put("people", JSONArray(people)) }) }) {
+        var hidden by remember { mutableStateOf(hiddenNow) }
+        var choosing by remember { mutableStateOf(false) }
+        SaveDialog(if (id.isEmpty()) "New group" else "Change the group", "Save", name.isNotBlank(), onClose, { save(JSONObject().put("name", name.trim()).put("hidden", JSONArray(hidden)).apply { if (id != MAIN) put("people", JSONArray(people)) }) }) {
             OutlinedTextField(name, { if (it.length <= 40) name = it }, label = { Text("Name") }, singleLine = true)
             if (id == MAIN) {
                 Text("Everyone who isn't in another group is in this one.", style = MaterialTheme.typography.bodySmall)
@@ -402,6 +405,22 @@ class AdminScreen : Screen() {
                     Row(Modifier.fillMaxWidth().clickable { flip() }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(uid in people, onCheckedChange = { flip() })
                         Text(u.text("displayName") ?: u.optString("name"))
+                    }
+                }
+            }
+            if (extensions.isNotEmpty()) {
+                TextButton(onClick = { choosing = !choosing }) { Text(if (hidden.isEmpty()) "Hide extensions from them" else "Extensions hidden from them (${hidden.size})") }
+            }
+            if (choosing) {
+                Text("They don't see these on the website or in the app's Browse. Admins always see everything.", style = MaterialTheme.typography.bodySmall)
+                extensions.forEach { e ->
+                    val pkg = e.optString("pkg")
+                    fun flip() {
+                        hidden = if (pkg in hidden) hidden - pkg else hidden + pkg
+                    }
+                    Row(Modifier.fillMaxWidth().clickable { flip() }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(pkg in hidden, onCheckedChange = { flip() })
+                        Text(listOfNotNull(e.optString("name"), e.text("lang")?.let { if (it == "all") "Multi" else it }).joinToString(" · "))
                     }
                 }
             }

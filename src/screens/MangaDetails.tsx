@@ -74,6 +74,8 @@ export default function MangaDetails() {
       .then((d) => upsertNetworkManga(src.id, { ...d, url: mangaId.slice(sep + 2) }))
       .catch((e) => setNotFound(errorMessage(e)));
   }, [manga, mangaId]);
+  // your own books can be shared once they're on the server
+  const onServer = useLiveQuery(async () => (manga?.sourceId === '0' ? (await db.localSeries.get(manga.url))?.books : undefined), [manga?.id]);
   const chapters = useLiveQuery(async () => {
     const m = await db.manga.get(mangaId);
     if (!m) return [];
@@ -238,7 +240,7 @@ export default function MangaDetails() {
           <ActionButton icon="edit" label="Edit" onClick={() => setDialog('edit')} />
           <ActionButton icon="merge_type" label={isMerged ? `Merged (${manga.merged!.length + 1})` : 'Merge'} active={isMerged} onClick={() => nav(`/migrate/${encodeURIComponent(manga.id)}?merge=1`)} />
           {accounts.me && manga.sourceId !== '0' && <ActionButton icon="sync" label="Tracking" onClick={() => setDialog('tracking')} />}
-          {accounts.me && manga.sourceId !== '0' && <ActionButton icon="share" label="Share" onClick={() => setDialog('share')} />}
+          {accounts.me && (manga.sourceId !== '0' || !!onServer?.length) && <ActionButton icon="share" label="Share" onClick={() => setDialog('share')} />}
           {comments.available && manga.sourceId !== '0' && (
             <ActionButton icon="forum" label={comments.count ? `Comments (${comments.count})` : 'Comments'} onClick={() => setCommentsOpen(true)} />
           )}
@@ -365,7 +367,7 @@ export default function MangaDetails() {
         <CategoryPickerDialog initial={manga.categories} onClose={() => setDialog(null)} onConfirm={(ids) => setMangaCategories([manga.id], ids)} />
       )}
       {dialog === 'edit' && <EditInfoDialog manga={manga} onClose={() => setDialog(null)} />}
-      {dialog === 'share' && <ShareDialog items={[seriesOf(manga)]} onClose={() => setDialog(null)} />}
+      {dialog === 'share' && <ShareDialog items={[manga.sourceId === '0' ? { ...seriesOf(manga), kind: 'book', books: onServer } : seriesOf(manga)]} onClose={() => setDialog(null)} />}
       {dialog === 'tracking' && <TrackingDialog kind="manga" id={manga.id} title={manga.title} onClose={() => setDialog(null)} />}
       {commentsOpen && comments.available && manga.sourceId !== '0' && (
         <CommentsPanel kind="manga" title={manga.title} series={{ ...seriesOf(manga), title: manga.title, kind: 'manga' }} onClose={() => setCommentsOpen(false)} />

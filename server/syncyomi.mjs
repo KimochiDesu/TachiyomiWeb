@@ -39,6 +39,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { accountsEnabled, clientAddress, recordFailure, tooManyFailures } from './access.mjs';
 import { fromSy, toSy } from './filters.mjs';
 import { novelSources } from './novels.mjs';
+import { hiddenFrom } from './hidden.mjs';
 import { serverExtensions, sourceFilters } from './runner.mjs';
 import { createHash } from 'node:crypto';
 import { commitChanges, openSyncEvents, storeFor } from './sync.mjs';
@@ -819,15 +820,16 @@ export async function handleSyncYomi(req, res) {
       return send(res, 200, {});
     }
     // the extensions installed on this server, with the repository each came from, for the app to install
+    const hidden = hiddenFrom(getUser(user.name));
     if (path === '/api/sync/extensions' && req.method === 'GET') {
       try {
-        return send(res, 200, { extensions: await serverExtensions() });
+        return send(res, 200, { extensions: (await serverExtensions()).filter((e) => !hidden.pkgs.has(e.pkg)) });
       } catch (e) {
         return send(res, 503, { error: e.message });
       }
     }
     // the novel sources installed on this server: the app browses and reads them through it (/ext/sources/-…)
-    if (path === '/api/sync/novels' && req.method === 'GET') return send(res, 200, { sources: await novelSources() });
+    if (path === '/api/sync/novels' && req.method === 'GET') return send(res, 200, { sources: (await novelSources()).filter((s) => !hidden.sources.has(String(s.id))) });
     if (path !== '/api/sync/content') return send(res, 404, { error: 'Not found' });
 
     // Tachiyomi Web: only whether the library changed (304 when the app's ETag is current), for the app's quick

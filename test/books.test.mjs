@@ -1,6 +1,6 @@
 // npm test: books kept on the server for a person's other devices, up to the space the admins set.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,10 +8,12 @@ import { after, test } from 'node:test';
 
 const dir = mkdtempSync(join(tmpdir(), 'tw-books-'));
 Object.assign(process.env, { USERS_FILE: join(dir, 'users.json'), SYNC_DATA: join(dir, 'sync'), RUNNER_DATA: join(dir, 'runner'), BOOKS_DIR: join(dir, 'elsewhere'), BOOK_MAX_MB: '1' });
-writeFileSync(process.env.USERS_FILE, JSON.stringify({ users: { ann: { id: 'a1', admin: true }, bo: { id: 'b1' } } }));
+writeFileSync(process.env.USERS_FILE, JSON.stringify({ users: { ann: { id: 'a1', admin: true }, bo: { id: 'b1' }, cy: { id: 'c1' }, dee: { id: 'd1', circle: 'other' } }, circles: { other: 'Other' } }));
 const { handleBooks, setBooks, booksStatus, removeBooksOf } = await import('../server/books.mjs');
+const { handleSocial } = await import('../server/social.mjs');
 const srv = http.createServer((req, res) => {
   req.user = { id: req.headers['x-me'] ?? 'b1' };
+  if (req.url.startsWith('/__social')) return void handleSocial(req, res, req.url);
   void handleBooks(req, res);
 });
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
@@ -48,6 +50,37 @@ test('only real books, and none too large; nothing is left of what was refused',
   assert.match((await put(epub('x'.repeat(1024 * 1024)))).error, /up to 1 MB/);
   assert.equal((await put('%PDF-1.7', 'a.pdf', 'a1')).status, 200);
   assert.deepEqual(readdirSync(join(dir, 'elsewhere', 'b1')), ['index.json']);
+});
+
+const social = async (me, path, body) => {
+  const r = await fetch(`http://127.0.0.1:${srv.address().port}/__social${path}`, { method: body ? 'POST' : 'GET', headers: { 'x-me': me, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  return { status: r.status, ...(await r.json()) };
+};
+test('a shared book is the other person’s own once they add it', async () => {
+  const { book } = await put(epub('shared'), 'Shared.epub');
+  const items = [{ kind: 'book', books: [book.id], title: 'made up' }];
+  assert.equal((await social('a1', '/share', { to: ['c1'], items })).status, 400); // not theirs to give
+  assert.equal((await social('b1', '/share', { to: ['d1'], items })).status, 400); // another group
+  assert.equal((await social('b1', '/share', { to: ['c1'], items })).status, 200);
+  const [share] = (await social('c1', '/state')).shares;
+  assert.deepEqual([share.series.title, share.series.size, share.series.kind], ['T', 10, 'book']);
+  assert.equal((await list('c1')).books.length, 0); // nothing before they say so
+  assert.equal((await social('d1', `/shares/${share.id}/react`, { reaction: 'added' })).status, 404);
+  setBooks({ limitMb: 0 });
+  assert.match((await social('c1', `/shares/${share.id}/react`, { reaction: 'added' })).error, /keeps no books/);
+  assert.ok(!(await social('c1', '/state')).shares[0].reaction);
+  setBooks({ limitMb: 500 });
+  for (let i = 0; i < 2; i++) assert.equal((await social('c1', `/shares/${share.id}/react`, { reaction: 'added' })).status, 200);
+  const theirs = await list('c1');
+  assert.deepEqual([theirs.books.length, theirs.used], [1, 10]);
+  assert.equal(statSync(join(dir, 'elsewhere', 'c1', book.id)).nlink, 2); // one file on the disk
+  await fetch(url(`/${book.id}`), { method: 'DELETE' });
+  assert.equal(await (await fetch(url(`/${book.id}`), { headers: { 'x-me': 'c1' } })).text(), epub('shared'));
+  // gone everywhere before the other one took it
+  await social('c1', '/share', { to: ['b1'], items });
+  await fetch(url(`/${book.id}`), { method: 'DELETE', headers: { 'x-me': 'c1' } });
+  const back = (await social('b1', '/state')).shares[0];
+  assert.match((await social('b1', `/shares/${back.id}/react`, { reaction: 'added' })).error, /ask for it again/);
 });
 
 test('no more space than the admins allow, also when several come at once', async () => {

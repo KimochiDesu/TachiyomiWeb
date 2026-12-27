@@ -1,13 +1,15 @@
 // The NSFW filter: categories an account tags (its own; the website keeps the tag on the category, which syncs) and
 // extensions the admins tag for everyone. Series in either are left out of the library, history and the rest, and of
 // notifications, and show only in the NSFW view (src/lib/nsfw.ts on the website, TwNsfw in the app).
-//   GET  /__account/nsfw                            { sources: [id], categories: [name], left: [{ source, url }] }
-//        (for the app, which doesn't know our ids. left: series of tagged categories that aren't in the library any more)
+//   GET  /__account/nsfw                            { sources: [id], categories: [name], left: [{ source, url }], hidden }
+//        (for the app, which doesn't know our ids. left: series of tagged categories that aren't in the library any more.
+//        hidden { pkgs, sources }: extensions the admins hide from this account's group: server/hidden.mjs)
 //   POST /__account/nsfw { pkg, sources, on }       an extension, admins only
 //   POST /__account/nsfw { category, on }           a manga category of mine by its name, from the app
 // Extensions are kept in <SYNC_DATA>/nsfw.json: { pkg: [source id] }.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { hiddenFrom } from './hidden.mjs';
 import { commitChanges, storeFor } from './sync.mjs';
 
 const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'nsfw.json');
@@ -30,16 +32,19 @@ function save() {
 /** The sources of the tagged extensions. */
 export const nsfwSources = () => new Set(Object.values(load()).flat());
 
-/** The installed extensions, as the runner lists them: an update can bring a tagged one more sources. */
-export function keepTags(extensions) {
-  load();
+/** Adds to `map` ({ pkg: [source id] }) the sources its extensions got since; whether there were any. */
+export function addSources(map, extensions) {
   let changed = false;
   for (const e of extensions) {
-    const had = tagged[e.pkg];
+    const had = map[e.pkg];
     const more = had && (e.sources ?? []).map((s) => String(s.id)).filter((id) => !had.includes(id));
     if (more?.length) changed = !!had.push(...more);
   }
-  if (changed) save();
+  return changed;
+}
+/** The installed extensions, as the runner lists them: an update can bring a tagged one more sources. */
+export function keepTags(extensions) {
+  if (addSources(load(), extensions)) save();
 }
 
 const inTable = (store, t) => [...store.records.values()].filter((r) => r.t === t && r.d);
@@ -87,7 +92,8 @@ export async function handleNsfw(req, res) {
     const categories = inTable(store, 'categories').filter((r) => r.d.nsfw).map((r) => r.d.name);
     const nsfw = nsfwTest(req.user?.name ?? 'local');
     const left = inTable(store, 'manga').filter((r) => r.d.favorite !== 1 && nsfw(r.d)).map((r) => ({ source: String(r.d.sourceId), url: r.d.url }));
-    return send(res, 200, { sources: [...nsfwSources()], categories, left });
+    const hidden = hiddenFrom(req.user);
+    return send(res, 200, { sources: [...nsfwSources()], categories, left, hidden: { pkgs: [...hidden.pkgs], sources: [...hidden.sources] } });
   } catch (e) {
     return send(res, 400, { error: e.message });
   }

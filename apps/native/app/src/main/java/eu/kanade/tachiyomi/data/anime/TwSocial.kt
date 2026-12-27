@@ -43,16 +43,21 @@ object TwSocial {
         val thumbnailUrl: String?,
         val author: String?,
         val sourceName: String?,
+        /** "manga", "anime" or "book": someone's own books, added by whoever gets them (server/books.mjs) */
         val kind: String,
+        /** a book's files on the server, and their size in bytes */
+        val books: List<String> = emptyList(),
+        val size: Long = 0,
     ) {
         fun toJson(): JSONObject = JSONObject().put("sourceId", sourceId).put("url", url).put("title", title)
-            .put("thumbnailUrl", thumbnailUrl).put("author", author).put("sourceName", sourceName).put("kind", kind)
+            .put("thumbnailUrl", thumbnailUrl).put("author", author).put("sourceName", sourceName).put("kind", kind).put("books", JSONArray(books))
 
         companion object {
             fun from(o: JSONObject) = Series(
                 o.optString("sourceId"), o.optString("url"), o.optString("title"),
                 coverUrl(o.optString("thumbnailUrl")), o.optString("author").ifBlank { null },
                 o.optString("sourceName").ifBlank { null }, o.optString("kind", "manga"),
+                strings(o.optJSONArray("books")), o.optLong("size"),
             )
 
             /**

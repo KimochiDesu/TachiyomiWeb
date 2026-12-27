@@ -7,6 +7,7 @@ import com.hippo.unifile.UniFile
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.anime.AnimeSync
 import eu.kanade.tachiyomi.data.anime.TwServer
+import eu.kanade.tachiyomi.data.anime.TwSocial
 import eu.kanade.tachiyomi.data.anime.objects
 import eu.kanade.tachiyomi.data.anime.text
 import eu.kanade.tachiyomi.source.model.SManga
@@ -35,6 +36,7 @@ import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.source.local.LocalSource
@@ -86,6 +88,24 @@ object TwBooks {
     /** couldn't be added: not downloaded again until the app starts anew */
     private val failed = mutableSetOf<String>()
 
+    private fun folderOf(title: String) = DiskUtil.buildValidFilename(title.trim())
+
+    /** A book's entry in this phone's library, by the title it was kept under. */
+    suspend fun local(title: String): Long? = Injekt.get<GetManga>().await(folderOf(title), LocalSource.ID)?.takeIf { it.favorite }?.id
+
+    /** An entry's books as Social shares them; null when the server has none of it. */
+    suspend fun shared(folder: String): TwSocial.Series? {
+        val books = objects(TwServer.call("/__account/books").optJSONArray("books")).filter { folderOf(it.optString("title")) == folder }
+        if (books.isEmpty()) return null
+        return TwSocial.Series("-1", "", folder, null, null, null, "book", books.map { it.getString("id") })
+    }
+
+    /** Adds a book someone shared: it's ours on the server then, and comes here like the others, also if it was deleted here before. */
+    suspend fun addShared(share: TwSocial.Share) {
+        prefs.edit().putStringSet("had", prefs.getStringSet("had", null).orEmpty() - share.series.books.toSet()).apply()
+        TwSocial.react(share.id, "added")
+    }
+
     /** Gets the books added on the website that this phone never had: one deleted here stays deleted. */
     suspend fun fetch(context: Context) = fetching.withLock {
         // without a folder to keep them in yet, a later time
@@ -125,7 +145,7 @@ object TwBooks {
             }
         }
         if (added.isNotEmpty()) {
-            withContext(Dispatchers.Main) { context.toast(if (added.size == 1) "Added to your library: ${added[0]}" else "${added.size} books from the website added to your library") }
+            withContext(Dispatchers.Main) { context.toast(if (added.size == 1) "Added to your library: ${added[0]}" else "${added.size} books from your server added to your library") }
         }
     }
 
@@ -160,7 +180,7 @@ object TwBooks {
             null
         }
 
-        val folder = DiskUtil.buildValidFilename((title ?: own ?: name).trim())
+        val folder = folderOf(title ?: own ?: name)
         val dir = base.createDirectory(folder) ?: error("Couldn't make a folder for it")
         var fileName = "${DiskUtil.buildValidFilename(name)}.$ext"
         var n = 1

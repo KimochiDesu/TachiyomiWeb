@@ -85,7 +85,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { listCircles, listUsers, MAIN_CIRCLE, sees } from './users.mjs';
+import { giveBooks, sharedBooks } from './books.mjs';
+import { listCircles, listUsers, MAIN_CIRCLE, sees, UserError } from './users.mjs';
 import { onNotification, pushToAccount } from './updater.mjs';
 import { badgesOf } from './badges.mjs';
 import { hintOf, isName, isTitle, pickCharacter, pickCover } from './covergame.mjs';
@@ -615,7 +616,7 @@ function notifyShares(to, from) {
       const list = unseen();
       const one = list.length === 1 ? list[0] : null;
       return {
-        title: `${nameOf(from)} recommended${one ? '' : ` ${list.length} series`}`,
+        title: `${nameOf(from)} ${one?.series.kind === 'book' ? 'shared a book with you' : `recommended${one ? '' : ` ${list.length} series`}`}`,
         body: one ? `${one.series.title}${one.note ? ` · “${one.note.slice(0, 120)}”` : ''}` : list.slice(0, 4).map((s) => s.series.title).join(', '),
         url: '/social',
         tag: `share-${from}`,
@@ -1350,7 +1351,7 @@ export async function handleSocial(req, res, path) {
       const b = await readJson(req);
       const ids = new Set(visible(me).map((u) => u.id));
       const to = [...new Set(Array.isArray(b.to) ? b.to : [])].filter((id) => typeof id === 'string' && ids.has(id) && id !== me);
-      const items = (Array.isArray(b.items) ? b.items : []).slice(0, MAX_ITEMS).map(cleanSeries).filter(Boolean);
+      const items = (Array.isArray(b.items) ? b.items : []).slice(0, MAX_ITEMS).map((s) => (s?.kind === 'book' ? sharedBooks(me, s.books) : cleanSeries(s))).filter(Boolean);
       if (!to.length) return send(res, 400, { error: 'Choose who to send it to' });
       if (!items.length) return send(res, 400, { error: 'Nothing to send' });
       const note = typeof b.note === 'string' ? b.note.trim().slice(0, MAX_NOTE) : '';
@@ -1399,6 +1400,8 @@ export async function handleSocial(req, res, path) {
       if (!share) return send(res, 404, { error: 'No such recommendation' });
       const reaction = REACTIONS.includes(b.reaction) ? b.reaction : null;
       if (share.reaction === reaction) return send(res, 200, { share });
+      // a book is added by saying so: it's theirs from then on
+      if (reaction === 'added' && share.series.kind === 'book') giveBooks(share.from, me, share.series.books);
       share.reaction = reaction;
       share.seen = true;
       save();
@@ -1407,7 +1410,7 @@ export async function handleSocial(req, res, path) {
       emit(share.from, ev);
       if (reaction)
         notify(share.from, `r:${share.id}`, () => ({
-          title: share.reaction === 'added' ? `${nameOf(me)} added your recommendation` : `${nameOf(me)} liked your recommendation`,
+          title: `${nameOf(me)} ${share.reaction === 'added' ? 'added' : 'liked'} ${share.series.kind === 'book' ? 'the book you shared' : 'your recommendation'}`,
           body: share.series.title,
           url: '/social?tab=sent',
           tag: `reaction-${share.id}`,
