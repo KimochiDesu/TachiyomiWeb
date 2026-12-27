@@ -133,6 +133,8 @@ export async function upsertNetworkManga(sourceId: string, s: SManga): Promise<M
 export async function syncChapters(manga: Manga, list: SChapter[]): Promise<Chapter[]> {
   const now = Date.now();
   const existing = await db.chapters.where('mangaId').equals(manga.id).toArray();
+  // more likely a broken source than a series without chapters: what's read and bookmarked must not go with them
+  if (!list.length && existing.length && manga.sourceId !== localSource.id) throw new Error('The source sent no chapters: yours are kept');
   const byUrl = new Map(existing.map((c) => [c.url, c]));
   const seen = new Set<string>();
   const toPut: Chapter[] = [];
@@ -558,6 +560,8 @@ export async function migrateManga(from: Manga, to: Manga, opts: MigrateOptions)
     custom: opts.customInfo ? from.custom : target.custom,
     readingMode: from.readingMode,
     chapterSettings: from.chapterSettings,
+    notes: from.notes || target.notes,
+    queued: from.queued || target.queued,
   });
   if (opts.customInfo && from.custom?.cover) {
     const cover = await db.covers.get(`custom:${from.id}`);

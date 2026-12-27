@@ -8,9 +8,9 @@
 import Dexie from 'dexie';
 import { db, type Category, type FeedItem, type SavedSearch } from '../db';
 import { getSettings, setSettings } from '../settings';
+import { mergePending, type Pending, type TableName } from './pending';
 import { createStore, errorMessage } from './store';
 
-type TableName = 'manga' | 'chapters' | 'history' | 'categories' | 'savedSearches' | 'feed' | 'anime' | 'episodes' | 'animeHistory' | 'animeCategories' | 'pageMarks';
 const TABLES: TableName[] = ['manga', 'chapters', 'history', 'categories', 'savedSearches', 'feed', 'anime', 'episodes', 'animeHistory', 'animeCategories', 'pageMarks'];
 const PK: Record<TableName, string> = {
   manga: 'id',
@@ -32,13 +32,6 @@ const ENSURE_TS = 1;
 const BATCH = 3000;
 
 type Id = string | number;
-interface Pending {
-  t: TableName;
-  id: Id;
-  op: 'put' | 'del';
-  fields: string[] | 'all';
-  ts: number;
-}
 interface Change {
   t: TableName;
   id: Id;
@@ -83,7 +76,7 @@ function readStoredOutbox(): Pending[] {
 function mergeStoredOutbox() {
   for (const p of readStoredOutbox()) {
     const cur = outbox.get(k(p.t, p.id));
-    if (!cur || cur.ts < p.ts) outbox.set(k(p.t, p.id), p);
+    outbox.set(k(p.t, p.id), cur ? mergePending(cur, p) : p);
   }
 }
 let persistTimer: ReturnType<typeof setTimeout> | undefined;
@@ -486,7 +479,11 @@ function listen() {
   if (events || typeof EventSource === 'undefined') return;
   events = new EventSource('/sync/events', { withCredentials: true });
   events.onopen = () => (live = true);
-  events.onerror = () => (live = false); // it reconnects by itself; the timer below covers the gap
+  events.onerror = () => {
+    live = false;
+    // it reconnects by itself, but not after an answer like 502 (the server restarting): the timer below does then
+    if (events?.readyState === EventSource.CLOSED) events = null;
+  };
   events.onmessage = (e) => {
     try {
       const msg = JSON.parse(e.data) as { cursor: number; origin: string };
@@ -567,6 +564,7 @@ export async function startSync(): Promise<void> {
   setInterval(() => {
     if (document.visibilityState !== 'visible' || (live && Date.now() - lastPoll < 60_000)) return;
     lastPoll = Date.now();
+    listen();
     scheduleSync(0);
   }, 15_000);
   // coming back takes what changed elsewhere; leaving sends what is still waiting here

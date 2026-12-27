@@ -510,8 +510,10 @@ export function startSocial() {
     events = new EventSource(`/__social/events?tab=${TAB}&visible=${onScreen()}`);
     events.onmessage = onEvent;
     events.onerror = () => {
-      // without accounts (or signed out) the stream is refused: stop trying
-      if (events?.readyState === EventSource.CLOSED) events = null;
+      // it reconnects by itself, except after an answer like 502 (the server restarting)
+      if (events?.readyState !== EventSource.CLOSED) return;
+      events = null;
+      setTimeout(go, 15_000);
     };
   };
   go();

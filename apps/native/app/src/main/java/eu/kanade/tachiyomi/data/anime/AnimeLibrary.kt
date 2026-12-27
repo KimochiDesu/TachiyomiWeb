@@ -121,6 +121,8 @@ object AnimeLibrary {
     fun syncEpisodes(anime: AnimeRec, list: List<SEpisode>): List<EpisodeRec> {
         val now = System.currentTimeMillis()
         val existing = db.episodes(anime.id).associateBy { it.id }
+        // more likely a broken source than a show without episodes
+        if (list.isEmpty() && existing.isNotEmpty()) error("The source sent no episodes: yours are kept")
         val seen = HashSet<String>()
         val added = ArrayList<EpisodeRec>()
         // a show's first episode list isn't "new episodes" in Updates: it counts from when it joined the library
@@ -295,6 +297,8 @@ object AnimeLibrary {
                     "episodeOrder" to old.episodeOrder,
                 ),
             )
+            // its place in Up next (server/upnext.mjs)
+            db.raw(AnimeDb.Table.ANIME, old.id)?.get("queued")?.let { db.put(AnimeDb.Table.ANIME, target.id, obj("queued" to it)) }
             db.put(AnimeDb.Table.ANIME, old.id, obj("favorite" to 0, "categories" to emptyList<Long>(), "leftCategories" to old.categories))
         }
         return db.anime(target.id) ?: target

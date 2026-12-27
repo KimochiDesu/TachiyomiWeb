@@ -39,7 +39,8 @@ export function readUsers() {
   let mtime;
   try {
     mtime = statSync(USERS_FILE).mtimeMs;
-  } catch {
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e; // there, but out of reach: not the same as "no accounts"
     cache = null;
     cacheMtime = -1;
     return null;
@@ -56,6 +57,11 @@ export function readUsers() {
       }
     } catch (e) {
       console.error(`Could not read ${USERS_FILE}: ${e.message}`);
+      // never "no accounts": that would let everyone in, and the next change would write over the file
+      if (!cache) {
+        checkedAt = 0;
+        throw new Error(`The accounts file can't be read: ${e.message}`);
+      }
     }
   }
   return cache;
@@ -97,11 +103,14 @@ const DUMMY = { salt: '00'.repeat(16), hash: '00'.repeat(64) };
 
 const publicUser = (name, u) => ({ name, id: u.id, admin: !!u.admin, v: u.v ?? 1, displayName: u.displayName ?? '', avatar: u.avatar ?? 0 });
 
+/** An account by its name: "constructor" isn't one just because every object has it. */
+const own = (all, name) => (all && Object.hasOwn(all, name) ? all[name] : undefined);
+
 /** Checks a name and password; returns { name, id, admin, v } or null. Takes the same time for unknown names. */
 export async function verifyPassword(name, password) {
   const data = readUsers();
   const n = String(name ?? '').trim().toLowerCase();
-  const u = data?.users?.[n];
+  const u = own(data?.users, n);
   const rec = u ?? DUMMY;
   const key = await scrypt(String(password ?? ''), rec.salt);
   const ok = timingSafeEqual(key, Buffer.from(rec.hash, 'hex'));
@@ -110,7 +119,7 @@ export async function verifyPassword(name, password) {
 
 /** { name, id, admin, v } for an account, or null */
 export function getUser(name) {
-  const u = readUsers()?.users?.[name];
+  const u = own(readUsers()?.users, name);
   return u ? publicUser(name, u) : null;
 }
 
@@ -196,7 +205,7 @@ export function checkPassword(password) {
 
 const existing = (data, name) => {
   const n = String(name ?? '').toLowerCase();
-  if (!data.users[n]) throw new UserError(`There's no account "${n}"`);
+  if (!own(data.users, n)) throw new UserError(`There's no account "${n}"`);
   return n;
 };
 const admins = (data) => Object.values(data.users).filter((u) => u.admin).length;
@@ -334,13 +343,16 @@ export function removeAppTokens(name) {
   });
 }
 
-/** Removes an account. Its synced library stays on disk (returned path) until someone deletes it. */
+/** Removes an account. Its synced library stays on disk (returned path), out of the way of a new account with that name. */
 export function removeUser(name) {
   return update((data) => {
     const n = existing(data, name);
     if (data.users[n].admin && admins(data) === 1) throw new UserError("You can't remove the last admin");
     delete data.users[n];
-    return resolve(SYNC_USERS(), n);
+    const from = resolve(SYNC_USERS(), n);
+    const kept = `${from}.removed-${Date.now()}`;
+    if (existsSync(from)) renameSync(from, kept);
+    return kept;
   });
 }
 

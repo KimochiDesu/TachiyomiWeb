@@ -158,7 +158,7 @@ export async function checkAccess(req, res) {
     }
     const form = await readForm(req);
     const next = form.get('next') ?? '/';
-    const safeNext = next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/__') ? next : '/';
+    const safeNext = /^\/(?![/\\]|__)/.test(next) ? next : '/';
     const name = (form.get('name') ?? '').trim().toLowerCase().slice(0, 64);
     const user = await verifyPassword(name, form.get('password'));
     if (!user) {

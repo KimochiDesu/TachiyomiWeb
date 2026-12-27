@@ -222,6 +222,7 @@ export async function handleAccount(req, res) {
         if (target === req.user.name) throw new UserError("You can't remove your own account here");
         const victim = getUser(target);
         removeUser(target);
+        forgetStore(target);
         if (victim) rmSync(join(AVATAR_DIR(), victim.id), { force: true });
         return send(res, 200, { users: listUsers() });
       }

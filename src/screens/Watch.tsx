@@ -353,6 +353,7 @@ export default function Watch() {
     const el = videoRef.current;
     if (!el || !play) return;
     let stop = false;
+    const playing = epRef.current?.id;
     const keepAt = el.currentTime > 1 ? el.currentTime : resumeAt.current;
     setLevels([]);
     setLevel(-1);
@@ -441,6 +442,9 @@ export default function Watch() {
     return () => {
       stop = true;
       window.clearTimeout(slow);
+      // another server or quality goes on from here: unloading the video forgets where it was
+      if (epRef.current?.id === playing && el.currentTime > 1)
+        resumeAt.current = el.currentTime;
       hlsRef.current?.destroy();
       hlsRef.current = null;
       el.removeAttribute("src");

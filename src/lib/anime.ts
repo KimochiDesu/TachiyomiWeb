@@ -42,6 +42,8 @@ export async function upsertAnime(sourceId: string, s: SAnime): Promise<Anime> {
 export async function syncEpisodes(anime: Anime, list: SEpisode[]): Promise<Episode[]> {
   const now = Date.now();
   const existing = new Map((await db.episodes.where('animeId').equals(anime.id).toArray()).map((e) => [e.id, e]));
+  // more likely a broken source than a show without episodes
+  if (!list.length && existing.size) throw new Error('The source sent no episodes: yours are kept');
   const seen = new Set<string>();
   const puts: Episode[] = [];
   const added: Episode[] = [];
@@ -227,6 +229,7 @@ export async function migrateAnime(old: Anime, sourceId: string, s: SAnime) {
       dateAdded: old.dateAdded || Date.now(),
       categories: old.categories ?? [],
       episodeOrder: old.episodeOrder,
+      queued: old.queued || target.queued,
     });
     await db.anime.update(old.id, { favorite: 0, categories: [], leftCategories: old.categories ?? [] });
   });

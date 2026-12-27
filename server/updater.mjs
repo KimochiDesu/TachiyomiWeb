@@ -24,7 +24,7 @@ import { createCipheriv, createECDH, createPrivateKey, generateKeyPairSync, hkdf
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { runnerCall } from './runner.mjs';
-import { commitChanges, storeFor } from './sync.mjs';
+import { commitChanges, key, storeFor } from './sync.mjs';
 import { NAME_RE } from './users.mjs';
 import { nsfwTest } from './nsfw.mjs';
 
@@ -161,6 +161,24 @@ function dueSeries(store, prefs, now, nsfw) {
   return out;
 }
 
+/**
+ * Saves a source's chapter list into an account's library ({ name, manga, chapters } from dueSeries); returns the new
+ * ones. A run takes minutes: what was read, found or removed meanwhile counts, not what dueSeries saw at its start.
+ */
+export function saveChapters(h, list, at) {
+  const store = storeFor(h.name);
+  const now = (t, id) => store.records.get(key(t, id))?.d;
+  const manga = now('manga', h.manga.id);
+  if (!manga || (h.manga.favorite === 1 && manga.favorite !== 1)) return [];
+  const ids = new Set([...h.chapters.map((c) => c.id), ...list.map((c) => `${manga.id}||${c.url}`)]);
+  const { changes, added } = chapterChanges(manga, [...ids].map((id) => now('chapters', id)).filter(Boolean), list, at);
+  const patch = { lastFetched: at };
+  if (added.length && manga.initialized) patch.lastUpdate = at;
+  changes.push({ t: 'manga', id: manga.id, op: 'put', ts: at, fields: patch });
+  commitChanges(store, changes, 'server-update');
+  return added;
+}
+
 // ---------- the run ----------
 let running = null;
 
@@ -208,11 +226,7 @@ async function doRun(only) {
         const res = results[h.name];
         res.checked++;
         if (!list.length) continue; // an empty list is more likely a broken source than a series without chapters
-        const { changes, added } = chapterChanges(h.manga, h.chapters, list, at);
-        const patch = { lastFetched: at };
-        if (added.length && h.manga.initialized) patch.lastUpdate = at;
-        changes.push({ t: 'manga', id: h.manga.id, op: 'put', ts: at, fields: patch });
-        commitChanges(storeFor(h.name), changes, 'server-update');
+        const added = saveChapters(h, list, at);
         // new chapters of what the NSFW filter hides aren't told about
         if (added.length && h.manga.initialized && h.chapters.length && !h.quiet) {
           res.newChapters += added.length;

@@ -71,7 +71,8 @@ const bool = (m: Msg, f: number, d = false) => {
 };
 const float = (m: Msg, f: number) => {
   const v = m.get(f)?.[0];
-  if (v instanceof Uint8Array && v.length === 4) return new DataView(v.buffer, v.byteOffset, 4).getFloat32(0, true);
+  // 32-bit: 10.1 arrives as 10.100000381469727, so take the shortest number with the same value
+  if (v instanceof Uint8Array && v.length === 4) return Number(new DataView(v.buffer, v.byteOffset, 4).getFloat32(0, true).toPrecision(7));
   return 0;
 };
 const msgs = (m: Msg, f: number) => (m.get(f) ?? []).filter((v): v is Uint8Array => v instanceof Uint8Array).map(decode);
@@ -197,7 +198,8 @@ export async function createBackup(): Promise<Blob> {
     db.categories.orderBy('order').toArray(),
     db.savedSearches.toArray(),
   ]);
-  const catOrder = new Map(categories.map((c) => [c.id!, c.order]));
+  // their place, not `order`: two made on different devices can have the same one, and a restore tells them apart by it
+  const catOrder = new Map(categories.map((c, i) => [c.id!, i]));
   const root = new Writer();
   const sources = new Map<string, string>();
 
@@ -250,7 +252,7 @@ export async function createBackup(): Promise<Blob> {
     const src = knownSource(m.sourceId);
     sources.set(m.sourceId, src ? src.name : m.sourceId);
   }
-  for (const c of categories) root.msg(2, new Writer().str(1, c.name).int(2, c.order, true).int(3, c.id));
+  for (const c of categories) root.msg(2, new Writer().str(1, c.name).int(2, catOrder.get(c.id!)!, true).int(3, c.id));
   for (const [id, name] of sources) root.msg(101, new Writer().str(1, name).int(2, id, true));
   for (const s of savedSearches) {
     root.msg(600, new Writer().str(1, s.name).str(2, s.query).str(3, JSON.stringify(s.filters)).int(4, s.sourceId, true));
@@ -359,7 +361,7 @@ export async function restoreBackup(file: Blob, onProgress?: (done: number, tota
         lastPageRead: Math.max(num(bc, 6), o?.lastPageRead ?? 0),
         dateFetch: num(bc, 7) || o?.dateFetch || Date.now(),
         dateUpload: num(bc, 8) || o?.dateUpload || 0,
-        chapterNumber: float(bc, 9) || o?.chapterNumber || -1,
+        chapterNumber: bc.has(9) || !o ? float(bc, 9) : o.chapterNumber,
         sourceOrder: num(bc, 10, o?.sourceOrder ?? 0),
       };
     });

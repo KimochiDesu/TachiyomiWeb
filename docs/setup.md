@@ -160,7 +160,7 @@ node server/users.mjs add sam --admin
 node server/users.mjs passwd alex         # also signs alex's devices out
 node server/users.mjs rename admin alex
 node server/users.mjs admin sam off
-node server/users.mjs remove sam          # their synced library stays on disk until you delete it
+node server/users.mjs remove sam          # their synced library stays on disk (as sam.removed-…) until you delete it
 node server/users.mjs list
 ```
 

@@ -241,10 +241,11 @@ class AnimeDb(context: Context) : SQLiteOpenHelper(context, "anime.db", null, 1)
      */
     fun applyFromServer(records: List<Triple<String, String, JsonObject?>>) {
         if (records.isEmpty()) return
-        val waiting = pending().associateBy { it.t.key + "\u0000" + it.id }
         val db = writableDatabase
         db.beginTransaction()
         try {
+            // inside the transaction: a change made between reading this and writing would be lost
+            val waiting = pending().associateBy { it.t.key + "\u0000" + it.id }
             for ((tk, id, d) in records) {
                 val t = Table.of(tk) ?: continue
                 val p = waiting[tk + "\u0000" + id]

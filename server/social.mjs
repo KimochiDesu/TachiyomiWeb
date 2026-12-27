@@ -152,7 +152,9 @@ function load() {
   if (data) return data;
   try {
     data = JSON.parse(readFileSync(FILE(), 'utf8'));
-  } catch {
+  } catch (e) {
+    // damaged: kept beside the new one, which would otherwise be written over it
+    if (e.code !== 'ENOENT') renameSync(FILE(), `${FILE()}.broken-${Date.now()}`);
     data = {};
   }
   data.shares ??= [];
@@ -200,16 +202,22 @@ function load() {
   return data;
 }
 
+function writeNow() {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  const file = FILE();
+  if (!existsSync(dirname(file))) mkdirSync(dirname(file), { recursive: true });
+  data.lastSeen = Object.fromEntries(lastSeen);
+  writeFileSync(`${file}.tmp`, JSON.stringify(data));
+  renameSync(`${file}.tmp`, file);
+}
+
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const file = FILE();
-    if (!existsSync(dirname(file))) mkdirSync(dirname(file), { recursive: true });
-    data.lastSeen = Object.fromEntries(lastSeen);
-    writeFileSync(`${file}.tmp`, JSON.stringify(data));
-    renameSync(`${file}.tmp`, file);
-  }, 500);
+  saveTimer = setTimeout(writeNow, 500);
 }
+// the last half second before a restart
+process.once('exit', () => saveTimer && writeNow());
 
 function send(res, status, obj) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -1731,10 +1739,7 @@ export async function handleSocial(req, res, path) {
       const key = convKey(me, to);
       const message = { id: randomUUID(), from: me, text, at: now };
       if (poll) message.poll = poll;
-      if (image) {
-        message.image = image;
-        data.images[image].used = key;
-      }
+      if (image) message.image = image;
       const mentions = isShared(key) ? mentionsIn(text, me, peopleOf(key)) : [];
       if (mentions.length) message.mentions = mentions;
       const list = data.messages[key] ?? [];
@@ -1744,6 +1749,7 @@ export async function handleSocial(req, res, path) {
         if (!orig) return send(res, 404, { error: 'The message you replied to is gone' });
         message.reply = { id: orig.id, from: orig.from, text: plainText(messageText(orig)).slice(0, 200) };
       }
+      if (image) data.images[image].used = key;
       post(me, to, message);
       // the title of the cover on show?
       const game = runningGame(key);

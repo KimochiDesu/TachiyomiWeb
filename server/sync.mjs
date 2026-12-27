@@ -20,7 +20,7 @@ const MAX_BODY = 32 * 1024 * 1024;
 const MAX_CHANGES = 5000;
 const DEFAULT_LIMIT = 2000;
 
-const key = (t, id) => `${t}\u0000${typeof id}\u0000${id}`;
+export const key = (t, id) => `${t}\u0000${typeof id}\u0000${id}`;
 
 /** A record as a journal line: the most common field time once (f), and only the field times that differ. */
 function serialize(r) {
@@ -59,7 +59,10 @@ class Store {
     if (!existsSync(idFile)) writeFileSync(idFile, randomBytes(8).toString('hex'));
     this.id = readFileSync(idFile, 'utf8').trim();
     if (!existsSync(this.journal)) return;
-    for (const line of readFileSync(this.journal, 'utf8').split('\n')) {
+    const text = readFileSync(this.journal, 'utf8');
+    // cut off by a crash: written again below, or the next change would be glued to its last line and lost
+    const torn = text !== '' && !text.endsWith('\n');
+    for (const line of text.split('\n')) {
       if (!line) continue;
       try {
         const r = deserialize(line);
@@ -71,7 +74,7 @@ class Store {
       }
     }
     // superseded lines, or lines in the older (longer) format: rewrite it now
-    if (this.lines > this.records.size * 1.2 + 1000 || !this.compact) this.rewrite();
+    if (torn || this.lines > this.records.size * 1.2 + 1000 || !this.compact) this.rewrite();
   }
 
   /** Whether the journal is in the compact format (checked on the first line). */
@@ -296,6 +299,9 @@ export async function handleSync(req, res) {
     if (changes.length > MAX_CHANGES) return send(res, 413, { error: `Send at most ${MAX_CHANGES} changes at a time` });
     // a client that last synced with a different (reset, or another account's) store starts over
     if (body.server && body.server !== store.id) return send(res, 409, { error: 'Server data was reset', server: store.id });
+    // ahead of this store: a backup was put back. (The Android app sends the largest number there is for "no records".)
+    const since = Number(body.since) || 0;
+    if (since > store.seq && since < Number.MAX_SAFE_INTEGER) return send(res, 409, { error: 'Server data was reset', server: store.id });
 
     const changed = [];
     const touched = [];
@@ -307,7 +313,6 @@ export async function handleSync(req, res) {
     announce(store, changed, req.headers['x-sync-client']);
     tellCommitted(store, changed);
 
-    const since = Number(body.since) || 0;
     const limit = Math.min(Math.max(Number(body.limit) || DEFAULT_LIMIT, 1), 20000);
     const tables = Array.isArray(body.tables) ? new Set(body.tables) : null;
     const out = [];

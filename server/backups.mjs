@@ -24,7 +24,7 @@ const KEEP = Math.max(1, Number(process.env.BACKUP_KEEP) || 7);
 const HOUR = Math.min(23, Math.max(0, Number(process.env.BACKUP_HOUR ?? 4) || 0));
 const SOURCES = () => [
   USERS_FILE,
-  join(DATA, 'avatars'),
+  ...['avatars', 'trackers.json', 'invites.json', 'browsers.json'].map((f) => join(DATA, f)),
   resolve(process.env.SYNC_DATA ?? 'data/sync'),
   // extensions and their settings; the runner's cache is left out
   ...['extensions', 'prefs', 'origins.json'].map((f) => join(resolve(process.env.RUNNER_DATA ?? 'data/runner'), f)),
@@ -67,7 +67,7 @@ export async function makeBackup({ force = false } = {}) {
     for (const source of SOURCES()) {
       for (const file of filesUnder(source)) {
         // keep the layout relative to the data folder (or the source's parent when it lives elsewhere)
-        const base = file.startsWith(DATA) ? DATA : dirname(source);
+        const base = inside(file, DATA) ? DATA : dirname(source);
         const out = join(tmp, `${relative(base, file)}.gz`);
         mkdirSync(dirname(out), { recursive: true });
         await pipeline(createReadStream(file), createGzip({ level: 6 }), createWriteStream(out));

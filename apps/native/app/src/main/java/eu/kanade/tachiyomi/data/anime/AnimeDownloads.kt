@@ -282,7 +282,9 @@ object AnimeDownloads {
         scope.launch {
             prepareLock.withLock {
                 for (ep in todo) {
+                    if (!wanted(ep.id)) continue
                     val failure = runCatching { prepare(anime, ep) }.exceptionOrNull()
+                    if (!wanted(ep.id)) continue
                     synchronized(preparing) {
                         if (failure == null) preparing.remove(ep.id) else preparing[ep.id] = State.Failed(failure.message ?: "error")
                     }
@@ -292,6 +294,9 @@ object AnimeDownloads {
             }
         }
     }
+
+    /** Not deleted again while it waited its turn. */
+    private fun wanted(id: String) = synchronized(preparing) { preparing[id] is State.Preparing }
 
     private suspend fun prepare(anime: AnimeRec, ep: EpisodeRec) {
         val source = AnimeSources.get(anime.source) ?: error("its extension isn't installed")
@@ -348,7 +353,7 @@ object AnimeDownloads {
                 .put("subtitles", subs)
             val request = helper.getDownloadRequest(ep.id, data.toString().toByteArray())
             withContext(Dispatchers.Main) {
-                add(request)
+                if (wanted(ep.id)) add(request)
             }
         } finally {
             withContext(Dispatchers.Main) { helper.release() }

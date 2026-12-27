@@ -2,7 +2,7 @@
 //   npm run build && npm start
 import http from 'node:http';
 import { createReadStream, statSync } from 'node:fs';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { accountsEnabled, checkAccess } from './server/access.mjs';
 import { handlePreview, isPreviewBot } from './server/preview.mjs';
 import { handleProxy } from './server/proxy.mjs';
@@ -59,8 +59,11 @@ function serveFile(res, file) {
   const type = TYPES[extname(file)] ?? 'application/octet-stream';
   res.setHeader('Content-Type', type);
   res.setHeader('Cache-Control', file.includes(`${join('dist', 'assets')}`) ? 'public, max-age=31536000, immutable' : 'no-cache');
-  createReadStream(file).pipe(res);
+  createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
+
+// a request that goes wrong somewhere unexpected must not stop the server for everyone else
+process.on('unhandledRejection', (e) => console.error('unexpected error:', e));
 
 http
   .createServer(async (req, res) => {
@@ -68,10 +71,16 @@ http
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     // the Android app syncs with its own token (server/syncyomi.mjs), not the sign-in cookie
     if (req.url.startsWith('/api/sync/')) return void handleSyncYomi(req, res);
+    let path;
+    try {
+      path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    } catch {
+      res.writeHead(400);
+      return void res.end('Bad address');
+    }
     // Discord, Telegram and the like get a card for the link (server/preview.mjs) instead of the sign-in page
     if (isPreviewBot(req)) {
       try {
-        const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
         if (await handlePreview(req, res, path)) return;
       } catch (e) {
         console.warn('link preview:', e.message);
@@ -98,7 +107,6 @@ http
       return void res.end();
     }
     touchSocial(req.user);
-    const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     if (path === '/proxy' || path === '/proxy/') return void handleProxy(req, res);
     if (path.startsWith('/ext/')) return void handleRunner(req, res);
     if (path === '/sync' || path.startsWith('/sync/')) return void handleSync(req, res);
@@ -119,7 +127,7 @@ http
     if (path.startsWith('/__account/') && (await handleUpdates(req, res, path))) return;
     if (path === '/__account' || path.startsWith('/__account/')) return void handleAccount(req, res);
     const file = normalize(join(DIST, path));
-    if (file.startsWith(DIST)) {
+    if (file.startsWith(DIST + sep)) {
       try {
         if (statSync(file).isFile()) return serveFile(res, file);
       } catch {}
