@@ -54,7 +54,6 @@ import eu.kanade.tachiyomi.ui.more.RemoteScreen
 import eu.kanade.tachiyomi.ui.more.SequelsScreen
 import eu.kanade.tachiyomi.ui.more.TripScreen
 import eu.kanade.tachiyomi.ui.more.UpNextScreen
-import tachiyomi.core.common.Constants
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
@@ -307,7 +306,7 @@ fun MoreScreen(
                 TextPreferenceWidget(
                     title = stringResource(MR.strings.label_help),
                     icon = Icons.AutoMirrored.Outlined.HelpOutline,
-                    onPreferenceClick = { uriHandler.openUri(Constants.URL_HELP) },
+                    onPreferenceClick = { uriHandler.openUri("https://github.com/KimochiDesu/TachiyomiWeb/blob/main/docs/setup.md") },
                 )
             }
         }

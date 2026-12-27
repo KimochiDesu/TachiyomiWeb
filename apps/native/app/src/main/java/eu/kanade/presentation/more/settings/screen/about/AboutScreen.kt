@@ -172,7 +172,7 @@ object AboutScreen : Screen() {
                         LinkIcon(
                             label = "Discord",
                             icon = CustomIcons.Discord,
-                            url = "https://discord.gg/XqJZJusz5v",
+                            url = "https://discord.gg/trJfSHdksb",
                         )
                         LinkIcon(
                             label = "GitHub",
