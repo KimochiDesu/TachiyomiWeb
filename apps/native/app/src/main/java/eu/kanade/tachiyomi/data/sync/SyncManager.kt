@@ -32,6 +32,7 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -107,7 +108,7 @@ class SyncManager(
         // server) stops here, without building the library copy: most syncs on opening the app are like that
         if (!manual && quickSyncPossible()) {
             logcat(LogPriority.DEBUG) { "Sync: nothing changed on either side" }
-            syncPreferences.lastSyncTimestamp.set(syncStartedAt)
+            syncPreferences.synced(syncStartedAt)
             syncPreferences.lastSyncError.set("")
             return
         }
@@ -119,7 +120,9 @@ class SyncManager(
         }
 
         val syncOptions = syncPreferences.getSyncSettings()
-        val databaseManga = getAllMangaThatNeedsSync()
+        // Tachiyomi Web: this phone's own files (books, CBZ) stay on it, their names too
+        val toServer = SyncService.fromInt(syncPreferences.syncService.get()) == SyncService.SYNCYOMI
+        val databaseManga = getAllMangaThatNeedsSync().filterNot { toServer && it.isLocal() }
 
         val backupOptions = BackupOptions(
             libraryEntries = syncOptions.libraryEntries,
@@ -211,7 +214,7 @@ class SyncManager(
         if (remoteBackup === syncData.backup) {
             // nothing changed
             logcat(LogPriority.DEBUG) { "Skip restore due to remote was overwrite from local" }
-            syncPreferences.lastSyncTimestamp.set(syncStartedAt)
+            syncPreferences.synced(syncStartedAt)
             return
         }
 
@@ -270,7 +273,7 @@ class SyncManager(
             !hasExtensionRepoChanges && !hasSavedSearchChanges
         ) {
             // update the sync timestamp
-            syncPreferences.lastSyncTimestamp.set(syncStartedAt)
+            syncPreferences.synced(syncStartedAt)
             return
         }
 

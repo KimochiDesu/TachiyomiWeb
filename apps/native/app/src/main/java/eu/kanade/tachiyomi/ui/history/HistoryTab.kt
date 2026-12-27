@@ -61,7 +61,7 @@ data object HistoryTab : Tab {
         }
 
     override suspend fun onReselect(navigator: Navigator) {
-        if (!eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value) resumeLastChapterReadEvent.send(Unit)
+        if (!eu.kanade.tachiyomi.ui.anime.MediaMode.anime) resumeLastChapterReadEvent.send(Unit)
     }
 
     // SY -->
@@ -77,7 +77,7 @@ data object HistoryTab : Tab {
     @Composable
     override fun Content() {
         // Tachiyomi Web: the anime side when the Manga/Anime switch is on Anime
-        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value) {
+        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime) {
             eu.kanade.tachiyomi.ui.anime.AnimeTab.Section(eu.kanade.tachiyomi.ui.anime.AnimeTab.HISTORY, this)
         } else {
             MangaContent()

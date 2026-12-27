@@ -7,6 +7,7 @@ import { searched } from '../lib/recentSearches';
 import { mangaPath, sourcePath } from '../lib/routes';
 import { useSettings } from '../settings';
 import { getEnabledSources, sourceName } from '../sources';
+import { runnerStore } from '../sources/runner';
 import type { Source } from '../sources/types';
 
 export default function GlobalSearch() {
@@ -14,12 +15,13 @@ export default function GlobalSearch() {
   const nav = useNavigate();
   const st = useSettings();
   const q = params.get('q') ?? '';
+  const novels = params.get('kind') === 'novel';
   const [input, setInput] = useState(q);
   const search = (text: string) => {
     if (!text.trim()) return;
     searched(text);
     setInput(text.trim());
-    setParams({ q: text.trim() });
+    setParams({ q: text.trim(), ...(novels && { kind: 'novel' }) });
   };
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [onlyResults, setOnlyResults] = useState(false);
@@ -27,9 +29,11 @@ export default function GlobalSearch() {
   const [counts, setCounts] = useState<Record<string, number>>({});
   const order = (id: string) => (counts[`${q}\u0000${id}`] === undefined ? 1 : counts[`${q}\u0000${id}`] > 0 ? 0 : 2);
   const onLoaded = useCallback((id: string, n: number) => setCounts((c) => ({ ...c, [`${q}\u0000${id}`]: n })), [q]);
+  // the sources come in after the page when it's opened by its address
+  const { extensions } = runnerStore.use();
   const sources = useMemo(
-    () => getEnabledSources().filter((s) => !pinnedOnly || st.pinnedSources.includes(s.id)),
-    [pinnedOnly, st.pinnedSources, st.installedExtensions, st.enabledLanguages],
+    () => getEnabledSources(novels).filter((s) => !pinnedOnly || st.pinnedSources.includes(s.id)),
+    [extensions, novels, pinnedOnly, st.pinnedSources, st.installedExtensions, st.enabledLanguages],
   );
 
   return (
@@ -39,7 +43,7 @@ export default function GlobalSearch() {
           className="search-field"
           value={input}
           autoFocus={!q}
-          placeholder="Search all sources…"
+          placeholder={novels ? 'Search all novel sources…' : 'Search all sources…'}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && search(input)}
         />

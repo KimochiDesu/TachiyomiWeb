@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.ui.updates
 
-import eu.kanade.tachiyomi.data.anime.TwNsfw
+import eu.kanade.tachiyomi.ui.anime.MediaMode
 import android.app.Application
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Immutable
@@ -102,7 +102,7 @@ class UpdatesScreenModel(
                             bookmarked = it.filterBookmarked.toBooleanOrNull(),
                             hideExcludedScanlators = it.filterExcludedScanlators,
                         ).distinctUntilChanged()
-                    }, TwNsfw.shown) { list, shown -> list.filter { shown.manga(it.mangaId, it.sourceId) } },
+                    }, MediaMode.entries) { list, shown -> list.filter { shown(it.mangaId, it.sourceId) } },
                 downloadCache.changes,
                 downloadManager.queueState,
                 // needed for Kotlin filters (downloaded)

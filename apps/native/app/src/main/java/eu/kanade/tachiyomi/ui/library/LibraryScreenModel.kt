@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
 import eu.kanade.tachiyomi.data.anime.TwNsfw
+import eu.kanade.tachiyomi.ui.anime.MediaMode
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Immutable
@@ -655,9 +656,9 @@ class LibraryScreenModel(
             getLibraryManga.subscribe(),
             getLibraryItemPreferencesFlow(),
             extensionsLoaded(),
-            TwNsfw.shown,
+            MediaMode.entries,
         ) { libraryManga, preferences, extensionsLoaded, shown ->
-            libraryManga.filter { shown.manga(it.id, it.manga.source) }.map { manga ->
+            libraryManga.filter { shown(it.id, it.manga.source) }.map { manga ->
                 // SY -->
                 val downloadCount = if (!extensionsLoaded) {
                     0

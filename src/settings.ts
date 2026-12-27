@@ -106,6 +106,14 @@ export interface Settings {
   cropBorders: boolean;
   /** 1 (slow) - 10 (fast) */
   autoScrollSpeed: number;
+  // Reader of novels
+  novelTheme: 'site' | 'white' | 'paper' | 'gray' | 'black';
+  novelSize: number;
+  novelLine: number;
+  novelWidth: number;
+  novelSerif: boolean;
+  novelJustify: boolean;
+  novelVoiceSpeed: number;
   /** the video's colors around the player */
   glow: boolean;
   // Downloads
@@ -190,6 +198,13 @@ export const DEFAULT_SETTINGS: Settings = {
   skipDuplicates: true,
   cropBorders: false,
   autoScrollSpeed: 4,
+  novelTheme: 'site',
+  novelSize: 18,
+  novelLine: 1.7,
+  novelWidth: 720,
+  novelSerif: true,
+  novelJustify: false,
+  novelVoiceSpeed: 1,
   skipFiltered: true,
   autoNextChapter: true,
   brightness: 100,

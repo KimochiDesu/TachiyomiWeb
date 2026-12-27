@@ -6,6 +6,7 @@ import { db, displayTitle, MangaStatus, type Chapter, type Manga } from '../db';
 import { nextRelease, releasePattern } from '../lib/calendar';
 import { chapterNumberText } from '../lib/format';
 import { getMangaChapters } from '../lib/library';
+import { placeText } from '../lib/novels';
 import { loadUpNext } from '../lib/upNext';
 import { Cover } from './manga';
 import { Dialog, Icon } from './ui';
@@ -41,7 +42,7 @@ export function ChapterListDialog({ chapters, current, onPick, onClose }: { chap
         >
           <span className="body">
             <span className="primary-text">{c.name}</span>
-            <span className="secondary-text small-text">{[c.id === current ? "You're here" : c.read ? 'Read' : c.lastPageRead > 0 ? `Page ${c.lastPageRead + 1}` : 'Not read', c.scanlator].filter(Boolean).join(' · ')}</span>
+            <span className="secondary-text small-text">{[c.id === current ? "You're here" : c.read ? 'Read' : c.lastPageRead > 0 ? placeText(c) : 'Not read', c.scanlator].filter(Boolean).join(' · ')}</span>
           </span>
           {c.read && <Icon name="check" className="muted" />}
         </button>

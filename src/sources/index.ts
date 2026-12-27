@@ -1,3 +1,4 @@
+import { isNovelSource } from '../lib/novels';
 import { repoSource } from '../lib/repos';
 import { getSettings } from '../settings';
 import { localSource } from './local';
@@ -22,17 +23,19 @@ export function getSource(id: string): Source | undefined {
   return getSettings().installedExtensions.includes(s.extensionId) ? s : undefined;
 }
 
-/** Sources shown in Browse: installed extensions, enabled languages. */
-export function getEnabledSources(): Source[] {
+/** Sources shown in Browse: installed extensions, enabled languages. Manga ones, or the novel ones. */
+export function getEnabledSources(novels = false): Source[] {
   const st = getSettings();
   const out: Source[] = [];
   const seen = new Set<string>();
   for (const s of runnerSources()) {
+    if (isNovelSource(s.id) !== novels) continue;
     if (!st.enabledLanguages.includes(s.lang) && s.lang !== 'all') continue;
     if ((s.nsfw && !st.showNsfwExtensions) || !sourceShown(s.id)) continue;
     seen.add(s.id);
     out.push(s);
   }
+  if (novels) return out;
   for (const s of allSources.values()) {
     if (s.isLocal || seen.has(s.id)) continue;
     if (!st.installedExtensions.includes(s.extensionId)) continue;

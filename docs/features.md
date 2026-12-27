@@ -54,6 +54,29 @@ Back to the [README](../README.md). [What the website and the app each have](web
   downloaded ahead. **Download only on Wi-Fi** makes downloads wait on mobile data (in Chrome on Android, the browser that
   says which connection it uses).
 
+## Light novels
+
+- On the website and in the app: **LNReader's plugins**, beside manga and anime in Library, Updates, History and Browse. An admin adds
+  a plugin list and installs plugins on the website (Browse → Novels → Extensions); they run on the server, so the app
+  needs nothing installed and has them right away.
+- **A reader for text**: five color themes, size, line space, margins, book or plain letters, straight edges, and it
+  **reads aloud** with your device's voice, chapter after chapter.
+- It remembers how far you are in a chapter as a percent, and goes on there on your other devices. Bookmarks, downloads,
+  categories, **Find on another source**, migration and comments work as they do for manga.
+- Downloaded chapters keep their text; pictures in them need a connection.
+
+## Your own books
+
+- **EPUB and PDF** (also CBZ and ZIP): **Add a book** in the library's ⋮ menu, on the website and in the app. In the app also
+  **Open with** or **Share** from your files.
+- An EPUB with a story is split into its own chapters and opens in the reader for text; a PDF or an EPUB of pictures opens in the
+  page reader.
+- **They stay on your device.** On the website they're kept in the browser, in the app in its storage folder (`local`). Neither
+  the files, their names nor your place in them are sent to the server, so each device has its own.
+- On the website, clearing the browser's data for the site removes them, and Safari may do so after a week without a
+  visit unless the site is on the home screen: keep the originals.
+- Books locked by a shop (DRM) or with a password can't be opened.
+
 ## Anime
 
 - **Anime** (since 1.2.0): Aniyomi anime extensions, with an anime library (categories, filters, sorting, Continue

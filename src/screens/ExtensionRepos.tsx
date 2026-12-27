@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { ConfirmDialog, Dialog, Empty, Icon, IconButton, TopBar } from '../components/ui';
-import { addRepo, loadRepos, removeRepo, reposOfKind, repoStore, type ExtensionKind } from '../lib/repos';
+import { addRepo, loadRepos, removeRepo, REPO_WORDS, repoKind, reposOfKind, repoStore, type ExtensionKind } from '../lib/repos';
 import { errorMessage, toast } from '../lib/store';
 import { useSettings } from '../settings';
 
-/** The extension repos of one kind: manga ones under Browse, Aniyomi anime ones under Anime. */
+/** The extension repos of one kind: manga, anime or novels. */
 export default function ExtensionRepos({ kind = 'manga' }: { kind?: ExtensionKind }) {
   const state = repoStore.use();
   const extensionRepos = reposOfKind(useSettings().extensionRepos, state.repos, kind);
-  const anime = kind === 'anime';
+  const words = REPO_WORDS[kind];
   const [adding, setAdding] = useState(false);
   const [remove, setRemove] = useState<string | null>(null);
 
@@ -16,7 +16,7 @@ export default function ExtensionRepos({ kind = 'manga' }: { kind?: ExtensionKin
     <div className="no-nav-page">
       <TopBar
         back
-        title={anime ? 'Anime extension repos' : 'Extension repos'}
+        title={words.title}
         actions={<IconButton icon="refresh" label="Refresh repos" disabled={state.loading} onClick={() => loadRepos(true).then(() => toast('Repos refreshed'))} />}
       />
       {state.loading && (
@@ -26,11 +26,7 @@ export default function ExtensionRepos({ kind = 'manga' }: { kind?: ExtensionKin
       )}
       {!extensionRepos.length && (
         <Empty
-          message={
-            anime
-              ? "No anime repos yet. Tachiyomi Web doesn't come with any: add the index URL of an Aniyomi extension repo you trust."
-              : "No repos yet. Tachiyomi Web doesn't come with any: add the index URL of a Mihon/Tachiyomi extension repo you trust."
-          }
+          message={`None yet. Tachiyomi Web doesn't come with any: add the index URL of ${words.what} you trust.`}
         />
       )}
       <div className="list narrow" style={{ paddingBottom: 96 }}>
@@ -67,7 +63,7 @@ export default function ExtensionRepos({ kind = 'manga' }: { kind?: ExtensionKin
       <button className="fab no-nav" onClick={() => setAdding(true)}>
         <Icon name="add" /> Add
       </button>
-      {adding && <AddRepoDialog anime={anime} onClose={() => setAdding(false)} />}
+      {adding && <AddRepoDialog kind={kind} onClose={() => setAdding(false)} />}
       {remove && (
         <ConfirmDialog
           title="Delete repo"
@@ -81,7 +77,7 @@ export default function ExtensionRepos({ kind = 'manga' }: { kind?: ExtensionKin
   );
 }
 
-function AddRepoDialog({ anime, onClose }: { anime: boolean; onClose: () => void }) {
+function AddRepoDialog({ kind, onClose }: { kind: ExtensionKind; onClose: () => void }) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -90,10 +86,9 @@ function AddRepoDialog({ anime, onClose }: { anime: boolean; onClose: () => void
     setError(undefined);
     try {
       const r = await addRepo(url);
-      const animeCount = r.extensions.filter((e) => e.kind === 'anime').length;
-      const other = anime ? r.extensions.length - animeCount : animeCount;
-      // a repo of the other kind is listed in the other section
-      const where = other === r.extensions.length && other > 0 ? (anime ? ': its extensions are manga ones, listed under Browse' : ': its extensions are anime ones, listed under Anime') : '';
+      // a repo of another kind is listed in that one's section
+      const other = repoKind(r) ?? kind;
+      const where = other !== kind ? `: its extensions are ${REPO_WORDS[other].where}` : '';
       toast(`Added ${r.name} (${r.extensions.length} extensions)${where}`, undefined, where ? 7000 : undefined);
       onClose();
     } catch (e) {
@@ -103,7 +98,7 @@ function AddRepoDialog({ anime, onClose }: { anime: boolean; onClose: () => void
   };
   return (
     <Dialog
-      title={anime ? 'Add anime repo' : 'Add repo'}
+      title="Add repo"
       onClose={onClose}
       actions={
         <>
@@ -117,14 +112,12 @@ function AddRepoDialog({ anime, onClose }: { anime: boolean; onClose: () => void
       }
     >
       <p style={{ marginTop: 0 }}>
-        {anime
-          ? 'Add an Aniyomi extension repo by the URL of its index (index.min.json).'
-          : 'Add a Mihon/Tachiyomi extension repo by the URL of its index (index.pb or index.min.json).'}
+        Add {REPO_WORDS[kind].what} by the URL of its index (a .json{kind === 'manga' && ' or .pb'} file).
       </p>
       <input
         className="textfield"
         autoFocus
-        placeholder="https://raw.githubusercontent.com/…/repo/index.pb"
+        placeholder={REPO_WORDS[kind].example}
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && add()}

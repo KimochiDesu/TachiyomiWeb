@@ -1,4 +1,5 @@
 // Social: series people on the same server recommended to you, who's online, and chat (server/social.mjs).
+import type { ExtensionKind } from './repos';
 import { plainText } from './marks';
 import { useEffect } from 'react';
 import type { Anime, Manga } from '../db';
@@ -712,7 +713,7 @@ export async function actOnReport(id: string, action: 'dismiss' | 'resolve' | 'd
 /** Someone asking the server's admins to install an extension (only admins may install them). */
 export interface ExtensionRequest {
   id: string;
-  kind: 'manga' | 'anime';
+  kind: ExtensionKind;
   pkg: string;
   name: string;
   lang: string;
@@ -754,7 +755,7 @@ export function useExtensionRequests() {
 }
 
 export async function requestExtension(
-  e: { kind?: 'manga' | 'anime'; pkg: string; name: string; lang: string; version: string; iconUrl?: string; repoUrl: string },
+  e: { kind?: ExtensionKind; pkg: string; name: string; lang: string; version: string; iconUrl?: string; repoUrl: string },
   note = '',
 ) {
   const { request } = await call<{ request: ExtensionRequest }>('POST', '/extension-requests', {

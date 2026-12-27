@@ -142,7 +142,7 @@ class SyncYomiSyncService(
         val apiKey = syncPreferences.clientAPIKey.get()
         val downloadUrl = "$host/api/sync/content"
 
-        val headersBuilder = Headers.Builder().add("X-API-Token", apiKey)
+        val headersBuilder = Headers.Builder().add("X-API-Token", apiKey).add(NOVELS, "1")
         val lastETag = syncPreferences.lastSyncEtag.get()
         if (lastETag != "") {
             headersBuilder.add("If-None-Match", lastETag)
@@ -221,7 +221,7 @@ class SyncYomiSyncService(
         val uploadUrl = "$host/api/sync/content"
         val timeout = 60L
 
-        val headersBuilder = Headers.Builder().add("X-API-Token", apiKey)
+        val headersBuilder = Headers.Builder().add("X-API-Token", apiKey).add(NOVELS, "1")
         if (eTag.isNotEmpty()) {
             headersBuilder.add("If-Match", eTag)
         }

@@ -63,6 +63,7 @@ import eu.kanade.presentation.manga.components.PagePreviewItems
 import eu.kanade.presentation.manga.components.PagePreviews
 import eu.kanade.presentation.manga.components.SearchMetadataChips
 import eu.kanade.presentation.util.formatChapterNumber
+import eu.kanade.tachiyomi.data.novel.inPercent
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
@@ -997,6 +998,7 @@ private fun LazyListScope.sharedChapterItems(
                             /* SY --> */(!item.chapter.read || alwaysShowReadingProgress)/* SY <-- */ && it > 0L
                         }
                         ?.let {
+                            if (inPercent(manga.source, item.chapter.url)) return@let "$it% read"
                             stringResource(
                                 MR.strings.chapter_progress,
                                 it + 1,

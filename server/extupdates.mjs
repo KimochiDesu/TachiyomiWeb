@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { runnerCall, serverExtensions } from './runner.mjs';
+import { updateNovelPlugins } from './novels.mjs';
 import { pushToAccount } from './updater.mjs';
 import { listUsers } from './users.mjs';
 
@@ -159,6 +160,11 @@ async function check() {
       }
     }
   }
+  await updateNovelPlugins((entry) => {
+    log.push(entry);
+    if (entry.ok) updated.push(entry);
+    result[entry.ok ? 'updated' : 'failed']++;
+  });
   pending = waiting;
   const s = read();
   write({ ...s, lastRun: Date.now(), lastResult: result, log: [...log.reverse(), ...s.log].slice(0, KEEP_LOG) });

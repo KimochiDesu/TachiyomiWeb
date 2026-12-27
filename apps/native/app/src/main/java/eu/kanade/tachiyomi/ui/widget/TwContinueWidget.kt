@@ -245,7 +245,7 @@ class TwContinueWidget : TwListWidget("Read or watch something, and it waits her
             val name = if (c.chapterNumber >= 0) "Chapter ${number(c.chapterNumber)}" else c.name
             manga += Entry(
                 h.title,
-                if (c.lastPageRead > 0) "$name, page ${c.lastPageRead + 1}" else name,
+                if (c.lastPageRead <= 0) name else if (eu.kanade.tachiyomi.data.novel.inPercent(h.coverData.sourceId, c.url)) "$name, ${c.lastPageRead}% read" else "$name, page ${c.lastPageRead + 1}",
                 h.readAt?.time ?: 0,
                 ReaderActivity.newIntent(context, h.mangaId, c.id).own("chapter-${c.id}"),
                 ImageRequest.Builder(context).data(h.coverData),

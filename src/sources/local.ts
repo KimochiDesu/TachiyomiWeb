@@ -1,10 +1,16 @@
 import JSZip from 'jszip';
 import { chapterId, db, mangaId, MangaStatus, pageId, type LocalSeries } from '../db';
+import { readEpub } from '../lib/epub';
+import { drawPdfPage, openPdf, pdfFileId } from '../lib/pdf';
 import type { MangasPage, SChapter, SManga, Source } from './types';
 
 export const LOCAL_SOURCE_ID = '0';
 const IMAGE = /\.(jpe?g|png|gif|webp|avif|bmp|jxl)$/i;
 const ARCHIVE = /\.(cbz|zip)$/i;
+const EPUB = /\.epub$/i;
+const PDF = /\.pdf$/i;
+/** the ending of the files that can be imported, for file pickers */
+export const IMPORT_TYPES = '.epub,.pdf,.cbz,.zip,image/*';
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -55,6 +61,8 @@ export const localSource: Source = {
     // chapterUrl is `${seriesSlug}/${chapterSlug}`
     const slug = chapterUrl.split('/')[0];
     const chId = chapterId(mangaId(LOCAL_SOURCE_ID, slug), chapterUrl);
+    const pdf = chapterUrl.includes('/pdf~') && (await db.localSeries.get(slug))?.chapters.find((c) => c.url === chapterUrl);
+    if (pdf) return Array.from({ length: pdf.pages }, (_, i) => `pdf-page:${chId}#${i}`);
     const count = await db.pages.where('chapterId').equals(chId).count();
     return Array.from({ length: count }, (_, i) => `idb-page:${pageId(chId, i)}`);
   },
@@ -87,6 +95,10 @@ function parseChapterNumber(name: string): number {
 interface PendingChapter {
   name: string;
   images: { name: string; blob: () => Promise<Blob> }[];
+  /** what its address starts with: 'text~' for a book's text (lib/novels.ts), 'pdf~' for a PDF, kept as one file */
+  kind?: 'text~' | 'pdf~';
+  pages?: number;
+  number?: number;
 }
 
 function mimeFor(name: string) {
@@ -110,7 +122,10 @@ async function readComicInfo(zip: JSZip) {
   };
 }
 
-/** Import files picked by the user (cbz/zip archives, images or whole folders) as a local series. */
+/**
+ * Imports files picked by the user (books, cbz/zip archives, images or whole folders) as a local series. All of it stays
+ * in this browser: nothing of the local source is sent to the server (lib/sync.ts).
+ */
 export async function importLocalSeries(
   files: File[],
   title: string,
@@ -119,6 +134,8 @@ export async function importLocalSeries(
   const chapters: PendingChapter[] = [];
   const loose = new Map<string, PendingChapter>();
   let info: Awaited<ReturnType<typeof readComicInfo>>;
+  let cover: Blob | undefined;
+  const books = files.filter((f) => EPUB.test(f.name)).length;
 
   const sorted = [...files].sort((a, b) =>
     collator.compare(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name),
@@ -126,7 +143,22 @@ export async function importLocalSeries(
   let i = 0;
   for (const file of sorted) {
     onProgress({ message: `Reading ${file.name}`, done: i++, total: sorted.length });
-    if (ARCHIVE.test(file.name)) {
+    if (EPUB.test(file.name)) {
+      const book = await readEpub(file);
+      const name = book.title ?? file.name.replace(EPUB, '');
+      info ??= { series: name, writer: book.author, summary: book.description, title: undefined, number: undefined, penciller: undefined, genre: undefined };
+      cover ??= book.cover;
+      for (const p of book.parts) {
+        const text = new Blob([JSON.stringify({ html: p.html, webUrl: null })], { type: 'application/json' });
+        chapters.push({ name: books > 1 ? `${name}: ${p.name}` : p.name, kind: 'text~', number: chapters.length + 1, images: [{ name: p.name, blob: async () => text }] });
+      }
+      if (!book.parts.length && book.pictures.length) chapters.push({ name, images: book.pictures });
+    } else if (PDF.test(file.name)) {
+      const doc = await openPdf(file);
+      cover ??= await drawPdfPage(doc, 0);
+      chapters.push({ name: file.name.replace(PDF, ''), kind: 'pdf~', pages: doc.numPages, images: [{ name: file.name, blob: async () => file }] });
+      await doc.loadingTask.destroy();
+    } else if (ARCHIVE.test(file.name)) {
       const zip = await JSZip.loadAsync(file);
       info ??= await readComicInfo(zip);
       const images = Object.values(zip.files)
@@ -143,7 +175,7 @@ export async function importLocalSeries(
     }
   }
   chapters.push(...loose.values());
-  if (!chapters.length) throw new Error('No images or .cbz/.zip archives found in the selection');
+  if (!chapters.length) throw new Error('No books (EPUB, PDF), .cbz/.zip archives or images found in the selection');
 
   const seriesTitle = title.trim() || info?.series || chapters[0].name;
   let slug = slugify(seriesTitle);
@@ -163,29 +195,35 @@ export async function importLocalSeries(
 
   let total = chapters.reduce((n, c) => n + c.images.length, 0);
   let done = 0;
+  // a book's chapters count on from those already there
+  const before = Math.max(0, ...series.chapters.filter((c) => c.url.includes('/text~')).map((c) => c.number));
   for (const ch of chapters) {
-    let chSlug = slugify(ch.name);
+    let chSlug = (ch.kind ?? '') + slugify(ch.name);
     while (series.chapters.some((c) => c.url === `${slug}/${chSlug}`)) chSlug += '-1';
     const chUrl = `${slug}/${chSlug}`;
     const chId = chapterId(mId, chUrl);
     for (let p = 0; p < ch.images.length; p++) {
       onProgress({ message: `Saving ${ch.name}`, done: done++, total });
-      await db.pages.put({ id: pageId(chId, p), chapterId: chId, index: p, blob: await ch.images[p].blob() });
+      // the PDF itself isn't a page of the chapter: its pages are drawn from it
+      const id = ch.kind === 'pdf~' ? pdfFileId(chId) : pageId(chId, p);
+      await db.pages.put({ id, chapterId: ch.kind === 'pdf~' ? id : chId, index: p, blob: await ch.images[p].blob() });
     }
     series.chapters.push({
       url: chUrl,
       name: ch.name,
-      number: parseChapterNumber(ch.name),
-      pages: ch.images.length,
+      number: ch.number ? before + ch.number : parseChapterNumber(ch.name),
+      pages: ch.pages ?? ch.images.length,
       date: Date.now(),
     });
   }
   if (!existing) {
-    const first = await db.pages.get(pageId(chapterId(mId, series.chapters[0].url), 0));
-    if (first) await db.covers.put({ id: mId, blob: first.blob });
+    cover ??= (await db.pages.get(pageId(chapterId(mId, series.chapters[0].url), 0)))?.blob;
+    if (cover?.type.startsWith('image/')) await db.covers.put({ id: mId, blob: cover });
   }
   await db.localSeries.put(series);
   onProgress({ message: 'Done', done: total, total });
+  // ask the browser not to clear it when space runs low
+  void navigator.storage?.persist?.().catch(() => {});
   return slug;
 }
 
@@ -194,7 +232,8 @@ export async function deleteLocalSeries(slug: string) {
   if (!s) return;
   const mId = mangaId(LOCAL_SOURCE_ID, slug);
   await db.transaction('rw', [db.pages, db.localSeries, db.covers], async () => {
-    for (const c of s.chapters) await db.pages.where('chapterId').equals(chapterId(mId, c.url)).delete();
+    const ids = s.chapters.map((c) => chapterId(mId, c.url));
+    await db.pages.where('chapterId').anyOf([...ids, ...ids.map(pdfFileId)]).delete();
     await db.localSeries.delete(slug);
     await db.covers.delete(mId);
   });

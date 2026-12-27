@@ -23,8 +23,8 @@ export interface RepoExtension {
   jarUrl?: string;
   iconUrl?: string;
   nsfw: boolean;
-  /** 'anime' for Aniyomi extensions */
-  kind?: 'manga' | 'anime';
+  /** 'anime' for Aniyomi extensions, 'novel' for LNReader plugins */
+  kind?: ExtensionKind;
   sources: RepoSource[];
   repoUrl: string;
 }
@@ -40,7 +40,7 @@ export interface RepoIndex {
   /** Parser version; cached indexes from older versions are fetched again. */
   format?: number;
 }
-const FORMAT = 3;
+const FORMAT = 4;
 
 /** Repo packages that have a web-native implementation, mapped to the built-in extension id. */
 export const WEB_IMPLEMENTATIONS: Record<string, string> = {};
@@ -130,7 +130,36 @@ function parsePb(bytes: Uint8Array, url: string): RepoIndex {
   };
 }
 
+/** LNReader's lists name the language in itself; also in server/novels.mjs */
+const PLUGIN_LANGS: Record<string, string> = { العربية: 'ar', বাংলা: 'bn', '中文, 汉语, 漢語': 'zh', English: 'en', Français: 'fr', 'Bahasa Indonesia': 'id', 日本語: 'ja', '조선말, 한국어': 'ko', Polski: 'pl', Português: 'pt', Русский: 'ru', Español: 'es', ไทย: 'th', Türkçe: 'tr', Українська: 'uk', 'Tiếng Việt': 'vi' };
+/** An LNReader plugin list (plugins.min.json): light novel sources. */
+function parseNovelPlugins(data: any[], url: string): RepoIndex {
+  return {
+    url,
+    name: new URL(url).pathname.split('/').filter(Boolean).slice(0, 2).join('/') || url,
+    format: FORMAT,
+    extensions: data.map((p) => {
+      const [a = 0, b = 0, c = 0] = String(p.version ?? '').split('.').map((x) => parseInt(x, 10) || 0);
+      return {
+        name: String(p.name ?? p.id),
+        pkg: `lnreader.${p.id}`,
+        lang: PLUGIN_LANGS[String(p.lang ?? '').replace(/[\u200e\u200f]/g, '').trim()] ?? 'all',
+        version: String(p.version ?? ''),
+        versionCode: a * 1e6 + b * 1e3 + c,
+        // the server reads the plugin's address from this list itself
+        apkUrl: p.url,
+        iconUrl: p.iconUrl,
+        nsfw: false,
+        kind: 'novel' as const,
+        sources: [],
+        repoUrl: url,
+      };
+    }),
+  };
+}
+
 function parseJson(data: any[], url: string): RepoIndex {
+  if (data[0]?.site && data[0]?.url) return parseNovelPlugins(data, url);
   const base = url.replace(/\/[^/]*$/, '');
   return {
     url,
@@ -165,9 +194,16 @@ export async function fetchRepo(url: string): Promise<RepoIndex> {
   return parsePb(bytes, url);
 }
 
-export type ExtensionKind = 'manga' | 'anime';
+export type ExtensionKind = 'manga' | 'anime' | 'novel';
 
-/** What a repo holds: manga or anime (Aniyomi), or null while it's unknown or mixed (then it's listed with both). */
+/** What the screens call each kind's repos, and where they are. */
+export const REPO_WORDS: Record<ExtensionKind, { title: string; what: string; path: string; where: string; example: string }> = {
+  manga: { title: 'Extension repos', what: 'a Mihon/Tachiyomi extension repo', path: '/browse/repos', where: 'manga ones, listed under Browse', example: 'https://raw.githubusercontent.com/…/repo/index.pb' },
+  anime: { title: 'Anime extension repos', what: 'an Aniyomi extension repo', path: '/anime/repos', where: 'anime ones, listed under Browse → Anime', example: 'https://raw.githubusercontent.com/…/repo/index.min.json' },
+  novel: { title: 'Novel extension repos', what: 'an LNReader plugin list', path: '/browse/novel-repos', where: 'novel ones, listed under Browse → Novels', example: 'https://raw.githubusercontent.com/…/plugins.min.json' },
+};
+
+/** What a repo holds: manga, anime (Aniyomi) or novels (LNReader), or null while it's unknown or mixed (then it's listed with both). */
 export function repoKind(index: RepoIndex | undefined): ExtensionKind | null {
   const kinds = new Set((index?.extensions ?? []).map((e) => e.kind ?? 'manga'));
   return kinds.size === 1 ? [...kinds][0] : null;
@@ -263,7 +299,7 @@ export function originRepo(url: string): RepoIndex | undefined {
 
 export async function addRepo(url: string): Promise<RepoIndex> {
   const clean = url.trim();
-  if (!/^https:\/\/.+\.(pb|json)$/i.test(clean)) throw new Error('Enter the https URL of a repo index (ending in index.pb or index.min.json)');
+  if (!/^https:\/\/.+\.(pb|json)$/i.test(clean)) throw new Error('Enter the https URL of a repo index (ending in .pb or .json)');
   if (getSettings().extensionRepos.includes(clean)) throw new Error('This repo is already added');
   const data = await fetchRepo(clean);
   if (!data.extensions.length) throw new Error('No extensions found in this repo');

@@ -476,6 +476,7 @@ object TwSocial {
             "hello" -> scope.launch {
                 takeOpen()
                 TwNsfw.load()
+                eu.kanade.tachiyomi.data.novel.TwNovels.load()
                 load()
                 runCatching { TwSocialNotifier.check(app) }
             }

@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.util.storage.EpubFile
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
+import org.jsoup.Jsoup
 
 /**
  * Fills manga and chapter metadata using this epub file's metadata.
@@ -24,7 +25,8 @@ fun EpubFile.fillMetadata(manga: SManga, chapter: SChapter) {
     }
 
     creator?.text()?.let { manga.author = it }
-    description?.text()?.let { manga.description = it }
+    // often HTML inside the text
+    description?.text()?.let { manga.description = Jsoup.parse(it).text() }
 
     title?.text()?.let { chapter.name = it }
 

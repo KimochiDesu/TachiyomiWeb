@@ -1,7 +1,8 @@
 // Sources from Tachiyomi/Mihon extensions that run on this site's server (the extension runner).
 // The browser talks to them through /ext/*; covers and page images are fetched by the server
 // with the extension's own HTTP client, so sites that need special headers or cookies still work.
-import { originRepo, repoExtension } from '../lib/repos';
+import { isNovelSource } from '../lib/novels';
+import { originRepo, repoExtension, type ExtensionKind } from '../lib/repos';
 import { createStore, errorMessage } from '../lib/store';
 import type { Filter, FilterValues, MangasPage, SChapter, SManga, Source } from './types';
 
@@ -14,7 +15,7 @@ export interface RunnerSourceInfo {
   baseUrl?: string | null;
   pkg: string;
   /** 'anime' for Aniyomi sources */
-  kind?: 'manga' | 'anime';
+  kind?: ExtensionKind;
 }
 
 export interface RunnerExtension {
@@ -25,7 +26,7 @@ export interface RunnerExtension {
   libVersion: string;
   lang: string;
   nsfw: boolean;
-  kind?: 'manga' | 'anime';
+  kind?: ExtensionKind;
   sources: RunnerSourceInfo[];
   /** the repo the server installed it from (null: unknown) */
   repoUrl?: string | null;
@@ -75,7 +76,9 @@ export async function loadRunner() {
   try {
     const st = await call<{ available: boolean; status: string; error?: string }>('/status');
     runnerStore.set((s) => ({ ...s, available: st.available, status: st.status, error: st.error }));
-    if (st.available) setExtensions(await call<RunnerExtension[]>('/extensions'));
+    // without the runner the novel sources are still there
+    const list = await call<RunnerExtension[]>('/extensions').catch((e) => (st.available ? Promise.reject(e) : null));
+    if (list) setExtensions(list);
   } catch (e) {
     // static hosting without the Node server: no runner
     runnerStore.set((s) => ({ ...s, available: false, status: 'unreachable', error: errorMessage(e) }));
@@ -401,6 +404,9 @@ export class RunnerSource implements Source {
   }
 
   async getPageList(chapterUrl: string): Promise<string[]> {
+    // a novel's chapter is one page: its text (screens/NovelReader.tsx)
+    // shortcut: a downloaded chapter has no pictures without a connection, list them here too when picture novels matter
+    if (isNovelSource(this.id)) return [`/ext${this.path('text')}?url=${encodeURIComponent(chapterUrl)}`];
     const pages = await call<{ index: number; url: string; imageUrl?: string | null }[]>(this.path('pages'), { chapter: { url: chapterUrl, name: '' } });
     return pages.map((p) => `/ext${this.path('image')}?d=${b64url(JSON.stringify(p))}`);
   }
@@ -439,7 +445,7 @@ export interface RunnerPreference {
 }
 
 // anime sources keep their settings under /anime/<id>, manga ones under /sources/<id>
-const prefsPath = (sourceId: string, kind?: 'manga' | 'anime') => `/${kind === 'anime' ? 'anime' : 'sources'}/${sourceId}/preferences`;
+const prefsPath = (sourceId: string, kind?: ExtensionKind) => `/${kind === 'anime' ? 'anime' : 'sources'}/${sourceId}/preferences`;
 
 /**
  * An installed extension's icon: from this account's repos, or else from the index of the repo the server installed
@@ -456,7 +462,7 @@ export function extensionIconUrl(pkg: string) {
   return /\.json$/i.test(origin) ? `${origin.replace(/\/[^/]*$/, '')}/icon/${pkg}.png` : undefined;
 }
 
-export function getRunnerPreferences(sourceId: string, kind?: 'manga' | 'anime') {
+export function getRunnerPreferences(sourceId: string, kind?: ExtensionKind) {
   return call<RunnerPreference[]>(prefsPath(sourceId, kind));
 }
 
@@ -465,6 +471,6 @@ export function getRunnerPreferences(sourceId: string, kind?: 'manga' | 'anime')
  * user name or password change, then lists the libraries), so the screen that comes back shows its outcome; messages
  * are what the extension said meanwhile, the toasts it would show on Android ("Login failed: ...").
  */
-export function setRunnerPreference(sourceId: string, position: number, value: unknown, kind?: 'manga' | 'anime') {
+export function setRunnerPreference(sourceId: string, position: number, value: unknown, kind?: ExtensionKind) {
   return call<{ preferences: RunnerPreference[]; messages: string[] }>(prefsPath(sourceId, kind), { position, value, messages: true });
 }

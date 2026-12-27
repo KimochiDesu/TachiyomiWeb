@@ -302,7 +302,7 @@ object HomeScreen : Screen() {
 
                     // Tachiyomi Web: Browse counts the extension updates of the side shown (manga or anime)
                     BrowseTab::class.isInstance(tab) -> {
-                        val anime = eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value
+                        val anime = eu.kanade.tachiyomi.ui.anime.MediaMode.anime
                         val count by produceState(initialValue = 0, anime) {
                             Injekt.get<eu.kanade.tachiyomi.extension.ExtensionManager>().installedExtensionsFlow
                                 .collectLatest { list -> value = list.count { it.hasUpdate && it.isAnime == anime } }

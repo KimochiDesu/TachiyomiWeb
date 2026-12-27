@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { readFileSync } from 'node:fs';
+import { buildSync } from 'esbuild';
+import { cpSync, readFileSync } from 'node:fs';
 // @ts-expect-error plain ESM module without types
 import { handleProxy } from './server/proxy.mjs';
 // @ts-expect-error plain ESM module without types
@@ -47,8 +48,27 @@ function offlineFiles(): Plugin {
   };
 }
 
+/** dist/pdfjs: letters and picture formats some PDFs need, fetched only by those (src/lib/pdf.ts). */
+function pdfFiles(): Plugin {
+  return {
+    name: 'tachiyomi-web-pdf-files',
+    apply: 'build',
+    closeBundle: () => ['cmaps', 'standard_fonts', 'wasm'].forEach((d) => cpSync(`node_modules/pdfjs-dist/${d}`, `dist/pdfjs/${d}`, { recursive: true })),
+  };
+}
+
+/** dist/novelhost.mjs: the process that runs LNReader's plugins, with its packages in one file (server/novels.mjs starts it). */
+function novelHost(): Plugin {
+  return {
+    name: 'tachiyomi-web-novel-host',
+    apply: 'build',
+    closeBundle: () =>
+      void buildSync({ entryPoints: ['server/novelhost.mjs'], outfile: 'dist/novelhost.mjs', bundle: true, minify: true, platform: 'node', target: 'node22', format: 'esm', banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } }),
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), serverRoutes(), offlineFiles()],
+  plugins: [react(), serverRoutes(), offlineFiles(), pdfFiles(), novelHost()],
   // the version the site shows (About), from package.json like the app's
   define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) },
   // .tools holds the SDKs and the running emulator, whose locked files crash the watcher

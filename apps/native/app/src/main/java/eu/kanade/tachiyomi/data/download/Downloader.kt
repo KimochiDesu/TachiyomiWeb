@@ -6,6 +6,7 @@ import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.domain.manga.model.getComicInfo
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
+import eu.kanade.tachiyomi.data.novel.isNovel
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateNotifier
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
@@ -381,7 +382,9 @@ class Downloader(
                 reIndexedPages
             }
 
-            val dataSaver = if (sourcePreferences.dataSaverDownloader.get()) {
+            // Tachiyomi Web: a novel's download is one file, its text (NovelPageLoader reads it)
+            val novel = isNovel(download.source.id)
+            val dataSaver = if (sourcePreferences.dataSaverDownloader.get() && !novel) {
                 DataSaver(download.source, sourcePreferences)
             } else {
                 DataSaver.NoOp
@@ -427,7 +430,7 @@ class Downloader(
             )
 
             // Only rename the directory if it's downloaded
-            if (downloadPreferences.saveChaptersAsCBZ.get()) {
+            if (downloadPreferences.saveChaptersAsCBZ.get() && !novel) {
                 archiveChapter(mangaDir, chapterDirname, tmpDir)
             } else {
                 tmpDir.renameTo(chapterDirname)
@@ -478,7 +481,7 @@ class Downloader(
             }
 
             // When the page is ready, set page path, progress (just in case) and status
-            splitTallImageIfNeeded(page, tmpDir)
+            if (!isNovel(download.source.id)) splitTallImageIfNeeded(page, tmpDir)
 
             page.uri = file.uri
             page.progress = 100
@@ -521,7 +524,7 @@ class Downloader(
                         // Otherwise, start from scratch and overwrite the file.
                         stream = file.openOutputStream(it.code == 206),
                     )
-                    val extension = getImageExtension(it, file)
+                    val extension = if (isNovel(source.id)) "json" else getImageExtension(it, file)
                     file.renameTo("$filename.$extension")
                 }
             } catch (e: HttpException) {

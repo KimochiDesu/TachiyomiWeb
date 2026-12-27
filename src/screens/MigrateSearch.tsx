@@ -1,3 +1,4 @@
+import { isNovel } from '../lib/novels';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -25,7 +26,7 @@ export default function MigrateSearch() {
   const query = q ?? (manga ? displayTitle(manga) : '');
 
   if (!manga) return <Spinner />;
-  const sources = getEnabledSources();
+  const sources = getEnabledSources(isNovel(manga));
 
   return (
     <div className="no-nav-page">

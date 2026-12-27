@@ -5,12 +5,12 @@ import { defaultFilterValues, FilterSheet } from '../components/FilterSheet';
 import { MangaCard, MangaGrid, useFavoriteToggle } from '../components/manga';
 import { Dialog, Empty, Icon, IconButton, OverflowMenu, SearchBar, Spinner, TopBar } from '../components/ui';
 import { db, mangaId } from '../db';
-import { upsertNetworkManga } from '../lib/library';
+import { refreshManga, setFavorite, upsertNetworkManga } from '../lib/library';
 import { mangaPath } from '../lib/routes';
 import { errorMessage, toast } from '../lib/store';
 import { setSettings, useSettings } from '../settings';
 import { getSource, sourceName } from '../sources';
-import { importLocalSeries, type ImportProgress } from '../sources/local';
+import { IMPORT_TYPES, importLocalSeries, LOCAL_SOURCE_ID, localSource, type ImportProgress } from '../sources/local';
 import type { Filter, FilterValues, SManga } from '../sources/types';
 
 type Mode = 'popular' | 'latest' | 'search';
@@ -35,7 +35,7 @@ export default function SourceBrowse() {
   const [hasNext, setHasNext] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState(params.has('import'));
   const [listMode, setListMode] = useState(false);
   const reqId = useRef(0);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -208,7 +208,7 @@ export default function SourceBrowse() {
         </Empty>
       )}
       {visible.length === 0 && !loading && !error && (
-        <Empty message={source.isLocal ? 'No local entries yet. Import .cbz/.zip archives or image folders from your device.' : 'No results found'}>
+        <Empty message={source.isLocal ? 'No local entries yet. Add books (EPUB, PDF), .cbz/.zip archives or image folders from your device.' : 'No results found'}>
           {source.isLocal && (
             <button className="btn filled" onClick={() => setImporting(true)}>
               <Icon name="upload_file" /> Import
@@ -304,16 +304,19 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (slug:
     setError(undefined);
     try {
       const slug = await importLocalSeries(files, title, setProgress);
-      toast('Imported to local source');
+      const manga = await upsertNetworkManga(LOCAL_SOURCE_ID, await localSource.getMangaDetails(slug));
+      if (!manga.favorite) await setFavorite(manga, true);
+      await refreshManga(manga); // a book added to a series that's there already
+      toast('Added to your library, on this device only');
       onDone(slug);
     } catch (e) {
-      setError(errorMessage(e));
+      setError((e as Error).name === 'QuotaExceededError' ? 'There is no room left in this browser for it' : errorMessage(e));
       setProgress(null);
     }
   };
   return (
     <Dialog
-      title="Import to local source"
+      title="Add from this device"
       onClose={progress ? () => {} : onClose}
       actions={
         <>
@@ -327,15 +330,16 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (slug:
       }
     >
       <p style={{ marginTop: 0 }}>
-        Pick <b>.cbz/.zip</b> archives (one chapter each), loose images (one chapter), or a whole folder (each sub-folder becomes a chapter). Files are stored in
-        this browser and can be read offline. Importing with an existing title adds chapters to it.
+        Pick a book (<b>EPUB</b> or <b>PDF</b>), <b>.cbz/.zip</b> archives (one chapter each), loose images (one chapter), or a whole folder (each sub-folder
+        becomes a chapter). Files stay in this browser, on this device: they are never sent to the server, and can be read offline. Clearing the browser's data
+        for this site removes them, so keep the originals. Importing with an existing title adds chapters to it.
       </p>
-      <label className="field-label">Title (optional, defaults to ComicInfo.xml or the first file name)</label>
+      <label className="field-label">Title (optional, taken from the file otherwise)</label>
       <input className="textfield" value={title} onChange={(e) => setTitle(e.target.value)} />
       <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
         <label className="btn tonal">
           <Icon name="attach_file" /> Choose files
-          <input hidden type="file" multiple accept=".cbz,.zip,image/*" onChange={(e) => setFiles([...(e.target.files ?? [])])} />
+          <input hidden type="file" multiple accept={IMPORT_TYPES} onChange={(e) => setFiles([...(e.target.files ?? [])])} />
         </label>
         <label className="btn tonal">
           <Icon name="folder_open" /> Choose folder

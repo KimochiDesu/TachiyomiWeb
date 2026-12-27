@@ -77,7 +77,16 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Time left on a series | Yes | No |
 | Backups (.tachibk) | Server makes them nightly (to a second disk too, if set); import/export | Yes |
 | Report a problem, with a debug report | Yes (admins read them on the admin page) | Yes, with the app's log |
-| Local source | Server folder | Phone folder |
+| Your own files (EPUB, PDF, CBZ, ZIP) | Yes, kept in the browser | Yes, kept on the phone; also Open with and Share |
+
+## Light novels
+
+| | Website | App |
+|---|---|---|
+| Library, progress, history, updates | Same | Same |
+| Plugins (LNReader's) | Run on the server; admins install them | Uses the server's: nothing to install, but it needs the server to load chapters |
+| Reader: themes, text size, reading aloud | Yes | Yes |
+| Downloads for offline reading (text, not pictures) | Yes | Yes |
 
 ## Anime
 

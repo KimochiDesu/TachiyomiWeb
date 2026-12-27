@@ -7,6 +7,7 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.SAnime
+import eu.kanade.tachiyomi.data.novel.isNovel
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import exh.source.MERGED_SOURCE_ID
@@ -112,7 +113,7 @@ object TwSwitchSource {
         val languages = prefs.enabledLanguages.get()
         val disabled = prefs.disabledSources.get()
         return Injekt.get<SourceManager>().getVisibleSources()
-            .filter { it.id != skip && !it.isLocal() && it.id != MERGED_SOURCE_ID && it.lang in languages && "${it.id}" !in disabled }
+            .filter { it.id != skip && !it.isLocal() && it.id != MERGED_SOURCE_ID && isNovel(it.id) == isNovel(skip) && (it.lang in languages || isNovel(it.id)) && "${it.id}" !in disabled }
     }
 
     suspend fun search(source: Source, titles: List<String>): Found? {

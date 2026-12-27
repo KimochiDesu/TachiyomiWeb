@@ -30,6 +30,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.AlertDialog
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.data.anime.TwSwitchSource
+import eu.kanade.tachiyomi.data.novel.inPercent
+import eu.kanade.tachiyomi.ui.novel.NovelReaderActivity
+import eu.kanade.tachiyomi.ui.reader.loader.NovelPageLoader
+import tachiyomi.domain.chapter.interactor.GetChapter
+import tachiyomi.domain.manga.interactor.GetManga
 import exh.source.MERGED_SOURCE_ID
 import eu.kanade.tachiyomi.ui.anime.SwitchMangaSourceDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -229,6 +234,12 @@ class ReaderActivity : BaseActivity() {
             NotificationReceiver.dismissNotification(this, manga.hashCode(), Notifications.ID_NEW_CHAPTERS)
 
             lifecycleScope.launchNonCancellable {
+                // Tachiyomi Web: novels and books have a reader of their own
+                val source = Injekt.get<GetManga>().await(manga)?.source
+                if (source != null && inPercent(source, Injekt.get<GetChapter>().await(chapter)?.url.orEmpty())) {
+                    withUIContext { reopen(NovelReaderActivity.newIntent(this@ReaderActivity, manga, chapter)) }
+                    return@launchNonCancellable
+                }
                 val initResult = viewModel.init(manga, chapter/* SY --> */, page/* SY <-- */)
                 if (!initResult.getOrDefault(false)) {
                     val exception = initResult.exceptionOrNull() ?: IllegalStateException("Unknown err")
@@ -1044,6 +1055,9 @@ class ReaderActivity : BaseActivity() {
      */
     @SuppressLint("RestrictedApi")
     private fun setChapters(viewerChapters: ViewerChapters) {
+        // Tachiyomi Web: a folder with comics and books goes on in the other reader
+        val now = viewerChapters.currChapter
+        if (now.pageLoader is NovelPageLoader) return reopen(NovelReaderActivity.newIntent(this, now.chapter.manga_id!!, now.chapter.id!!))
         binding.readerContainer.removeView(loadingIndicator)
         // SY -->
         val state = viewModel.state.value

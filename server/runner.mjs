@@ -17,6 +17,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { isLoopback } from './access.mjs';
 import { keepTags } from './nsfw.mjs';
 import { getCover, putCover } from './covers.mjs';
+import { isNovelSource, novelCall, novelExtensions, novelImage } from './novels.mjs';
 
 const ENABLED = process.env.RUNNER_ENABLED !== '0';
 const HOME = resolve(process.env.RUNNER_HOME ?? 'runner/build/install/runner');
@@ -147,7 +148,7 @@ function sendJson(res, status, obj) {
 
 
 const ALLOWED =
-  /^\/(health|extensions(\/(install|uninstall|origins))?|sources(\/-?\d+\/(popular|latest|search|filters|manga|pages|image|cover|preferences))?|anime-sources|anime\/-?\d+\/(popular|latest|search|filters|anime|videos|hoster|play|stream|subtitle|cover|preferences))$/;
+  /^\/(health|extensions(\/(install|uninstall|origins))?|sources(\/-?\d+\/(popular|latest|search|filters|manga|pages|text|image|cover|preferences))?|anime-sources|anime\/-?\d+\/(popular|latest|search|filters|anime|videos|hoster|play|stream|subtitle|cover|preferences))$/;
 
 /**
  * A setting as an account that isn't an admin sees it: read-only, and a text setting without its value (an address,
@@ -207,7 +208,7 @@ async function listWithOrigins() {
   const origins = readOrigins();
   const list = await res.json();
   keepTags(list);
-  return list.map((e) => ({ ...e, repoUrl: origins[e.pkg] ?? null }));
+  return [...list.map((e) => ({ ...e, repoUrl: origins[e.pkg] ?? null })), ...novelExtensions()];
 }
 
 /** Source id -> name, for every source of the installed extensions (manga and anime). */
@@ -247,6 +248,12 @@ const coversFetching = new Map();
 
 /** Fetches a cover through the runner and keeps it; { body, type }, or throws. */
 async function fetchCover(path, search, coverUrl) {
+  const sourceId = path.split('/')[2];
+  if (isNovelSource(sourceId)) {
+    const img = await novelImage(sourceId, coverUrl);
+    putCover(coverUrl, img.type, img.body).catch((e) => console.warn('cover cache:', e.message));
+    return img;
+  }
   if (!(await whenReady())) throw new Error('runner not running');
   const upstream = await fetch(`http://127.0.0.1:${PORT}${path}${search}`, { headers: { 'x-runner-token': TOKEN } });
   if (!upstream.ok) throw new Error(`cover: ${upstream.status}`);
@@ -304,6 +311,8 @@ export function recentFailures(hours = 24) {
 
 /** For the server's own jobs (library updates): a JSON call to the runner, as the website makes it. */
 export async function runnerCall(path, body) {
+  const novel = novelCall(path, body);
+  if (novel) return novel;
   if (!(await whenReady())) throw new Error(state.error || 'The extension runner is not running');
   const r = await fetch(`http://127.0.0.1:${PORT}${path}`, {
     method: body ? 'POST' : 'GET',
@@ -319,6 +328,33 @@ export async function runnerCall(path, body) {
   }
   if (!r.ok) throw new Error(data?.error ?? `${r.status} ${text.slice(0, 200)}`);
   return data;
+}
+
+/** Requests for a novel source or plugin (server/novels.mjs), after the checks above; false when it isn't one. */
+async function handleNovels(req, res, url, path, admin) {
+  const sourceId = path.split('/')[2];
+  const op = path.split('/')[3];
+  const source = path.startsWith('/sources/') && isNovelSource(sourceId);
+  // covers go the way of all covers, for the kept copies
+  if (source && op === 'cover' && url.searchParams.get('full') !== '1') return false;
+  if (source && (op === 'image' || op === 'cover')) {
+    const img = await novelImage(sourceId, url.searchParams.get('url') ?? '');
+    res.writeHead(200, { 'Content-Type': img.type, 'Content-Length': img.body.length, 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
+    res.end(img.body);
+    return true;
+  }
+  if (!source && !/^\/extensions\/(un)?install$/.test(path)) return false;
+  let body;
+  if (req.method === 'POST') {
+    const raw = await readBody(req);
+    req.rawBody = raw; // an extension's install reads it again below
+    body = JSON.parse(raw.toString() || '{}');
+  }
+  const answer = novelCall(path + url.search, body);
+  if (!answer) return false;
+  const result = await answer;
+  sendJson(res, 200, op === 'preferences' && !admin && Array.isArray(result) ? result.map(withoutSecrets) : result);
+  return true;
 }
 
 export async function handleRunner(req, res) {
@@ -342,6 +378,7 @@ export async function handleRunner(req, res) {
     if (isPrefs && req.method === 'POST' && !admin) {
       return sendJson(res, 403, { error: 'Only an admin can change extension settings.' });
     }
+    if (await handleNovels(req, res, url, path, admin)) return;
     if (isPrefs && !admin) {
       try {
         if (!(await whenReady())) return sendJson(res, 503, { error: state.error || 'The extension runner is not running' });
@@ -356,7 +393,11 @@ export async function handleRunner(req, res) {
       // the installed extensions with the repo each came from, so every account sees their icons (even without
       // that repo in its own list)
       try {
-        if (!(await whenReady(15_000))) throw new Error(state.error || 'The extension runner is not running');
+        // novels don't need the runner (nor Java)
+        if (!(await whenReady(15_000))) {
+          if (novelExtensions().length) return sendJson(res, 200, novelExtensions());
+          throw new Error(state.error || 'The extension runner is not running');
+        }
         return sendJson(res, 200, await listWithOrigins());
       } catch (e) {
         return sendJson(res, 502, { error: e.message });
@@ -402,7 +443,7 @@ export async function handleRunner(req, res) {
     }
     if (!(await whenReady())) return sendJson(res, 503, { error: state.error || 'The extension runner is not running' });
 
-    const body = req.method === 'POST' ? await readBody(req) : undefined;
+    const body = req.method === 'POST' ? (req.rawBody ?? (await readBody(req))) : undefined;
     // remember the repository an extension is installed from, and forget it when it's removed
     let origin;
     if (path === '/extensions/install' || path === '/extensions/uninstall') {

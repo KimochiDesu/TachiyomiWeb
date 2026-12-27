@@ -177,7 +177,7 @@ export async function getChapterPages(manga: Manga, chapter: Chapter): Promise<s
     const count = await db.pages.where('chapterId').equals(chapter.id).count();
     if (count) return Array.from({ length: count }, (_, i) => `idb-page:${pageId(chapter.id, i)}`);
   }
-  if (getSettings().downloadedOnly) throw new Error('Downloaded only mode is on and this chapter is not downloaded');
+  if (getSettings().downloadedOnly && !chapter.id.startsWith('0::')) throw new Error('Downloaded only mode is on and this chapter is not downloaded');
   const source = getSource(chapter.mangaId.split('::')[0]);
   if (!source) throw new Error('Source not installed');
   return source.getPageList(chapter.url);

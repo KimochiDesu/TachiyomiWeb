@@ -1,3 +1,4 @@
+import { isNovel } from '../lib/novels';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -25,7 +26,7 @@ import { deleteDownloads, enqueueDownloads } from '../lib/downloads';
 import { coverRef } from '../lib/images';
 import { cancelLibraryUpdate, libraryUpdate, markMangaRead, nextUnread, removeFromLibrary, repairCover, setMangaCategories, updateLibrary } from '../lib/library';
 import { entryChapters, useLibrary, type LibraryEntry } from '../lib/libraryData';
-import { mangaPath, readerPath } from '../lib/routes';
+import { mangaPath, readerPath, sourcePath } from '../lib/routes';
 import { toast } from '../lib/store';
 import { accountStore } from '../lib/account';
 import { seriesOf } from '../lib/social';
@@ -67,7 +68,13 @@ interface Group {
 export default function Library() {
   const nav = useNavigate();
   const st = useSettings();
-  const library = useLibrary();
+  const all = useLibrary();
+  // novels apart from manga, once there are any
+  const hasNovels = !!all?.some((e) => isNovel(e.manga));
+  const [side, setSide] = useState<'manga' | 'novel'>(() => (sessionStorage.getItem('library-side') === 'novel' ? 'novel' : 'manga'));
+  useEffect(() => sessionStorage.setItem('library-side', side), [side]);
+  const novels = hasNovels && side === 'novel';
+  const library = useMemo(() => all?.filter((e) => isNovel(e.manga) === novels), [all, novels]);
   const nsfw = nsfwStore.use().on;
   const categories = useLiveQuery(() => db.categories.orderBy('order').toArray(), []) ?? [];
   const update = libraryUpdate.use();
@@ -187,7 +194,7 @@ export default function Library() {
     // a long library is drawn bit by bit: up to there first
     flushSync(() => progressive.atLeast(index + 60));
     const el = gridBox.current?.firstElementChild?.children[index];
-    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (showTabs ? 120 : 72) });
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (showTabs ? 120 : 72) - (hasNovels ? 48 : 0) });
   };
   const showTabs = st.showCategoryTabs && groups.length > 1;
   const selecting = selected.size > 0;
@@ -275,6 +282,7 @@ export default function Library() {
                     onClick: () => updateLibrary(current?.categoryId),
                   },
                   { label: 'Open random entry', icon: 'shuffle', onClick: openRandom },
+                  { label: 'Add a book (EPUB, PDF)', icon: 'upload_file', onClick: () => nav(`${sourcePath('0')}?import`) },
                   {
                     label: groups.length > 1 ? `Share "${current?.name ?? ''}"` : 'Share this list',
                     icon: 'share',
@@ -289,6 +297,18 @@ export default function Library() {
       )}
 
       {!searching && !selecting && <GoOnBar />}
+
+      {hasNovels && !selecting && (
+        <Tabs
+          fill
+          value={novels ? 'novel' : 'manga'}
+          onChange={setSide}
+          tabs={[
+            { value: 'manga', label: 'Manga' },
+            { value: 'novel', label: 'Novels' },
+          ]}
+        />
+      )}
 
       {showTabs && (
         <Tabs

@@ -1,3 +1,4 @@
+import { isNovel, placeText } from "../lib/novels";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -54,28 +55,31 @@ export default function Updates() {
   const hasAnime =
     (useLiveQuery(() => db.anime.where("favorite").equals(1).count(), []) ??
       0) > 0;
-  const tab = hasAnime && params.get("tab") === "anime" ? "anime" : "manga";
-  const tabs = hasAnime ? (
+  const hasNovels = (useLiveQuery(() => db.manga.where("favorite").equals(1).filter(isNovel).count(), []) ?? 0) > 0;
+  const asked = params.get("tab");
+  const tab = hasAnime && asked === "anime" ? "anime" : hasNovels && asked === "novel" ? "novel" : "manga";
+  const tabs = hasAnime || hasNovels ? (
     <Tabs
       fill
       value={tab}
       onChange={(t) =>
-        setParams(t === "anime" ? { tab: "anime" } : {}, { replace: true })
+        setParams(t === "manga" ? {} : { tab: t }, { replace: true })
       }
       tabs={[
         { value: "manga", label: "Manga" },
-        { value: "anime", label: "Anime" },
+        ...(hasAnime ? [{ value: "anime", label: "Anime" }] : []),
+        ...(hasNovels ? [{ value: "novel", label: "Novels" }] : []),
       ]}
     />
   ) : null;
   return tab === "anime" ? (
     <AnimeUpdates tabs={tabs} />
   ) : (
-    <MangaUpdates tabs={tabs} />
+    <MangaUpdates key={tab} tabs={tabs} novels={tab === "novel"} />
   );
 }
 
-function MangaUpdates({ tabs }: { tabs: React.ReactNode }) {
+function MangaUpdates({ tabs, novels }: { tabs: React.ReactNode; novels: boolean }) {
   const nav = useNavigate();
   const update = libraryUpdate.use();
   const { lastLibraryUpdate, downloadedOnly, groupUpdates } = useSettings();
@@ -107,14 +111,14 @@ function MangaUpdates({ tabs }: { tabs: React.ReactNode }) {
     const out: UpdateItem[] = [];
     for (const c of recent) {
       const m = favs.get(c.mangaId) ?? owner.get(c.mangaId);
-      if (!m || c.dateFetch <= m.dateAdded) continue;
+      if (!m || isNovel(m) !== novels || c.dateFetch <= m.dateAdded) continue;
       const downloaded = done.has(c.id) || m.sourceId === "0";
       if (downloadedOnly && !downloaded) continue;
       out.push({ chapter: c, manga: m, downloaded });
       if (out.length >= 500) break;
     }
     return out;
-  }, [downloadedOnly]);
+  }, [downloadedOnly, novels]);
 
   const toggle = useToggle((items ?? []).map((i) => i.chapter.id), setSelected);
   const sel = () => (items ?? []).filter((i) => selected.has(i.chapter.id));
@@ -402,7 +406,7 @@ function UpdateRow({
             />
           )}
           {c.name}
-          {!c.read && c.lastPageRead > 0 && ` · Page ${c.lastPageRead + 1}`}
+          {!c.read && c.lastPageRead > 0 && ` · ${placeText(c)}`}
         </div>
       </div>
       <DownloadButton chapter={c} />

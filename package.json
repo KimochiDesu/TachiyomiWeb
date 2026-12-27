@@ -1,6 +1,7 @@
 {
   "name": "tachiyomi-web",
   "private": true,
+  "license": "MIT",
   "version": "1.7.4",
   "description": "Tachiyomi Web - a free and open source manga reader for the browser, based on TachiyomiSY",
   "type": "module",
@@ -13,14 +14,21 @@
     "test": "node --test test/"
   },
   "dependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "cheerio": "^1.2.0",
+    "dayjs": "^1.11.23",
     "dexie": "^4.0.10",
     "dexie-react-hooks": "^1.1.7",
     "hls.js": "^1.7.5",
+    "htmlparser2": "^12.0.0",
     "jszip": "^3.10.1",
     "material-symbols": "^0.27.0",
+    "pdfjs-dist": "^6.5.438",
+    "protobufjs": "^8.8.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.28.0"
+    "react-router-dom": "^6.28.0",
+    "urlencode": "^2.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
@@ -28,6 +36,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "emojibase-data": "^18.0.0",
+    "esbuild": "^0.25.12",
     "typescript": "^5.7.2",
     "vite": "^6.0.3"
   }

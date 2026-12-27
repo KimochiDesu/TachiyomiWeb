@@ -1,3 +1,4 @@
+import { isNovel, placeText } from '../lib/novels';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -190,7 +191,7 @@ export default function MangaDetails() {
                   { label: 'Download all', icon: 'download_for_offline', onClick: () => download(order.filter((c) => !downloaded?.has(c.id))), hidden: manga.sourceId === '0' },
                   { label: 'Delete downloaded chapters', icon: 'delete', onClick: () => deleteDownloads(order.map((c) => c.id)), hidden: manga.sourceId === '0' },
                   { label: manga.queued ? 'Take off Up next' : 'Add to Up next', icon: 'low_priority', onClick: () => toggleUpNext('manga', manga.id, manga.queued), hidden: !manga.favorite },
-                  { label: 'Open on your phone', icon: 'smartphone', onClick: () => openOnPhone({ ...seriesOf(manga), kind: 'manga' }), hidden: manga.sourceId === '0' || !canOpenOnPhone() },
+                  { label: 'Open on your phone', icon: 'smartphone', onClick: () => openOnPhone({ ...seriesOf(manga), kind: 'manga' }), hidden: manga.sourceId === '0' || isNovel(manga) || !canOpenOnPhone() },
                   { label: 'Edit categories', icon: 'label', onClick: () => setDialog('categories'), hidden: !manga.favorite },
                   { label: 'Migrate', icon: 'swap_horiz', onClick: () => nav(`/migrate/${encodeURIComponent(manga.id)}`), hidden: !manga.favorite },
                   { label: 'Edit info', icon: 'edit', onClick: () => setDialog('edit') },
@@ -270,10 +271,10 @@ export default function MangaDetails() {
                 key={g}
                 className="chip"
                 title="Click: search this source · Right click: global search"
-                onClick={() => (source ? nav(sourcePath(manga.sourceId, { q: g })) : nav(globalSearchPath(g)))}
+                onClick={() => (source ? nav(sourcePath(manga.sourceId, { q: g })) : nav(globalSearchPath(g, isNovel(manga))))}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  nav(globalSearchPath(g));
+                  nav(globalSearchPath(g, isNovel(manga)));
                 }}
               >
                 {g}
@@ -421,7 +422,7 @@ function Header({ manga, info, onCover }: { manga: Manga; info: ReturnType<typeo
           <h1 style={{ margin: 0, fontSize: 20, fontWeight: 500, lineHeight: 1.3, userSelect: 'text' }}>
             {/* searches all sources for this title, as tapping the title does in the app (not when selecting it to copy) */}
             <Link
-              to={globalSearchPath(info.title)}
+              to={globalSearchPath(info.title, isNovel(manga))}
               className="source-link"
               title="Search other sources for this title"
               onClick={(e) => window.getSelection()?.toString() && e.preventDefault()}
@@ -510,7 +511,7 @@ function ChapterRow({
   const title = cs.display === 'number' && c.chapterNumber >= 0 ? `Chapter ${chapterNumberText(c.chapterNumber)}` : c.name;
   const sub = [
     c.dateUpload ? formatDate(c.dateUpload) : '',
-    !c.read && c.lastPageRead > 0 ? `Page ${c.lastPageRead + 1}` : '',
+    !c.read && c.lastPageRead > 0 ? placeText(c) : '',
     c.scanlator ?? '',
     showSource ? sourceName(c.mangaId.split('::')[0]) : '',
   ].filter(Boolean);

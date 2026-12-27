@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { lazy, Suspense, useEffect } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Hotkeys } from './components/Hotkeys';
 import { QuickSearch } from './components/QuickSearch';
 import { Tour } from './components/Tour';
@@ -23,6 +23,7 @@ import Library from './screens/Library';
 import MangaDetails from './screens/MangaDetails';
 import MigrateSearch from './screens/MigrateSearch';
 import More from './screens/More';
+import NovelReader from './screens/NovelReader';
 import Reader from './screens/Reader';
 import SourceBrowse from './screens/SourceBrowse';
 import Updates from './screens/Updates';
@@ -31,6 +32,7 @@ import SeriesOpen from './screens/SeriesOpen';
 import { AnnouncementBar } from './components/Announcement';
 import { ProfileDialog, ReportDialog } from './components/SocialBits';
 import { useApplyTheme } from './theme';
+import { isTextChapter } from './lib/novels';
 import { loadNsfw, nsfwStore } from './lib/nsfw';
 import { takeOnPhone } from './lib/openOnPhone';
 
@@ -77,6 +79,9 @@ const Authors = lazy(() => import('./screens/Authors'));
 const Checkup = lazy(() => import('./screens/Checkup'));
 
 const TOP_LEVEL = ['/library', '/updates', '/history', '/browse', '/anime', '/social', '/more'];
+
+/** The chapter's id begins with its source's. */
+const AnyReader = () => (isTextChapter(useParams().chapterId ?? '') ? <NovelReader /> : <Reader />);
 
 export default function App() {
   useApplyTheme();
@@ -169,6 +174,7 @@ export default function App() {
           <Route path="/browse/mood" element={<Moods />} />
           <Route path="/browse/charts" element={<Charts />} />
           <Route path="/browse/repos" element={<ExtensionRepos kind="manga" />} />
+          <Route path="/browse/novel-repos" element={<ExtensionRepos kind="novel" />} />
           <Route path="/browse/migrate-broken" element={<MigrateBroken />} />
           <Route path="/browse/duplicates" element={<Duplicates />} />
           <Route path="/browse/health" element={<SourceHealth />} />
@@ -176,7 +182,7 @@ export default function App() {
           <Route path="/migrate/:mangaId" element={<MigrateSearch />} />
           <Route path="/manga/:mangaId" element={<MangaDetails />} />
           <Route path="/manga/:mangaId/recommendations" element={<Recommendations />} />
-          <Route path="/reader/:chapterId" element={<Reader />} />
+          <Route path="/reader/:chapterId" element={<AnyReader />} />
           <Route path="/anime" element={<Anime />} />
           <Route path="/anime/repos" element={<ExtensionRepos kind="anime" />} />
           <Route path="/anime/categories" element={<Categories anime />} />

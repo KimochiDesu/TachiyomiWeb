@@ -20,6 +20,7 @@ import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.TabbedScreen
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.anime.MediaMode
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsScreenModel
 import eu.kanade.tachiyomi.ui.browse.extension.extensionsTab
 import eu.kanade.tachiyomi.ui.browse.feed.feedTab
@@ -51,7 +52,7 @@ data object BrowseTab : Tab {
         }
 
     override suspend fun onReselect(navigator: Navigator) {
-        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value) {
+        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime) {
             navigator.push(eu.kanade.tachiyomi.ui.anime.AnimeGlobalSearchScreen())
         } else {
             navigator.push(GlobalSearchScreen())
@@ -67,7 +68,7 @@ data object BrowseTab : Tab {
     @Composable
     override fun Content() {
         // Tachiyomi Web: the anime side when the Manga/Anime switch is on Anime
-        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime.value) {
+        if (eu.kanade.tachiyomi.ui.anime.MediaMode.anime) {
             eu.kanade.tachiyomi.ui.anime.AnimeTab.Section(eu.kanade.tachiyomi.ui.anime.AnimeTab.BROWSE, this)
         } else {
             MangaContent()
@@ -88,7 +89,10 @@ data object BrowseTab : Tab {
         val extensionsState by extensionsScreenModel.state.collectAsState()
 
         // SY -->
-        val tabs = if (hideFeedTab) {
+        // Tachiyomi Web: novel sources are installed on the server, so there's nothing to install here
+        val tabs = if (MediaMode.novels) {
+            listOf(sourcesTab(), migrateSourceTab())
+        } else if (hideFeedTab) {
             listOf(
                 sourcesTab(),
                 extensionsTab(extensionsScreenModel),

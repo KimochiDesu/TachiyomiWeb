@@ -25,6 +25,7 @@ object TachiyomiWebSyncCheck {
             .url("${host.trimEnd('/')}/api/sync/content")
             .head()
             .header("X-API-Token", token)
+            .header(NOVELS, "1")
             .header("If-None-Match", etag)
             .build()
         return client.newCall(request).await().use { it.code == 304 }
@@ -39,6 +40,9 @@ internal fun readSince(manga: BackupManga, known: Map<String, Long>): Boolean {
     val chapters = manga.chapters.mapTo(HashSet()) { it.url }
     return manga.history.any { it.lastRead > abs(known[it.url] ?: 0L) && it.url in chapters }
 }
+
+/** Tachiyomi Web: tells the server this app has novels: older ones are never sent them (server/syncyomi.mjs). */
+internal const val NOVELS = "X-TW-Novels"
 
 /** Tachiyomi Web: a sync error in plain words; not reaching the server says so. */
 fun syncErrorMessage(e: Throwable): String {

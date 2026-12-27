@@ -39,6 +39,7 @@ import eu.kanade.presentation.manga.components.DotSeparatorText
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.presentation.util.relativeTimeSpanString
+import eu.kanade.tachiyomi.data.novel.isNovel
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.updates.UpdatesItem
 import tachiyomi.domain.updates.model.UpdatesWithRelations
@@ -114,6 +115,7 @@ internal fun LazyListScope.updatesUiItems(
                                 it > 0L
                         }
                         ?.let {
+                            if (isNovel(updatesItem.update.sourceId)) return@let "$it% read"
                             stringResource(
                                 MR.strings.chapter_progress,
                                 it + 1,

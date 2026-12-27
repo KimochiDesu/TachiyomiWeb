@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import coil3.compose.AsyncImage
 import eu.kanade.domain.source.model.icon
+import eu.kanade.tachiyomi.data.novel.TwNovels
+import eu.kanade.tachiyomi.data.novel.isNovel
 import eu.kanade.presentation.util.rememberResourceBitmapPainter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.extension.model.Extension
@@ -60,6 +62,15 @@ fun SourceIcon(
                 bitmap = icon,
                 contentDescription = null,
                 modifier = modifier.then(defaultModifier),
+            )
+        }
+        // Tachiyomi Web
+        isNovel(source.id) && TwNovels.icon(source.id) != null -> {
+            AsyncImage(
+                model = TwNovels.icon(source.id),
+                contentDescription = null,
+                error = painterResource(R.mipmap.ic_default_source),
+                modifier = modifier.then(defaultModifier).clip(MaterialTheme.shapes.extraSmall),
             )
         }
         source.isLocal() -> {

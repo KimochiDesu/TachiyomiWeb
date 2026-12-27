@@ -1,3 +1,4 @@
+import { isNovel } from '../lib/novels';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useNavigate } from 'react-router-dom';
 import { Cover } from '../components/manga';
@@ -24,8 +25,10 @@ async function findDuplicates(): Promise<Entry[][]> {
   const groups = new Map<string, Manga[]>();
   for (const m of favs) {
     if (mergedAway.has(m.id)) continue;
-    const key = norm(displayTitle(m));
-    if (!key) continue;
+    const name = norm(displayTitle(m));
+    if (!name) continue;
+    // a novel and its manga aren't the same series
+    const key = `${isNovel(m)}:${name}`;
     groups.set(key, [...(groups.get(key) ?? []), m]);
   }
   const dupes = [...groups.values()].filter((g) => g.length > 1);

@@ -9,4 +9,4 @@ export const sourcePath = (sourceId: string, opts: { q?: string; mode?: 'popular
   const s = p.toString();
   return `/browse/source/${encodeURIComponent(sourceId)}${s ? `?${s}` : ''}`;
 };
-export const globalSearchPath = (q: string) => `/browse/global?q=${encodeURIComponent(q)}`;
+export const globalSearchPath = (q: string, novels = false) => `/browse/global?q=${encodeURIComponent(q)}${novels ? '&kind=novel' : ''}`;

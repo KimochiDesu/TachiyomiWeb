@@ -1,3 +1,4 @@
+import { isNovel } from './novels';
 import { db, displayTitle, mangaId, type Manga } from '../db';
 import { getEnabledSources, getSource, localSource } from '../sources';
 import type { SManga, Source } from '../sources/types';
@@ -84,12 +85,12 @@ async function findTitle(m: Manga, sources: Source[], strict = false): Promise<{
 export async function scanBroken(onProgress: (p: ScanProgress) => void, signal: AbortSignal): Promise<ScanProgress> {
   const library = (await db.manga.where('favorite').equals(1).toArray()).filter((m) => m.sourceId !== localSource.id);
   const p: ScanProgress = { done: 0, total: library.length, findings: [] };
-  const all = getEnabledSources().filter((s) => !s.isLocal);
   onProgress({ ...p });
   await pool(library, 12, async (m) => {
     if (signal.aborted) return void p.done++;
     try {
       const source = getSource(m.sourceId);
+      const all = getEnabledSources(isNovel(m)).filter((s) => !s.isLocal);
       let reason: string;
       let order: Source[];
       if (!source) {

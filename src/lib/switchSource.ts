@@ -1,6 +1,7 @@
 // Switching source: when a chapter or episode won't load (the site is down, changed or blocks the server), the same
 // series is looked up on the other installed sources, and each close match is checked for that chapter or episode.
 // It can then be read or watched there just this once, or the library entry moves there for good (as Migrate does).
+import { isNovelSource } from './novels';
 import { db, displayTitle, type Anime, type Chapter, type Episode, type Manga } from '../db';
 import { getEnabledSources, sourceName } from '../sources';
 import { animeSource, animeSourceName, animeSources, type SAnime } from '../sources/anime';
@@ -55,7 +56,7 @@ function likeness(a: string, b: string) {
 export async function findAlternatives(kind: Kind, titles: string[], skipSourceId: string, onProgress: (p: SearchProgress) => void, signal: AbortSignal) {
   const sources =
     kind === 'manga'
-      ? getEnabledSources()
+      ? getEnabledSources(isNovelSource(skipSourceId))
           .filter((s) => !s.isLocal && s.id !== skipSourceId)
           .map((s) => ({ id: s.id, name: sourceName(s.id), search: (q: string) => s.search(1, q, {}).then((r) => r.mangas as (SManga | SAnime)[]) }))
       : animeSources()
@@ -97,7 +98,7 @@ export async function findAlternatives(kind: Kind, titles: string[], skipSourceI
 /** The numbers (chapter or episode) an alternative has, straight from its source. */
 async function numbersOn(kind: Kind, alt: Alternative): Promise<number[]> {
   if (kind === 'manga') {
-    const s = getEnabledSources().find((x) => x.id === alt.sourceId);
+    const s = getEnabledSources(isNovelSource(alt.sourceId)).find((x) => x.id === alt.sourceId);
     if (!s) throw new Error('Source not installed');
     return (await withTimeout(s.getChapterList(alt.hit.url), CHECK_TIMEOUT)).map((c) => c.chapterNumber);
   }

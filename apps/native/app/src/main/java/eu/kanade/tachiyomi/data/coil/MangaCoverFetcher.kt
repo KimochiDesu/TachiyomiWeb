@@ -77,7 +77,8 @@ class MangaCoverFetcher(
         // diskCacheKey is thumbnail_url
         if (url == null) error("No cover specified")
         return when (getResourceType(url)) {
-            Type.File -> fileLoader(File(url.substringAfter("file://")))
+            // the address of a file has %20 for a space
+            Type.File -> fileLoader(File(if (url.startsWith("file://")) url.toUri().path!! else url))
             Type.URI -> fileUriLoader(url)
             Type.URL -> httpLoader()
             null -> error("Invalid image")

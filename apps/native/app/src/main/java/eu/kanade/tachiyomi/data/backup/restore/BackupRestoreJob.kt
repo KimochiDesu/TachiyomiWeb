@@ -77,7 +77,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
         val startedAt = syncPreferences.pendingSyncTimestamp.get()
         syncPreferences.pendingSyncTimestamp.set(0L)
         if (restored) {
-            if (startedAt > 0L) syncPreferences.lastSyncTimestamp.set(startedAt)
+            if (startedAt > 0L) syncPreferences.synced(startedAt)
         } else {
             syncPreferences.lastSyncEtag.set("")
         }

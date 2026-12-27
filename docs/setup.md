@@ -41,7 +41,7 @@ Run the setup file with `--quiet` to install without a window (`--dir <folder>`,
 
 ### Anywhere else
 
-Without Docker, you need **Node.js 20+** and, for extensions, a **Java 21 JDK** and **Gradle 9**.
+Without Docker, you need **Node.js 22.13+** and, for extensions, a **Java 21 JDK** and **Gradle 9**.
 
 ```sh
 npm install
@@ -91,6 +91,11 @@ Browse → Extensions → Extension repos, and its extensions are listed there. 
 server download the extension's `.jar` build, check that it's signed with the repo's key, and load it into the **extension runner**:
 a small Java program in `runner/` that runs real Tachiyomi/Mihon extensions with stand-ins for the Android parts they use.
 Installed extensions are shared by every device that uses the server.
+
+Light novels use **LNReader's plugins**: add the address of a plugin list (`plugins.min.json`) under
+Browse → Novels → Extensions → Novel extension repos, and install plugins from it. They need no Java. Each runs in a
+process apart from the server that can't read files or start programs, but they aren't signed, so add only lists you trust.
+Sites that check for bots may refuse them.
 
 Aniyomi anime extensions have their own place: add an Aniyomi repo's `index.min.json` under
 Browse → Anime → Extensions → Anime extension repos, and its extensions are listed there, apart from the manga ones.

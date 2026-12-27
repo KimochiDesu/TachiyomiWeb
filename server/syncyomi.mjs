@@ -26,6 +26,7 @@
 // Removed history: an entry (104) with last read 0 and the time it was removed (4) was deleted; the newer of
 // reading and removing wins. Saved searches: a backup that says so (704) carries the whole list, so the ones
 // missing from it were deleted. 850 in an entry is when its custom info last changed here.
+//   GET  /api/sync/novels     -> { sources: [{ id, name, lang, baseUrl, iconUrl, filters }] }
 //   GET  /api/sync/extensions -> { extensions: [{ pkg, name, versionName, versionCode, lang, nsfw, repoUrl }] }
 // Requests carry the device's token in X-API-Token. Without accounts, everything belongs to "local".
 //
@@ -37,6 +38,7 @@ import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { accountsEnabled, clientAddress, recordFailure, tooManyFailures } from './access.mjs';
 import { fromSy, toSy } from './filters.mjs';
+import { novelSources } from './novels.mjs';
 import { serverExtensions, sourceFilters } from './runner.mjs';
 import { createHash } from 'node:crypto';
 import { commitChanges, openSyncEvents, storeFor } from './sync.mjs';
@@ -265,9 +267,14 @@ function writeState(store, state) {
   renameSync(`${file}.tmp`, file);
 }
 
-const etagOf = (store) => `"${store.id}-${store.seq}"`;
+// "-n": the library with its novels (below)
+const etagOf = (store, novels) => `"${store.id}-${store.seq}${novels ? '-n' : ''}"`;
 
-function live(store) {
+/** An app from before they were added has no novels: it isn't sent them, and its not having them isn't a removal. Newer ones say so. */
+const isNovel = (r) => String(r.d?.sourceId ?? r.d?.mangaId ?? r.id).startsWith('-');
+const wantsNovels = (req) => req.headers['x-tw-novels'] === '1';
+
+function live(store, novels) {
   const manga = new Map();
   const chapters = new Map(); // mangaId -> records
   const history = new Map(); // mangaId -> records
@@ -275,7 +282,7 @@ function live(store) {
   const savedSearches = [];
   const feed = [];
   for (const r of store.records.values()) {
-    if (!r.d) continue;
+    if (!r.d || (!novels && isNovel(r))) continue;
     if (r.t === 'manga') manga.set(r.id, r);
     else if (r.t === 'chapters') (chapters.get(r.d.mangaId) ?? chapters.set(r.d.mangaId, []).get(r.d.mangaId)).push(r);
     else if (r.t === 'history') (history.get(r.d.mangaId) ?? history.set(r.d.mangaId, []).get(r.d.mangaId)).push(r);
@@ -286,10 +293,10 @@ function live(store) {
   return { manga, chapters, history, categories, savedSearches, feed };
 }
 
-/** The sequence number in an ETag of this library, or null. */
-function seqOf(store, etag) {
-  const m = /^"([0-9a-f]+)-(\d+)"$/.exec(etag ?? '');
-  if (!m || m[1] !== store.id) return null;
+/** The sequence number in an ETag of this library, or null; also when it was with novels and this is without, or the other way. */
+function seqOf(store, etag, novels) {
+  const m = /^"([0-9a-f]+)-(\d+)(-n)?"$/.exec(etag ?? '');
+  if (!m || m[1] !== store.id || !!m[3] !== novels) return null;
   const seq = Number(m[2]);
   return seq <= store.seq ? seq : null;
 }
@@ -331,8 +338,8 @@ function changedSince(store, since) {
 
 // ---------- download: records -> backup ----------
 /** The app's backup of the library; with `delta` ({ changed, removed }) only those entries, marked partial. */
-function buildBackup(store, state, delta = null, lists = new Map()) {
-  const { manga, chapters, history, categories, savedSearches, feed } = live(store);
+function buildBackup(store, state, delta = null, lists = new Map(), novels = false) {
+  const { manga, chapters, history, categories, savedSearches, feed } = live(store, novels);
   const removedHistory = new Map(); // mangaId -> [url, when]
   for (const r of store.records.values()) {
     if (r.t !== 'history' || r.d || !(r.dt > 0)) continue;
@@ -451,7 +458,7 @@ function buildBackup(store, state, delta = null, lists = new Map()) {
   root.bool(701, true, true);
   if (delta) {
     root.bool(702, true, true);
-    for (const [source, url] of delta.removed) if (source !== LOCAL_SOURCE) root.msg(703, new Writer().int(1, source, true).str(2, url));
+    for (const [source, url] of delta.removed) if (source !== LOCAL_SOURCE && (novels || !source.startsWith('-'))) root.msg(703, new Writer().int(1, source, true).str(2, url));
   }
   return root.finish();
 }
@@ -476,11 +483,11 @@ function searchSources(store, root = null) {
 }
 const isEmpty = (o) => !o || (typeof o === 'object' && !Object.keys(o).length);
 
-function applyBackup(store, state, root, lists = new Map(), origin = 'app') {
+function applyBackup(store, state, root, lists = new Map(), origin = 'app', novels = false) {
   // a partial upload has only the entries that changed (see the top of this file)
   const partial = bool(root, 702);
   const now = Date.now();
-  const { manga, chapters, history, categories, savedSearches, feed } = live(store);
+  const { manga, chapters, history, categories, savedSearches, feed } = live(store, novels);
   const changes = [];
   /** a put with only the fields that differ, or a whole record when it's new */
   const put = (t, id, prev, fields) => {
@@ -819,17 +826,20 @@ export async function handleSyncYomi(req, res) {
         return send(res, 503, { error: e.message });
       }
     }
+    // the novel sources installed on this server: the app browses and reads them through it (/ext/sources/-…)
+    if (path === '/api/sync/novels' && req.method === 'GET') return send(res, 200, { sources: await novelSources() });
     if (path !== '/api/sync/content') return send(res, 404, { error: 'Not found' });
 
     // Tachiyomi Web: only whether the library changed (304 when the app's ETag is current), for the app's quick
     // automatic syncs that skip building their library copy when neither side changed
     if (req.method === 'HEAD') {
-      const etag = etagOf(store);
+      const etag = etagOf(store, wantsNovels(req));
       res.writeHead(req.headers['if-none-match'] === etag ? 304 : 200, { ETag: etag, 'Cache-Control': 'no-store' });
       return void res.end();
     }
     if (req.method === 'GET') {
-      const etag = etagOf(store);
+      const novels = wantsNovels(req);
+      const etag = etagOf(store, novels);
       debug(`download asked: has ${req.headers['if-none-match'] ?? 'none'}, since ${req.headers['x-tw-since'] ?? 'none'}, now ${etag}`);
       if (req.headers['if-none-match'] === etag) {
         debug('download: not modified');
@@ -840,15 +850,15 @@ export async function handleSyncYomi(req, res) {
       const lists = await filterLists(searchSources(store));
       // after the wait: the backup and its ETag must be of the same moment
       const state = readState(store);
-      const since = seqOf(store, req.headers['x-tw-since']);
+      const since = seqOf(store, req.headers['x-tw-since'], novels);
       const delta = since === null ? null : changedSince(store, since);
-      const backup = buildBackup(store, state, delta, lists);
+      const backup = buildBackup(store, state, delta, lists, novels);
       const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
       debug(`download: ${delta ? `changes only (${delta.changed.size} entries, ${delta.removed.length} removed)` : 'whole library'}, ${backup.length} bytes`);
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
         'Cache-Control': 'no-store',
-        ETag: etagOf(store),
+        ETag: etagOf(store, novels),
         'X-TW-Delta': '1',
         ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
       });
@@ -862,7 +872,8 @@ export async function handleSyncYomi(req, res) {
       // before the ETag check: from here on nothing waits, so nothing else can change the library meanwhile
       const lists = await filterLists(searchSources(store, root));
       // the library must be the one the app downloaded and merged with
-      const etag = etagOf(store);
+      const novels = wantsNovels(req);
+      const etag = etagOf(store, novels);
       const expected = req.headers['if-match'];
       // Without If-Match the app is replacing the library outright: it does that after a 404, and also when
       // it couldn't read the download. Only an empty library may be replaced, so the second can't wipe it.
@@ -871,11 +882,11 @@ export async function handleSyncYomi(req, res) {
         return void res.end();
       }
       const state = readState(store);
-      const { n, partial } = applyBackup(store, state, root, lists, deviceOrigin(req));
+      const { n, partial } = applyBackup(store, state, root, lists, deviceOrigin(req), novels);
       debug(`upload: ${partial ? 'changes only' : 'whole library'}, ${msgs(root, 1).length} entries, ${buf.length} bytes, ${n} changes`);
       writeState(store, state);
       if (n) console.log(`App sync: ${user.name}, ${n} changes${partial ? ' (partial upload)' : ''}`);
-      return send(res, 200, { changes: n }, { ETag: etagOf(store) });
+      return send(res, 200, { changes: n }, { ETag: etagOf(store, novels) });
     }
     return send(res, 405, { error: 'Method not allowed' });
   } catch (e) {

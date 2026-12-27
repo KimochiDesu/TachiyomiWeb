@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.source
 import android.content.Context
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.novel.TwNovels
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.EHentai
@@ -81,7 +82,9 @@ class AndroidSourceManager(
                     extensions to enableExhentai
                 }
                 // SY <--
-                .collectLatest { (extensions, enableExhentai) ->
+                // Tachiyomi Web: and the server's novel sources
+                .combine(TwNovels.sources) { (extensions, enableExhentai), novels -> Triple(extensions, enableExhentai, novels) }
+                .collectLatest { (extensions, enableExhentai, novels) ->
                     val mutableMap: ConcurrentHashMap<Long, Source> = ConcurrentHashMap<Long, Source>(
                         mapOf(
                             LocalSource.ID to LocalSource(
@@ -110,6 +113,10 @@ class AndroidSourceManager(
                             mutableMap[it.id] = it
                             registerStubSource(StubSource.from(it))
                         }
+                    }
+                    novels.forEach {
+                        mutableMap[it.id] = it
+                        registerStubSource(StubSource.from(it))
                     }
                     sourcesMapFlow.value = mutableMap
                     _isInitialized.value = true

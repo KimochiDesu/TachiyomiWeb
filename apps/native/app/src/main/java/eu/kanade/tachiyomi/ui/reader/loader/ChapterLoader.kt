@@ -3,12 +3,19 @@ package eu.kanade.tachiyomi.ui.reader.loader
 import android.content.Context
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.data.novel.NovelText
+import eu.kanade.tachiyomi.data.novel.TwNovelSource
+import eu.kanade.tachiyomi.data.novel.isNovel
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.util.storage.EpubFile
+import eu.kanade.tachiyomi.util.storage.PdfFile
 import mihon.core.common.archive.archiveReader
+import org.json.JSONObject
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -130,12 +137,15 @@ class ChapterLoader(
                             is Format.Directory -> DirectoryPageLoader(format.file)
                             is Format.Archive -> ArchivePageLoader(format.file.archiveReader(context))
                             is Format.Epub -> EpubPageLoader(format.file.archiveReader(context))
+                            is Format.Pdf -> PdfPageLoader(PdfFile(context, format.file))
                         }
                     }
                     else -> error(context.stringResource(MR.strings.loader_not_implemented_error))
                 }
             }
             // SY <--
+            isNovel(manga.source) -> NovelPageLoader(isDownloaded) { novelText(dbChapter, isDownloaded) }
+            source is LocalSource && LocalSource.bookPart(dbChapter.url) != null -> NovelPageLoader(isLocal = true) { bookText(source, dbChapter) }
             isDownloaded -> DownloadPageLoader(
                 chapter,
                 manga,
@@ -148,11 +158,36 @@ class ChapterLoader(
                     is Format.Directory -> DirectoryPageLoader(format.file)
                     is Format.Archive -> ArchivePageLoader(format.file.archiveReader(context))
                     is Format.Epub -> EpubPageLoader(format.file.archiveReader(context))
+                    is Format.Pdf -> PdfPageLoader(PdfFile(context, format.file))
                 }
             }
             source is HttpSource -> HttpPageLoader(chapter, source)
             source is StubSource -> error(context.stringResource(MR.strings.source_not_installed, source.toString()))
             else -> error(context.stringResource(MR.strings.loader_not_implemented_error))
+        }
+    }
+
+    /** Tachiyomi Web: a novel's chapter, from its download or its source. */
+    private suspend fun novelText(c: SChapter, downloaded: Boolean): NovelText {
+        val file = if (downloaded) {
+            downloadProvider.findChapterDir(c.name, c.scanlator, c.url, manga.ogTitle, source)?.listFiles()?.firstOrNull { it.name?.endsWith(".json") == true }
+        } else {
+            null
+        }
+        return when {
+            file != null -> NovelText(JSONObject(file.openInputStream().use { it.readBytes().decodeToString() }))
+            source is TwNovelSource -> source.getText(c.url)
+            else -> error("Your server doesn't have this novel's source any more")
+        }
+    }
+
+    /** Tachiyomi Web: a chapter of an EPUB book on this phone. */
+    private fun bookText(source: LocalSource, c: SChapter): NovelText {
+        val file = (source.getFormat(c) as Format.Epub).file
+        return EpubFile(file.archiveReader(context)).use { epub ->
+            val part = epub.getParts().getOrNull(LocalSource.bookPart(c.url)!!) ?: error("The book has changed: refresh its chapters")
+            val (html, pictures) = epub.getText(part)
+            NovelText(html, null, pictures)
         }
     }
 }

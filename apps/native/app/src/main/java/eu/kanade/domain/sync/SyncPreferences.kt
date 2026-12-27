@@ -31,6 +31,17 @@ class SyncPreferences(
     val lastFullSync: Preference<Long> = preferenceStore.getLong(Preference.appStateKey("tw_last_full_sync"), 0L)
     /** Tachiyomi Web: this app has taken the history of series outside the library; older versions left it out. */
     val outsideLibrarySynced: Preference<Boolean> = preferenceStore.getBoolean(Preference.appStateKey("tw_outside_library_synced"), false)
+
+    // Tachiyomi Web: whether the last sync had the library's novels in it (the server marks its version so, "…-n").
+    // Until then one missing on a side was never there, rather than removed.
+    val novelsSynced: Preference<Boolean> = preferenceStore.getBoolean(Preference.appStateKey("tw_novels_synced"), false)
+
+    /** The sync that began at [startedAt] is done, its library in place. */
+    fun synced(startedAt: Long) {
+        lastSyncTimestamp.set(startedAt)
+        novelsSynced.set(lastSyncEtag.get().endsWith("-n\""))
+    }
+
     val lastSyncError: Preference<String> = preferenceStore.getString(Preference.appStateKey("tw_last_sync_error"), "")
     val lastSyncErrorAt: Preference<Long> = preferenceStore.getLong(Preference.appStateKey("tw_last_sync_error_at"), 0L)
 

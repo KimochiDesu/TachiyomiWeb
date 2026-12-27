@@ -58,6 +58,15 @@ class ReaderPreferences(
 
     val keepScreenOn: Preference<Boolean> = preferenceStore.getBoolean("pref_keep_screen_on_key", false)
 
+    // Tachiyomi Web: the novel reader
+    val novelTheme: Preference<String> = preferenceStore.getString("tw_novel_theme", "app")
+    val novelSize: Preference<Int> = preferenceStore.getInt("tw_novel_size", 18)
+    val novelLine: Preference<Int> = preferenceStore.getInt("tw_novel_line", 16) // tenths
+    val novelMargin: Preference<Int> = preferenceStore.getInt("tw_novel_margin", 20)
+    val novelSerif: Preference<Boolean> = preferenceStore.getBoolean("tw_novel_serif", true)
+    val novelJustify: Preference<Boolean> = preferenceStore.getBoolean("tw_novel_justify", false)
+    val novelVoiceSpeed: Preference<Int> = preferenceStore.getInt("tw_novel_voice_speed", 10) // tenths
+
     val defaultReadingMode: Preference<Int> = preferenceStore.getInt(
         "pref_default_reading_mode_key",
         ReadingMode.RIGHT_TO_LEFT.flagValue,

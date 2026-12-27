@@ -1,3 +1,4 @@
+import { isNovel, isNovelSource } from '../lib/novels';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -25,22 +26,25 @@ export default function HistoryScreen() {
   // an Anime side once there's anything anime to show, as on Updates
   const hasAnime =
     (useLiveQuery(async () => (await db.animeHistory.count()) + (await db.anime.where('favorite').equals(1).count()), []) ?? 0) > 0;
-  const tab = hasAnime && params.get('tab') === 'anime' ? 'anime' : 'manga';
-  const tabs = hasAnime ? (
+  const hasNovels = (useLiveQuery(() => db.history.where('mangaId').startsWith('-').count(), []) ?? 0) > 0;
+  const asked = params.get('tab');
+  const tab = hasAnime && asked === 'anime' ? 'anime' : hasNovels && asked === 'novel' ? 'novel' : 'manga';
+  const tabs = hasAnime || hasNovels ? (
     <Tabs
       fill
       value={tab}
-      onChange={(t) => setParams(t === 'anime' ? { tab: 'anime' } : {}, { replace: true })}
+      onChange={(t) => setParams(t === 'manga' ? {} : { tab: t }, { replace: true })}
       tabs={[
         { value: 'manga', label: 'Manga' },
-        { value: 'anime', label: 'Anime' },
+        ...(hasAnime ? [{ value: 'anime', label: 'Anime' }] : []),
+        ...(hasNovels ? [{ value: 'novel', label: 'Novels' }] : []),
       ]}
     />
   ) : null;
-  return tab === 'anime' ? <AnimeHistoryScreen tabs={tabs} /> : <MangaHistory tabs={tabs} />;
+  return tab === 'anime' ? <AnimeHistoryScreen tabs={tabs} /> : <MangaHistory key={tab} tabs={tabs} novels={tab === 'novel'} />;
 }
 
-function MangaHistory({ tabs }: { tabs: React.ReactNode }) {
+function MangaHistory({ tabs, novels }: { tabs: React.ReactNode; novels: boolean }) {
   const nav = useNavigate();
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -55,10 +59,10 @@ function MangaHistory({ tabs }: { tabs: React.ReactNode }) {
       if (seen.has(h.mangaId)) continue;
       seen.add(h.mangaId);
       const [chapter, manga] = await Promise.all([db.chapters.get(h.chapterId), db.manga.get(h.mangaId)]);
-      if (chapter && manga) out.push({ history: h, chapter, manga });
+      if (chapter && manga && isNovel(manga) === novels) out.push({ history: h, chapter, manga });
     }
     return out;
-  }, []);
+  }, [novels]);
 
   const q = query.trim().toLowerCase();
   const shown = (items ?? []).filter((i) => !q || displayTitle(i.manga).toLowerCase().includes(q));
@@ -161,7 +165,7 @@ function MangaHistory({ tabs }: { tabs: React.ReactNode }) {
           onClose={() => setConfirmAll(false)}
           onConfirm={async () => {
             // only what this list shows: the other of the normal and the NSFW history stays
-            await db.history.bulkDelete((await readHistory()).map((h) => h.chapterId));
+            await db.history.bulkDelete((await readHistory()).filter((h) => isNovelSource(h.mangaId) === novels).map((h) => h.chapterId));
             toast('History deleted');
           }}
         />

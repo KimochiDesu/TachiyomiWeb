@@ -92,6 +92,9 @@ import { hintOf, isName, isTitle, pickCharacter, pickCover } from './covergame.m
 import { handleDaily } from './games.mjs';
 import { imageType, isAnimated, readBody } from './account.mjs';
 
+// an extension's side of Browse
+const browseName = (kind) => (kind === 'anime' ? 'Browse → Anime' : kind === 'novel' ? 'Browse → Novels' : 'Browse');
+const kindQuery = (kind) => (kind === 'manga' ? '' : `?kind=${kind}`);
 const FILE = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'social.json');
 /** pictures sent in chat, and the server's own emojis */
 const IMAGES = () => resolve(process.env.SYNC_DATA ?? 'data/sync', 'social-images');
@@ -1211,7 +1214,7 @@ export async function handleSocial(req, res, path) {
         const b = await readJson(req);
         const pkg = str(b.pkg);
         const repoUrl = str(b.repoUrl, 500);
-        if (!/^[\w.]+$/.test(pkg) || !/^https:\/\//.test(repoUrl)) return send(res, 400, { error: 'Which extension, from which repo?' });
+        if (!/^[\w.-]+$/.test(pkg) || !/^https:\/\//.test(repoUrl)) return send(res, 400, { error: 'Which extension, from which repo?' });
         if (data.extensionRequests.filter((r) => r.by.includes(me) && nowMs() - r.at < 3600e3).length >= 30) return send(res, 429, { error: 'Too many requests: try again later' });
         let r = data.extensionRequests.find((x) => x.status === 'open' && x.pkg === pkg);
         const note = str(b.note, MAX_REASON);
@@ -1219,7 +1222,7 @@ export async function handleSocial(req, res, path) {
           if (!r.by.includes(me)) r.by.push(me);
         } else {
           r = {
-            id: randomUUID(), kind: b.kind === 'anime' ? 'anime' : 'manga', pkg, name: str(b.name) || pkg, lang: str(b.lang, 20), version: str(b.version, 40),
+            id: randomUUID(), kind: ['anime', 'novel'].includes(b.kind) ? b.kind : 'manga', pkg, name: str(b.name) || pkg, lang: str(b.lang, 20), version: str(b.version, 40),
             iconUrl: /^https:\/\//.test(str(b.iconUrl, 500)) ? str(b.iconUrl, 500) : '', repoUrl, by: [me], notes: {}, at: nowMs(), status: 'open',
           };
           data.extensionRequests.push(r);
@@ -1233,8 +1236,8 @@ export async function handleSocial(req, res, path) {
             const open = data.extensionRequests.filter((x) => x.status === 'open');
             return {
               title: open.length > 1 ? `${open.length} extensions requested` : `${nameOf(me)} asks for ${r.name}`,
-              body: open.length > 1 ? open.slice(-3).map((x) => x.name).join(', ') : note || `Install it from ${r.kind === 'anime' ? 'Browse → Anime' : 'Browse'} → Extensions`,
-              url: r.kind === 'anime' ? '/browse/tab/extensions?kind=anime' : '/browse/tab/extensions',
+              body: open.length > 1 ? open.slice(-3).map((x) => x.name).join(', ') : note || `Install it from ${browseName(r.kind)} → Extensions`,
+              url: `/browse/tab/extensions${kindQuery(r.kind)}`,
               tag: 'extension-requests',
             };
           }, () => data.extensionRequests.some((x) => x.status === 'open'));
@@ -1263,8 +1266,8 @@ export async function handleSocial(req, res, path) {
           if (r.status === 'installed') {
             notify(id, `extension-installed:${r.id}`, () => ({
               title: `${r.name} is installed`,
-              body: `You asked for it: its sources are in ${r.kind === 'anime' ? 'Browse → Anime' : 'Browse'} now`,
-              url: r.kind === 'anime' ? '/browse?kind=anime' : '/browse',
+              body: `You asked for it: its sources are in ${browseName(r.kind)} now`,
+              url: `/browse${kindQuery(r.kind)}`,
               tag: `extension-installed-${r.id}`,
             }));
           }

@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.ui.history
 
-import eu.kanade.tachiyomi.data.anime.TwNsfw
+import eu.kanade.tachiyomi.ui.anime.MediaMode
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import androidx.compose.material3.SnackbarHostState
@@ -69,7 +69,7 @@ class HistoryScreenModel(
             state.map { it.searchQuery }
                 .distinctUntilChanged()
                 .flatMapLatest { query ->
-                    combine(getHistory.subscribe(query ?: ""), TwNsfw.shown) { list, shown -> list.filter { shown.manga(it.mangaId, it.coverData.sourceId) } }
+                    combine(getHistory.subscribe(query ?: ""), MediaMode.entries) { list, shown -> list.filter { shown(it.mangaId, it.coverData.sourceId) } }
                         .distinctUntilChanged()
                         .catch { error ->
                             logcat(LogPriority.ERROR, error)
@@ -124,10 +124,11 @@ class HistoryScreenModel(
 
     fun removeAllHistory() {
         screenModelScope.launchIO {
-            if (TwNsfw.tags.value.any) {
-                // only what this list shows: the other of the normal and the NSFW history stays
-                val shown = TwNsfw.now()
-                getHistory.subscribe("").first().filter { shown.manga(it.mangaId, it.coverData.sourceId) }.distinctBy { it.mangaId }.forEach { removeHistory.await(it.mangaId) }
+            val shown = MediaMode.entries.first()
+            val (mine, others) = getHistory.subscribe("").first().partition { shown(it.mangaId, it.coverData.sourceId) }
+            if (others.isNotEmpty()) {
+                // only what this list shows: the NSFW history stays, or the normal one, and novels' or manga's
+                mine.distinctBy { it.mangaId }.forEach { removeHistory.await(it.mangaId) }
             } else if (!removeHistory.awaitAll()) {
                 return@launchIO
             }

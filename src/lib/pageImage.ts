@@ -1,5 +1,6 @@
 // What the reader does with a page's picture: its blank borders, saving and sharing it, and page bookmarks.
 import { db, pageId, type Chapter, type Manga } from '../db';
+import { storedBlob } from './images';
 import { proxied } from './net';
 
 /** Parts of the picture to leave out on each side (0..1), or null when there's no border worth cutting. */
@@ -78,10 +79,10 @@ export async function cropCopy(img: HTMLImageElement, c: Crop): Promise<string |
 
 /** A page's own picture file, from the site or from a download. */
 export async function pageBlob(ref: string): Promise<Blob> {
-  if (ref.startsWith('idb-page:')) {
-    const p = await db.pages.get(ref.slice(9));
-    if (!p) throw new Error('This page isn’t downloaded any more');
-    return p.blob;
+  if (/^(idb|pdf)-page:/.test(ref)) {
+    const blob = await storedBlob(ref);
+    if (!blob) throw new Error('This page isn’t downloaded any more');
+    return blob;
   }
   const res = await fetch(proxied(ref)!);
   if (!res.ok) throw new Error(`The picture didn’t load (HTTP ${res.status})`);

@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import eu.kanade.tachiyomi.util.storage.EpubFile
+import eu.kanade.tachiyomi.util.storage.PdfFile
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
@@ -363,10 +364,12 @@ actual class LocalSource(
 
     // Chapters
     private suspend fun getChapterList(manga: SManga): List<SChapter> = withIOContext {
+        // Tachiyomi Web: the chapters in the books (EPUB) of this folder
+        val parts = mutableMapOf<String, List<EpubFile.Part>>()
         val chapters = fileSystem.getFilesInMangaDirectory(manga.url)
             // Only keep supported formats
             .filterNot { it.name.orEmpty().startsWith('.') }
-            .filter { it.isDirectory || Archive.isSupported(it) || it.extension.equals("epub", true) }
+            .filter { it.isDirectory || Archive.isSupported(it) || it.extension.equals("epub", true) || it.extension.equals("pdf", true) }
             .map { chapterFile ->
                 SChapter.create().apply {
                     url = "${manga.url}/${chapterFile.name}"
@@ -384,8 +387,9 @@ actual class LocalSource(
                     if (format is Format.Epub) {
                         EpubFile(format.file.archiveReader(context)).use { epub ->
                             epub.fillMetadata(manga, this)
+                            parts[url] = epub.getParts()
                         }
-                    } else {
+                    } else if (format !is Format.Pdf) {
                         getComicInfoForChapter(chapterFile) { stream, encrypted ->
                             setChapterDetailsFromComicInfoFile(stream, this)
                         }
@@ -395,6 +399,7 @@ actual class LocalSource(
             .sortedWith { c1, c2 ->
                 c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
             }
+            .let { files -> withParts(files, parts) }
 
         // Copy the cover from the first chapter found if not available
         if (manga.thumbnail_url.isNullOrBlank()) {
@@ -406,6 +411,24 @@ actual class LocalSource(
         chapters
     }
 
+    /** Tachiyomi Web: a book's chapters in place of its file, counted on from one book to the next. */
+    private fun withParts(files: List<SChapter>, parts: Map<String, List<EpubFile.Part>>): List<SChapter> {
+        var number = 0
+        return files.reversed().flatMap { file ->
+            val list = parts[file.url].orEmpty()
+            if (list.isEmpty()) return@flatMap listOf(file)
+            list.mapIndexed { i, part ->
+                SChapter.create().apply {
+                    url = "${file.url}#$i"
+                    name = if (files.size > 1) "${file.name}: ${part.name}" else part.name
+                    date_upload = file.date_upload
+                    scanlator = file.scanlator
+                    chapter_number = (++number).toFloat()
+                }
+            }
+        }.reversed()
+    }
+
     // Filters
     override fun getFilterList() = FilterList(OrderBy.Popular(context))
 
@@ -414,7 +437,7 @@ actual class LocalSource(
 
     fun getFormat(chapter: SChapter): Format {
         try {
-            val (mangaDirName, chapterName) = chapter.url.split('/', limit = 2)
+            val (mangaDirName, chapterName) = PART.replace(chapter.url, "$1").split('/', limit = 2)
             return fileSystem.getBaseDirectory()
                 ?.findFile(mangaDirName)
                 ?.findFile(chapterName)
@@ -456,11 +479,10 @@ actual class LocalSource(
                 }
                 is Format.Epub -> {
                     EpubFile(format.file.archiveReader(context)).use { epub ->
-                        val entry = epub.getImagesFromPages().firstOrNull()
-
-                        entry?.let { coverManager.update(manga, epub.getInputStream(it)!!) }
+                        epub.getCover()?.let { coverManager.update(manga, it) }
                     }
                 }
+                is Format.Pdf -> PdfFile(context, format.file).use { coverManager.update(manga, it.getPage(0)) }
             }
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e) { "Error updating cover for ${manga.title}" }
@@ -470,6 +492,13 @@ actual class LocalSource(
 
     companion object {
         const val ID = 0L
+
+        // Tachiyomi Web: a chapter of a book is "folder/book.epub#3"
+        private val PART = Regex("(?i)(\\.epub)#(\\d+)$")
+
+        /** Which of a book's chapters [chapterUrl] is; null when it's a file of its own. */
+        fun bookPart(chapterUrl: String): Int? = PART.find(chapterUrl)?.groupValues?.get(2)?.toInt()
+
         const val HELP_URL = "https://mihon.app/docs/guides/local-source/"
 
         // SY -->

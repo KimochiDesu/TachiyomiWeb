@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { SourceCarousel, SourceIcon } from '../components/SourceResults';
 import { CheckRow, Dialog, Empty, Icon, IconButton, Menu, RadioRow, SearchBar, Spinner, Switch, Tabs, TopBar, useLongPress } from '../components/ui';
-import { fetchRepo, repoExtension, reposOfKind, repoStore, WEB_IMPLEMENTATIONS, type ExtensionKind, type RepoExtension } from '../lib/repos';
+import { fetchRepo, REPO_WORDS, repoExtension, reposOfKind, repoStore, WEB_IMPLEMENTATIONS, type ExtensionKind, type RepoExtension } from '../lib/repos';
 import { db, type FeedItem, type SavedSearch } from '../db';
 import { mangaPath, sourcePath, globalSearchPath } from '../lib/routes';
 import { errorMessage, toast } from '../lib/store';
@@ -42,14 +42,15 @@ export default function Browse() {
   const params = useParams();
   const nav = useNavigate();
   const [search] = useSearchParams();
-  // Manga | Anime, as on Updates and History: anime has only Sources and Extensions
-  const kind: ExtensionKind = search.get('kind') === 'anime' ? 'anime' : 'manga';
+  // Manga | Anime | Novels, as on Updates and History: only manga have more than Sources and Extensions
+  const kind = (['anime', 'novel'] as const).find((k) => k === search.get('kind')) ?? 'manga';
   const anime = kind === 'anime';
-  const tab: BrowseTab = anime ? (params.tab === 'extensions' ? 'extensions' : 'sources') : ((params.tab as BrowseTab) ?? 'sources');
+  const novel = kind === 'novel';
+  const tab: BrowseTab = kind !== 'manga' ? (params.tab === 'extensions' ? 'extensions' : 'sources') : ((params.tab as BrowseTab) ?? 'sources');
   const go = (t: BrowseTab, k: ExtensionKind) => {
     setSearching(false);
     setQuery('');
-    nav(`${t === 'sources' ? '/browse' : `/browse/tab/${t}`}${k === 'anime' ? '?kind=anime' : ''}`, { replace: true });
+    nav(`${t === 'sources' ? '/browse' : `/browse/tab/${t}`}${k === 'manga' ? '' : `?kind=${k}`}`, { replace: true });
   };
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
@@ -62,13 +63,13 @@ export default function Browse() {
           <SearchBar
             value={query}
             onChange={setQuery}
-            placeholder={tab === 'extensions' ? 'Search extensions…' : anime ? 'Search all anime sources…' : 'Global search…'}
+            placeholder={tab === 'extensions' ? 'Search extensions…' : anime ? 'Search all anime sources…' : novel ? 'Search all novel sources…' : 'Global search…'}
             onClose={() => {
               setSearching(false);
               setQuery('');
             }}
             onSubmit={() =>
-              tab !== 'extensions' && query.trim() && nav(anime ? `/anime/search?q=${encodeURIComponent(query.trim())}` : globalSearchPath(query.trim()))
+              tab !== 'extensions' && query.trim() && nav(anime ? `/anime/search?q=${encodeURIComponent(query.trim())}` : globalSearchPath(query.trim(), novel))
             }
           />
         </TopBar>
@@ -80,13 +81,13 @@ export default function Browse() {
               {tab !== 'migrate' && tab !== 'feed' && (
                 <IconButton
                   icon={tab === 'extensions' ? 'search' : 'travel_explore'}
-                  label={tab === 'extensions' ? 'Search' : anime ? 'Search all anime sources' : 'Global search'}
+                  label={tab === 'extensions' ? 'Search' : anime ? 'Search all anime sources' : novel ? 'Search all novel sources' : 'Global search'}
                   onClick={() => (anime && tab === 'sources' ? nav('/anime/search') : setSearching(true))}
                 />
               )}
-              {tab === 'sources' && <IconButton icon="trending_up" label="Charts" onClick={() => nav(`/browse/charts${anime ? '?kind=anime' : ''}`)} />}
-              {tab === 'sources' && <IconButton icon="redeem" label="Blind date" onClick={() => nav(`/browse/blind${anime ? '?kind=anime' : ''}`)} />}
-              {tab === 'sources' && <IconButton icon="mood" label="Find by mood" onClick={() => nav(`/browse/mood${anime ? '?kind=anime' : ''}`)} />}
+              {tab === 'sources' && !novel && <IconButton icon="trending_up" label="Charts" onClick={() => nav(`/browse/charts${anime ? '?kind=anime' : ''}`)} />}
+              {tab === 'sources' && !novel && <IconButton icon="redeem" label="Blind date" onClick={() => nav(`/browse/blind${anime ? '?kind=anime' : ''}`)} />}
+              {tab === 'sources' && !novel && <IconButton icon="mood" label="Find by mood" onClick={() => nav(`/browse/mood${anime ? '?kind=anime' : ''}`)} />}
               {(tab === 'sources' || tab === 'extensions') && <IconButton icon="translate" label="Languages" onClick={() => setLangDialog(true)} />}
             </>
           }
@@ -99,6 +100,7 @@ export default function Browse() {
         tabs={[
           { value: 'manga', label: 'Manga' },
           { value: 'anime', label: 'Anime' },
+          { value: 'novel', label: 'Novels' },
         ]}
       />
       <Tabs<BrowseTab>
@@ -106,7 +108,7 @@ export default function Browse() {
         value={tab}
         onChange={(t) => go(t, kind)}
         tabs={
-          anime
+          kind !== 'manga'
             ? [
                 { value: 'sources', label: 'Sources' },
                 { value: 'extensions', label: 'Extensions' },
@@ -122,6 +124,8 @@ export default function Browse() {
       <div className="narrow">
         {anime ? (
           tab === 'sources' ? <AnimeSources /> : <ExtensionsTab kind="anime" query={query} />
+        ) : novel ? (
+          tab === 'sources' ? <SourcesTab novels /> : <ExtensionsTab kind="novel" query={query} />
         ) : (
           <>
             {tab === 'sources' && <SourcesTab />}
@@ -282,11 +286,11 @@ function SourceRow({ source, pinned }: { source: Source; pinned: boolean }) {
   );
 }
 
-function SourcesTab() {
+function SourcesTab({ novels = false }: { novels?: boolean }) {
   const st = useSettings();
   const runner = runnerStore.use();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const sources = useMemo(() => getEnabledSources(), [st.installedExtensions, st.enabledLanguages, st.showNsfwExtensions, runner.extensions]);
+  const sources = useMemo(() => getEnabledSources(novels), [novels, st.installedExtensions, st.enabledLanguages, st.showNsfwExtensions, runner.extensions]);
   const pinned = sources.filter((s) => st.pinnedSources.includes(s.id));
   const last = sources.find((s) => s.id === st.lastUsedSource);
   const byLang = new Map<string, Source[]>();
@@ -295,7 +299,15 @@ function SourcesTab() {
     byLang.set(lang, [...(byLang.get(lang) ?? []), s]);
   }
   const langs = [...byLang.keys()].sort((a, b) => (a === 'other' ? 1 : b === 'other' ? -1 : a === 'en' ? -1 : b === 'en' ? 1 : a.localeCompare(b)));
-  if (sources.length === 1)
+  if (novels && !sources.length)
+    return (
+      <Empty message="No novel sources yet. Add an LNReader plugin list under Extensions → Novel extension repos, then install sources from the Extensions list.">
+        <Link to="/browse/tab/extensions?kind=novel" className="btn tonal">
+          <Icon name="extension" /> Extensions
+        </Link>
+      </Empty>
+    );
+  if (!novels && sources.length === 1)
     return (
       <Empty message="No sources installed. Install an extension or enable more languages.">
         <SourceRow source={localSource} pinned={false} />
@@ -411,15 +423,17 @@ function AddFeedDialog({ onClose, count }: { onClose: () => void; count: number 
   );
 }
 
-/** Installed and available extensions of one kind: manga here in Browse, anime in the Anime section. */
+/** Installed and available extensions of one kind: manga, anime or novels. */
 export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?: ExtensionKind }) {
-  const anime = kind === 'anime';
+  const words = REPO_WORDS[kind];
   const st = useSettings();
   const nav = useNavigate();
   const repos = repoStore.use();
   const runner = runnerStore.use();
   // server extensions are shared by everyone: only admins add and remove them
   const canManage = accountStore.use().admin;
+  // LNReader's plugins don't need the runner (server/novels.mjs)
+  const canInstall = kind === 'novel' || runner.available;
   const isTagged = (e: { sources: { id: string }[] }) => e.sources.some((s) => nsfwStore.get().sources.includes(s.id));
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [runnerSettings, setRunnerSettings] = useState<RunnerExtension | null>(null);
@@ -435,7 +449,7 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
   const [installingRequest, setInstallingRequest] = useState<string | null>(null);
   const [limit, setLimit] = useState(150);
   const q = query.toLowerCase();
-  const list = anime ? [] : EXTENSIONS.filter((e) => !q || e.name.toLowerCase().includes(q));
+  const list = kind !== 'manga' ? [] : EXTENSIONS.filter((e) => !q || e.name.toLowerCase().includes(q));
   const installed = list.filter((e) => st.installedExtensions.includes(e.id));
   const available = list.filter((e) => !st.installedExtensions.includes(e.id));
   const toggle = (id: string, on: boolean) =>
@@ -477,7 +491,7 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
       const index = repos.repos[r.repoUrl] ?? (await fetchRepo(r.repoUrl));
       const e = index.extensions.find((x) => x.pkg === r.pkg);
       if (!e || !(e.jarUrl || e.apkUrl)) throw new Error(`the repo no longer lists ${r.name}`);
-      if (!index.fingerprint) throw new Error("the repo doesn't say what key signs its extensions");
+      if (!index.fingerprint && r.kind !== 'novel') throw new Error("the repo doesn't say what key signs its extensions");
       const ext = await installRunnerExtension(e.pkg, { jarUrl: e.jarUrl, apkUrl: e.apkUrl }, index.fingerprint, r.repoUrl);
       await actOnExtensionRequest(r.id, 'installed');
       toast(`${ext.name} installed: ${r.asked > 1 ? `the ${r.asked} people who asked are` : 'the person who asked is'} told`);
@@ -568,16 +582,14 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
   let lastLang = '';
   return (
     <div className="list">
-      <div className="row" onClick={() => nav(anime ? '/anime/repos' : '/browse/repos')}>
+      <div className="row" onClick={() => nav(words.path)}>
         <Icon name="dns" className="lead" style={{ color: 'var(--primary)' }} />
         <div className="body">
-          <div className="primary-text">{anime ? 'Anime extension repos' : 'Extension repos'}</div>
+          <div className="primary-text">{words.title}</div>
           <div className="secondary-text">
             {kindRepos.length
               ? `${kindRepos.length} repo${kindRepos.length === 1 ? '' : 's'}`
-              : anime
-                ? 'None yet: add the URL of an Aniyomi extension repo to see its extensions'
-                : 'None yet: add the URL of an extension repo to see its extensions'}
+              : `None yet: add the URL of ${words.what} to see its extensions`}
             {kindRepos.length ? ` · ${kindRepos.reduce((n, url) => n + (repos.repos[url]?.extensions.filter((e) => (e.kind ?? 'manga') === kind).length ?? 0), 0)} extensions` : ''}
             {repos.loading ? ' · refreshing…' : ''}
             {kindRepos.some((url) => repos.errors[url]) ? ` · ${kindRepos.filter((url) => repos.errors[url]).length} failed to load` : ''}
@@ -624,7 +636,7 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
                         Done
                       </button>
                     ) : (
-                      <button className="btn small tonal" disabled={!runner.available} onClick={() => installRequested(r)}>
+                      <button className="btn small tonal" disabled={!canInstall} onClick={() => installRequested(r)}>
                         Install
                       </button>
                     )}
@@ -680,7 +692,7 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
           </div>
         );
       })}
-      {!anime && (!q || 'local source'.includes(q)) && (
+      {kind === 'manga' && (!q || 'local source'.includes(q)) && (
         <div className="row" style={{ cursor: 'default' }}>
           <SourceIcon source={localSource} />
           <div className="body">
@@ -718,19 +730,19 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
                 </button>
               ) : runner.busy[e.pkg] ? (
                 <Spinner small />
-              ) : runner.available && (e.jarUrl || e.apkUrl) && !canManage && myRequest(e.pkg) ? (
+              ) : canInstall && (e.jarUrl || e.apkUrl) && !canManage && myRequest(e.pkg) ? (
                 <button className="btn small outlined" title="You asked the admins for it. Click to take that back." onClick={() => withdraw(myRequest(e.pkg)!)}>
                   <Icon name="schedule" /> Requested
                 </button>
-              ) : runner.available && (e.jarUrl || e.apkUrl) && canRequest ? (
+              ) : canInstall && (e.jarUrl || e.apkUrl) && canRequest ? (
                 <button className="btn small tonal" title="Only admins install extensions: ask them for this one" onClick={() => setAsking(e)}>
                   Request
                 </button>
-              ) : runner.available && (e.jarUrl || e.apkUrl) && !canManage ? (
+              ) : canInstall && (e.jarUrl || e.apkUrl) && !canManage ? (
                 <button className="btn small outlined" disabled title="Ask an admin of this server to install it">
                   Admin only
                 </button>
-              ) : runner.available && (e.jarUrl || e.apkUrl) ? (
+              ) : canInstall && (e.jarUrl || e.apkUrl) ? (
                 <button className="btn small tonal" onClick={() => installFromRepo(e)}>
                   Install
                 </button>
@@ -752,8 +764,8 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
       )}
       {repos.loading && !catalog.length && <Spinner />}
       <p className="small-text muted section" style={{ marginTop: 24 }}>
-        Repo extensions run on the server this site is hosted on, so they work the same on every device. They're checked against the repo's signing key before
-        they're loaded. Change shown languages with the language button above.
+        Repo extensions run on the server this site is hosted on, so they work the same on every device.
+        {kind === 'novel' ? " Novel extensions have no signing key: each runs without reach to the server's files, but add only lists you trust." : " They're checked against the repo's signing key before they're loaded."} Change shown languages with the language button above.
       </p>
       {runnerSettings && <RunnerExtensionSettings extension={runnerSettings} onClose={() => setRunnerSettings(null)} />}
       {asking && (

@@ -1,6 +1,9 @@
 package eu.kanade.domain.source.interactor
 
+import androidx.compose.runtime.snapshotFlow
 import eu.kanade.tachiyomi.data.anime.TwNsfw
+import eu.kanade.tachiyomi.data.novel.isNovel
+import eu.kanade.tachiyomi.ui.anime.MediaMode
 import eu.kanade.domain.source.service.SourcePreferences
 import exh.source.BlacklistedSources
 import kotlinx.coroutines.flow.Flow
@@ -45,7 +48,7 @@ class GetEnabledSources(
             }
             val sourcesInSourceCategories = sourcesAndCategories.map { it.first }
             sources
-                .filter { it.lang in enabledLanguages || it.isLocal() }
+                .filter { it.lang in enabledLanguages || it.isLocal() || isNovel(it.id) }
                 .filterNot { it.id.toString() in disabledSources || it.id in BlacklistedSources.HIDDEN_SOURCES }
                 .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
                 .flatMap {
@@ -81,6 +84,8 @@ class GetEnabledSources(
         }
             // Tachiyomi Web: without what the NSFW filter hides
             .combine(TwNsfw.changes) { list, _ -> list.filter { TwNsfw.sourceShown(it.id) } }
+            // and only the side shown: manga or novels
+            .combine(snapshotFlow { MediaMode.novels }) { list, novels -> list.filter { isNovel(it.id) == novels } }
             .distinctUntilChanged()
     }
 }

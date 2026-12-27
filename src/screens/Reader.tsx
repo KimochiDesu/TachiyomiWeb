@@ -1,4 +1,5 @@
 import { usualKey } from '../lib/keys';
+import { isTextChapter } from '../lib/novels';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -9,7 +10,8 @@ import { enqueueDownloads, getChapterPages } from '../lib/downloads';
 import { openedHere } from '../lib/goOn';
 import { ChapterTalk } from '../components/ChapterTalk';
 import { useImageSrc } from '../lib/images';
-import { getMangaChapters, markChapters, readingOrder, refreshManga } from '../lib/library';
+import { markChapters } from '../lib/library';
+import { neighbourOf, openChapter, recordHistory, refreshChapterFor, useKeepScreenOn, useReadingTime } from '../lib/readerShared';
 import { mangaPath, readerPath } from '../lib/routes';
 import { scheduleSync } from '../lib/sync';
 import { errorMessage, toast } from '../lib/store';
@@ -71,19 +73,6 @@ function zoneFor(layout: TapLayout, x: number, y: number): Zone {
   }
 }
 
-/** Fetch the entry's chapter list again and find this chapter in it: by link, else by number. */
-async function refreshChapterFor(m: Manga, ch: Chapter): Promise<Chapter | undefined> {
-  const owner = ch.mangaId === m.id ? m : await db.manga.get(ch.mangaId);
-  if (!owner || !getSource(owner.sourceId)) return undefined;
-  await refreshManga(owner, { details: false });
-  const same = await db.chapters.get(ch.id);
-  if (same) return same;
-  if (ch.chapterNumber < 0) return undefined;
-  const list = await db.chapters.where('mangaId').equals(owner.id).toArray();
-  const twins = list.filter((c) => c.chapterNumber === ch.chapterNumber);
-  return twins.find((c) => (c.scanlator ?? '') === (ch.scanlator ?? '')) ?? twins[0];
-}
-
 export default function Reader() {
   const { chapterId = '' } = useParams();
   const nav = useNavigate();
@@ -110,7 +99,8 @@ export default function Reader() {
   const [zoomHint, setZoomHint] = useState(false);
   const zoomHintTimer = useRef<number>();
   const [startAtEnd, setStartAtEnd] = useState(false);
-  const openedAt = useRef(Date.now());
+  const openedAt = useReadingTime(chapterId, st.incognito);
+  useKeepScreenOn(st.keepScreenOn || auto);
   // webtoon modes: the chapters joined one after another, as in the app; resetKey changes on a full load
   const [segments, setSegments] = useState<Segment[]>([]);
   const segmentsRef = useRef<Segment[]>([]);
@@ -135,14 +125,7 @@ export default function Reader() {
     setPages(null);
     setSegments([]);
     (async () => {
-      const ch = await db.chapters.get(chapterId);
-      if (!ch) throw new Error('Chapter not found');
-      // a merged chapter belongs to its own entry, but navigation follows the library entry it's merged into
-      let m = await db.manga.get(ch.mangaId);
-      const parent = await db.manga.filter((x) => !!x.merged?.includes(ch.mangaId)).first();
-      if (parent) m = parent;
-      if (!m) throw new Error('Entry not found');
-      const list = readingOrder(m, await getMangaChapters(m));
+      const { chapter: ch, manga: m, order: list } = await openChapter(chapterId);
       if (!alive) return;
       setManga(m);
       setZoomLevel(savedZoom(m.id));
@@ -180,56 +163,10 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapterId]);
 
-  async function recordHistory(ch: Chapter) {
-    if (st.incognito) return;
-    const prev = await db.history.get(ch.id);
-    await db.history.put({ chapterId: ch.id, mangaId: ch.mangaId, lastRead: Date.now(), timeRead: prev?.timeRead ?? 0 });
-  }
-
-  // ---- reading time ----
-  useEffect(() => {
-    const flush = () => {
-      if (st.incognito || !chapterId) return;
-      const elapsed = Date.now() - openedAt.current;
-      openedAt.current = Date.now();
-      if (elapsed > 1000 && elapsed < 6 * 3600e3)
-        db.history.get(chapterId).then((h) => h && db.history.update(chapterId, { timeRead: h.timeRead + elapsed, lastRead: Date.now() }));
-    };
-    const vis = () => (document.hidden ? flush() : (openedAt.current = Date.now()));
-    document.addEventListener('visibilitychange', vis);
-    return () => {
-      document.removeEventListener('visibilitychange', vis);
-      flush();
-    };
-  }, [chapterId, st.incognito]);
-
-  // ---- keep screen on ----
-  useEffect(() => {
-    if ((!st.keepScreenOn && !auto) || !('wakeLock' in navigator)) return;
-    let lock: WakeLockSentinel | undefined;
-    const req = () => navigator.wakeLock.request('screen').then((l) => (lock = l)).catch(() => {});
-    req();
-    const vis = () => !document.hidden && req();
-    document.addEventListener('visibilitychange', vis);
-    return () => {
-      document.removeEventListener('visibilitychange', vis);
-      lock?.release().catch(() => {});
-    };
-  }, [st.keepScreenOn, auto]);
-
   const mode: Mode = manga?.readingMode && manga.readingMode !== 'default' ? manga.readingMode : st.readingMode;
   const paged = mode === 'ltr' || mode === 'rtl' || mode === 'vertical';
   pagedRef.current = paged;
-  const neighbour = (c: Chapter | undefined, dir: 1 | -1) => {
-    // other scanlators' versions of a chapter are passed over
-    const list = c && st.skipDuplicates ? withoutDuplicates(order, c) : order;
-    const i0 = c ? list.findIndex((x) => x.id === c.id) : -1;
-    if (i0 < 0) return undefined;
-    for (let i = i0 + dir; i >= 0 && i < list.length; i += dir) {
-      if (!st.skipRead || !list[i].read || dir === -1) return list[i];
-    }
-    return undefined;
-  };
+  const neighbour = (c: Chapter | undefined, dir: 1 | -1) => neighbourOf(order, c, dir);
   const nextCh = neighbour(chapter, 1);
   const prevCh = neighbour(chapter, -1);
 
@@ -437,7 +374,7 @@ export default function Reader() {
     const recent = (await db.history.orderBy('lastRead').reverse().limit(200).toArray()).filter((h) => h.timeRead > 20_000);
     const read = await db.chapters.bulkGet(recent.map((h) => h.chapterId));
     // a chapter that was read keeps its last page's number: that's how long it is
-    const each = recent.flatMap((h, i) => (read[i]?.read && read[i]!.lastPageRead > 0 ? [{ own: h.mangaId === manga.id, ms: h.timeRead / (read[i]!.lastPageRead + 1) }] : []));
+    const each = recent.flatMap((h, i) => (read[i]?.read && read[i]!.lastPageRead > 0 && !isTextChapter(h.chapterId) ? [{ own: h.mangaId === manga.id, ms: h.timeRead / (read[i]!.lastPageRead + 1) }] : []));
     return paceOf(each.filter((x) => x.own).map((x) => x.ms), each.map((x) => x.ms));
   }, [manga?.id, chapterId, st.readerTimeLeft]);
 
