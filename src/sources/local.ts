@@ -123,8 +123,8 @@ async function readComicInfo(zip: JSZip) {
 }
 
 /**
- * Imports files picked by the user (books, cbz/zip archives, images or whole folders) as a local series. All of it stays
- * in this browser: nothing of the local source is sent to the server (lib/sync.ts).
+ * Imports files picked by the user (books, cbz/zip archives, images or whole folders) as a local series, kept in this
+ * browser. lib/books.ts sends the books to the server too; the rest of the local source isn't synced (lib/sync.ts).
  */
 export async function importLocalSeries(
   files: File[],

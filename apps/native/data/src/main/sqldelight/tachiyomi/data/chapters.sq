@@ -159,3 +159,9 @@ WHERE last_modified_at >= :sinceSeconds OR date_fetch > :sinceMillis;
 -- Tachiyomi Web: a cheap query that re-runs whenever the table is written to (live sync watches it)
 changeSignal:
 SELECT count(*) FROM chapters WHERE _id = 0;
+
+-- Tachiyomi Web: the books with text (EPUB) of the local source, which are shown with the novels
+getTextBooks:
+SELECT DISTINCT chapters.manga_id FROM chapters
+JOIN mangas ON mangas._id = chapters.manga_id
+WHERE mangas.source = 0 AND chapters.url LIKE '%.epub#%';

@@ -18,7 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.data.anime.TwNsfw
-import eu.kanade.tachiyomi.data.novel.TwNovels
+import eu.kanade.tachiyomi.data.novel.TwBooks
 import eu.kanade.tachiyomi.data.novel.isNovel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -31,7 +31,7 @@ enum class Media(val label: String) { MANGA("Manga"), ANIME("Anime"), NOVELS("No
 /**
  * Tachiyomi Web: whether Library, Updates, History and Browse show manga, anime or novels. One switch for all four,
  * flipped with the button beside the Library title or by tapping Library again; remembered on this phone. Novels are
- * manga with a source of their own kind, so they have the manga's screens; they join in once the server has a source.
+ * manga with a source of their own kind, so they have the manga's screens; your own books with text are among them.
  */
 object MediaMode {
     private val prefs by lazy {
@@ -48,7 +48,7 @@ object MediaMode {
 
     val next: Media get() = when (shown.value) {
         Media.MANGA -> Media.ANIME
-        Media.ANIME -> if (TwNovels.sources.value.isEmpty()) Media.MANGA else Media.NOVELS
+        Media.ANIME -> Media.NOVELS
         Media.NOVELS -> Media.MANGA
     }
 
@@ -61,8 +61,8 @@ object MediaMode {
     fun has(source: Long) = isNovel(source) == novels
 
     /** Which entries those screens list, by id and source: the ones [TwNsfw] shows, on this side. */
-    val entries: Flow<(Long, Long) -> Boolean> get() = combine(TwNsfw.shown, snapshotFlow { novels }) { tags, novels ->
-        { id, source -> tags.manga(id, source) && isNovel(source) == novels }
+    val entries: Flow<(Long, Long) -> Boolean> get() = combine(TwNsfw.shown, snapshotFlow { novels }, TwBooks.withText) { tags, novels, books ->
+        { id, source -> tags.manga(id, source) && (isNovel(source) || id in books) == novels }
     }
 }
 

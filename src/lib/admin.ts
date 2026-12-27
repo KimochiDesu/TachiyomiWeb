@@ -74,6 +74,13 @@ export interface Problem {
   app: string;
   text: string;
 }
+/** books people keep on the server: the space each person has in MB (0: none), and where */
+export interface BookSettings {
+  limitMb: number;
+  dir: string;
+  maxSize: number;
+}
+
 export interface Overview {
   server: { version: string; startedAt: number; node: string; platform: string; memory: number; heap: number; systemFree: number; systemTotal: number };
   runner: { status: string; error: string | null; startedAt: number; restarts: number; memory: number | null; memoryLimit: string };
@@ -86,6 +93,7 @@ export interface Overview {
   storage: { label: string; size: number; files: number }[];
   backups: { backups: { name: string; at: number; size: number }[]; keep: number; nextAt: number; off: boolean; copy: { dir: string; count: number; newest: number; sameDisk: boolean; error: string | null } | null };
   sourceChecks: SourceChecks;
+  books?: BookSettings;
   invites: number;
 }
 
@@ -121,6 +129,7 @@ export const adminApi = {
   runExtensionUpdates: () => call<ExtensionUpdates>('POST', '/extension-updates/run'),
   setSourceChecks: (enabled: boolean) => call<SourceChecks>('POST', '/source-checks', { enabled }),
   runSourceChecks: () => call<SourceChecks>('POST', '/source-checks/run'),
+  setBooks: (limitMb: number) => call<BookSettings>('POST', '/books', { limitMb }),
   problems: () => call<{ problems: Problem[] }>('GET', '/problems'),
   deleteProblem: (id: string) => call<{ problems: Problem[] }>('DELETE', `/problems/${id}`),
   errors: () => call<{ items: SeenError[]; server: string[] }>('GET', '/errors'),

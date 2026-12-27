@@ -461,7 +461,7 @@ function person(u) {
   return { id: u.id, name: u.name, displayName: u.displayName || '', avatar: u.avatar || 0, online: online(u.id), lastSeen: lastSeen.get(u.id) ?? 0, status: data.statuses[u.id] ?? '' };
 }
 
-function emit(userId, event) {
+export function emit(userId, event) {
   for (const res of streams.get(userId) ?? []) res.write(`data: ${JSON.stringify(event)}\n\n`);
 }
 

@@ -477,9 +477,12 @@ object TwSocial {
                 takeOpen()
                 TwNsfw.load()
                 eu.kanade.tachiyomi.data.novel.TwNovels.load()
+                eu.kanade.tachiyomi.data.novel.TwBooks.fetch(app)
                 load()
                 runCatching { TwSocialNotifier.check(app) }
             }
+            // a book was added on the website
+            "books" -> scope.launch { eu.kanade.tachiyomi.data.novel.TwBooks.fetch(app) }
             "seen" -> scope.launch { load() }
             // added to one, renamed, or out of it: its conversation comes or goes too
             "groups" -> scope.launch {

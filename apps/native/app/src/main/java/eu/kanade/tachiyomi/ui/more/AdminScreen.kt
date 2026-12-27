@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -47,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -98,6 +100,7 @@ class AdminScreen : Screen() {
         var round by remember { mutableIntStateOf(0) }
         var busy by remember { mutableStateOf(false) }
         var inviting by remember { mutableStateOf(false) }
+        var limiting by remember { mutableStateOf(false) }
         // a group's id, "" for a new one
         var editing by remember { mutableStateOf<String?>(null) }
         var asking by remember { mutableStateOf<Pair<String, suspend () -> Unit>?>(null) }
@@ -248,6 +251,13 @@ class AdminScreen : Screen() {
                         }
                     }
                 }
+                d.optJSONObject("books")?.let { b ->
+                    item {
+                        val limit = b.optInt("limitMb")
+                        Head("People's books") { TextButton(onClick = { limiting = true }) { Text("Change") } }
+                        Line(if (limit == 0) "The server keeps no books" else "Each person has $limit MB for books on the server", "EPUB and PDF files people add on the website, for their app and other browsers. Up to ${size(b.optLong("maxSize"))} a book, in ${b.optString("dir")}")
+                    }
+                }
                 item {
                     val b = d.getJSONObject("backups")
                     Head("Backups")
@@ -262,6 +272,18 @@ class AdminScreen : Screen() {
                     inviting = false
                     round++
                     copy(context, AnimeSync.websiteUrl("/__invite/${i.optString("token")}"))
+                }
+            }
+            if (limiting) {
+                var limit by remember { mutableStateOf("${d.optJSONObject("books")?.optInt("limitMb")}") }
+                val number = limit.toIntOrNull()?.takeIf { it in 0..10_000_000 }
+                SaveDialog("Space for each person's books", "Save", number != null, { limiting = false }, {
+                    TwServer.call("/__admin/books", JSONObject().put("limitMb", number))
+                    limiting = false
+                    round++
+                }) {
+                    OutlinedTextField(limit, { limit = it }, label = { Text("MB") }, isError = number == null, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Text("1000 MB is about 1 GB. With 0 the server takes none, and new books stay on the device they were added on. A lower number deletes nothing.", style = MaterialTheme.typography.bodySmall)
                 }
             }
             editing?.let { id ->

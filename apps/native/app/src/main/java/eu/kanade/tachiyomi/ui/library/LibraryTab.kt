@@ -249,6 +249,11 @@ data object LibraryTab : Tab {
                     LoadingScreen(Modifier.padding(contentPadding))
                 }
 
+                // Tachiyomi Web: the novels side is always there
+                eu.kanade.tachiyomi.ui.anime.MediaMode.novels && state.searchQuery.isNullOrEmpty() && !state.hasActiveFilters && state.isLibraryEmpty -> {
+                    EmptyScreen("No novels yet. Add some from Browse, or a book of your own (EPUB) from the menu at the top.", Modifier.padding(contentPadding))
+                }
+
                 state.searchQuery.isNullOrEmpty() && !state.hasActiveFilters && state.isLibraryEmpty -> {
                     val handler = LocalUriHandler.current
                     EmptyScreen(

@@ -13,6 +13,7 @@
 //   DELETE /__account/users/<name>
 //
 // Changing your own password or name signs your other devices out; this device gets a new sign-in.
+import { removeBooksOf } from './books.mjs';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clientAddress, issueSession, recordFailure, tooManyFailures } from './access.mjs';
@@ -224,6 +225,7 @@ export async function handleAccount(req, res) {
         removeUser(target);
         forgetStore(target);
         if (victim) rmSync(join(AVATAR_DIR(), victim.id), { force: true });
+        removeBooksOf(victim?.id);
         return send(res, 200, { users: listUsers() });
       }
     }

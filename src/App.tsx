@@ -13,6 +13,7 @@ import { switchLibrarySide } from './lib/novels';
 import { loadRepos } from './lib/repos';
 import { startSmartCategories } from './lib/smartCategories';
 import { startSync } from './lib/sync';
+import { fetchBooks } from './lib/books';
 import { loadAccount } from './lib/account';
 import { chosenTabs, TABS } from './lib/tabs';
 import { startSocial, useSocialBadge } from './lib/social';
@@ -109,6 +110,7 @@ export default function App() {
     loadAccount();
     startSocial();
     startSync();
+    fetchBooks().catch((e) => console.warn('books', e));
     startSmartCategories();
     wrapDirectCoverUrls().catch((e) => console.warn('cover links', e));
   }, []);

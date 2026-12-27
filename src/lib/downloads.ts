@@ -11,7 +11,8 @@ const connection = (navigator as { connection?: EventTarget & { type?: string } 
 /** Chrome on Android says what it's connected with; other browsers don't. */
 export const knowsConnection = connection?.type !== undefined;
 let anyway = false;
-const needsWifi = () => getSettings().wifiOnly && !anyway && connection?.type === 'cellular';
+/** On mobile data, with downloads set to wait for Wi-Fi. */
+export const waitsForWifi = () => getSettings().wifiOnly && !anyway && connection?.type === 'cellular';
 connection?.addEventListener('change', () => processQueue());
 /** This time also on mobile data (until the page is closed). */
 export function downloadAnyway() {
@@ -77,7 +78,7 @@ async function processQueue() {
   running = true;
   try {
     for (;;) {
-      if (downloaderState.get().paused || needsWifi()) break;
+      if (downloaderState.get().paused || waitsForWifi()) break;
       const next = await db.downloads.where('status').anyOf('queued', 'downloading').sortBy('queuedAt');
       const d = next[0];
       if (!d) break;
@@ -92,7 +93,7 @@ async function processQueue() {
     }
   } finally {
     running = false;
-    downloaderState.set((s) => ({ ...s, active: undefined, waiting: needsWifi() }));
+    downloaderState.set((s) => ({ ...s, active: undefined, waiting: waitsForWifi() }));
   }
 }
 
@@ -119,7 +120,7 @@ async function downloadChapter(chId: string) {
         continue;
       }
       if (!(await db.downloads.get(chId))) throw new Error('cancelled');
-      if (downloaderState.get().paused || needsWifi()) throw new Error('paused');
+      if (downloaderState.get().paused || waitsForWifi()) throw new Error('paused');
       const blob = await fetchImage(urls[i]);
       await db.pages.put({ id, chapterId: chId, index: i, blob });
       done++;

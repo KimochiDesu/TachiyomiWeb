@@ -68,7 +68,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Follow an author, genres you read most, Your week | Yes | Yes |
 | Out today on the home screen | No | Yes (a widget) |
 | This week, New for you, Up next and Streak on the home screen | No | Yes (widgets) |
-| Admin page: invite links, people and groups, problem reports, errors, failing sources, extension updates, backups | Yes | Yes (More → Admin, for admins). A whole problem report is read on the website |
+| Admin page: invite links, people and groups, problem reports, errors, failing sources, extension updates, people's books, backups | Yes | Yes (More → Admin, for admins). A whole problem report is read on the website |
 | What's new, with a tour if you want it | Yes | No |
 | Release dates as a file for your calendar app | Yes | No |
 | TV mode (remote or gamepad), a speed kept for each show | Yes | No |
@@ -77,7 +77,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Time left on a series | Yes | No |
 | Backups (.tachibk) | Server makes them nightly (to a second disk too, if set); import/export | Yes |
 | Report a problem, with a debug report | Yes (admins read them on the admin page) | Yes, with the app's log |
-| Your own files (EPUB, PDF, CBZ, ZIP) | Yes, kept in the browser | Yes, kept on the phone; also Open with and Share |
+| Your own files (EPUB, PDF, CBZ, ZIP) | Yes. EPUB and PDF are kept on the server too, for the app and other browsers | Gets the books added on the website. Its own stay on the phone; also Open with and Share |
 
 ## Light novels
 

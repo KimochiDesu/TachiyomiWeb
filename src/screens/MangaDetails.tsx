@@ -44,6 +44,7 @@ import { ShareDialog } from '../components/ShareDialog';
 import { useSettings } from '../settings';
 import { getSource, sourceName } from '../sources';
 import { deleteLocalSeries } from '../sources/local';
+import { forgetBooks } from '../lib/books';
 import { canOpenOnPhone, openOnPhone } from '../lib/openOnPhone';
 
 const STATUS_ICON: Record<number, string> = {
@@ -376,10 +377,15 @@ export default function MangaDetails() {
       {dialog === 'deleteLocal' && (
         <ConfirmDialog
           title="Delete from device"
-          message="This removes the imported files of this entry from this browser. This cannot be undone."
+          message="This removes this entry's files from this browser, and its books from your server. Other devices that have them keep theirs. This cannot be undone."
           confirmLabel="Delete"
           onClose={() => setDialog(null)}
           onConfirm={async () => {
+            try {
+              await forgetBooks(manga.url);
+            } catch (e) {
+              return toast(`Not deleted: ${errorMessage(e)}`);
+            }
             await deleteLocalSeries(manga.url);
             await db.chapters.where('mangaId').equals(manga.id).delete();
             await db.history.where('mangaId').equals(manga.id).delete();

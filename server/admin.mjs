@@ -8,6 +8,7 @@
 //   POST   /__admin/extension-updates/run
 //   POST   /__admin/source-checks              { enabled }: see server/sourcecheck.mjs
 //   POST   /__admin/source-checks/run
+//   POST   /__admin/books                      { limitMb }: see server/books.mjs
 //   GET    /__admin/invites                    see server/invites.mjs
 //   POST   /__admin/invites                    { uses?, days?, note?, group? }
 //   DELETE /__admin/invites/<id>
@@ -20,6 +21,7 @@ import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { freemem, totalmem } from 'node:os';
+import { BOOKS_DIR, booksStatus, setBooks } from './books.mjs';
 import { listBackups, makeBackup } from './backups.mjs';
 import { extensionUpdatesStatus, runExtensionUpdates, setExtensionUpdates } from './extupdates.mjs';
 import { createInvite, listInvites, openInviteCount, revokeInvite } from './invites.mjs';
@@ -83,6 +85,7 @@ async function storage() {
     ['Cover cache', resolve(process.env.COVER_CACHE ?? join(dirname(runner), 'cover-cache'))],
     ['Backups', resolve(process.env.BACKUP_DIR ?? join(data, 'backups'))],
     ['Profile pictures', join(data, 'avatars')],
+    ['Books', BOOKS_DIR],
   ];
   const value = [];
   for (const [label, path] of parts) if (existsSync(path)) value.push({ label, ...(await sizeOf(path)) });
@@ -126,6 +129,7 @@ async function overview() {
     failing: await failingSources(),
     sourceChecks: sourceChecksStatus(),
     storage: await storage(),
+    books: booksStatus(),
     backups: listBackups(),
     invites: openInviteCount(),
   };
@@ -154,6 +158,7 @@ export async function handleAdmin(req, res, path) {
       void runSourceChecks();
       return send(res, 202, sourceChecksStatus());
     }
+    if (path === '/__admin/books' && req.method === 'POST') return send(res, 200, setBooks(await readJson(req)));
     if (path === '/__admin/errors') return adminErrors(req, res);
     if (path === '/__admin/problems' || path.startsWith('/__admin/problems/')) return adminProblems(req, res, path);
     if (path === '/__admin/invites') {

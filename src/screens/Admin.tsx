@@ -460,6 +460,32 @@ export default function Admin() {
             ))}
           </Card>
 
+          {data.books && (
+            <Card title="People's books">
+              <Row
+                icon="menu_book"
+                title="Space for each person's books, in MB"
+                sub="EPUB and PDF files people add on the website, for their app and other browsers. 1000 MB is about 1 GB. With 0 the server takes none, and new books stay on the device they were added on. A lower number deletes nothing."
+                trailing={
+                  <form
+                    style={{ display: 'flex', gap: 8, alignItems: 'center' }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      adminApi.setBooks(Number(new FormData(e.currentTarget).get('mb'))).then(
+                        (books) => (setData((d) => d && { ...d, books }), toast('Saved')),
+                        (err) => toast(errorMessage(err)),
+                      );
+                    }}
+                  >
+                    <input className="textfield" style={{ width: 110 }} name="mb" type="number" min={0} max={10000000} step={1} required defaultValue={data.books.limitMb} aria-label="Space for each person's books, in MB" />
+                    <button className="btn small tonal">Save</button>
+                  </form>
+                }
+              />
+              <Row icon="folder" title={data.books.dir} sub={`Where they're kept, up to ${formatBytes(data.books.maxSize)} each. To use another folder or disk, set BOOKS_DIR on the server (docs/setup.md).`} />
+            </Card>
+          )}
+
           <Card title="Storage">
             {data.storage.map((s) => (
               <Row key={s.label} icon="folder" title={s.label} sub={`${formatBytes(s.size)} · ${s.files.toLocaleString()} file${s.files === 1 ? '' : 's'}`} />

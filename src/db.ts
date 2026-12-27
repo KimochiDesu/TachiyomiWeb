@@ -225,6 +225,8 @@ export interface LocalSeries {
   status: MangaStatus;
   dateAdded: number;
   chapters: { url: string; name: string; number: number; pages: number; date: number }[];
+  /** its books that are on the server too, by their id there (lib/books.ts) */
+  books?: string[];
 }
 
 export interface SavedSearch {

@@ -5,12 +5,14 @@ import { defaultFilterValues, FilterSheet } from '../components/FilterSheet';
 import { MangaCard, MangaGrid, useFavoriteToggle } from '../components/manga';
 import { Dialog, Empty, Icon, IconButton, OverflowMenu, SearchBar, Spinner, TopBar } from '../components/ui';
 import { db, mangaId } from '../db';
-import { refreshManga, setFavorite, upsertNetworkManga } from '../lib/library';
+import { upsertNetworkManga } from '../lib/library';
+import { addBooks, serverBooks, type ServerBooks } from '../lib/books';
+import { formatBytes } from '../lib/format';
 import { mangaPath } from '../lib/routes';
 import { errorMessage, toast } from '../lib/store';
 import { setSettings, useSettings } from '../settings';
 import { getSource, sourceName } from '../sources';
-import { IMPORT_TYPES, importLocalSeries, LOCAL_SOURCE_ID, localSource, type ImportProgress } from '../sources/local';
+import { IMPORT_TYPES, LOCAL_SOURCE_ID, type ImportProgress } from '../sources/local';
 import type { Filter, FilterValues, SManga } from '../sources/types';
 
 type Mode = 'popular' | 'latest' | 'search';
@@ -300,15 +302,12 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (slug:
   const [files, setFiles] = useState<File[]>([]);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [error, setError] = useState<string>();
+  const [server, setServer] = useState<ServerBooks>();
+  useEffect(() => void serverBooks().then(setServer, () => {}), []);
   const run = async () => {
     setError(undefined);
     try {
-      const slug = await importLocalSeries(files, title, setProgress);
-      const manga = await upsertNetworkManga(LOCAL_SOURCE_ID, await localSource.getMangaDetails(slug));
-      if (!manga.favorite) await setFavorite(manga, true);
-      await refreshManga(manga); // a book added to a series that's there already
-      toast('Added to your library, on this device only');
-      onDone(slug);
+      onDone(await addBooks(files, title, setProgress));
     } catch (e) {
       setError((e as Error).name === 'QuotaExceededError' ? 'There is no room left in this browser for it' : errorMessage(e));
       setProgress(null);
@@ -331,8 +330,12 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (slug:
     >
       <p style={{ marginTop: 0 }}>
         Pick a book (<b>EPUB</b> or <b>PDF</b>), <b>.cbz/.zip</b> archives (one chapter each), loose images (one chapter), or a whole folder (each sub-folder
-        becomes a chapter). Files stay in this browser, on this device: they are never sent to the server, and can be read offline. Clearing the browser's data
-        for this site removes them, so keep the originals. Importing with an existing title adds chapters to it.
+        becomes a chapter). They're kept in this browser and can be read offline. Importing with an existing title adds chapters to it.
+      </p>
+      <p>
+        {server?.limit
+          ? `EPUB and PDF books are kept on your server too, for the app and your other browsers: ${formatBytes(server.used)} of ${formatBytes(server.limit)} used. Everything else stays on this device.`
+          : "They stay on this device. Clearing the browser's data for this site removes them, so keep the originals."}
       </p>
       <label className="field-label">Title (optional, taken from the file otherwise)</label>
       <input className="textfield" value={title} onChange={(e) => setTitle(e.target.value)} />

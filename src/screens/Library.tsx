@@ -21,7 +21,7 @@ import {
   TopBar,
   TriRow,
 } from '../components/ui';
-import { db, displayTitle, MangaStatus, STATUS_LABEL, type TriState } from '../db';
+import { db, displayTitle, mangaId, MangaStatus, STATUS_LABEL, type TriState } from '../db';
 import { deleteDownloads, enqueueDownloads } from '../lib/downloads';
 import { coverRef } from '../lib/images';
 import { cancelLibraryUpdate, libraryUpdate, markMangaRead, nextUnread, removeFromLibrary, repairCover, setMangaCategories, updateLibrary } from '../lib/library';
@@ -70,7 +70,9 @@ export default function Library() {
   const st = useSettings();
   const all = useLibrary();
   const novels = librarySide.use() === 'novel';
-  const library = useMemo(() => all?.filter((e) => isNovel(e.manga) === novels), [all, novels]);
+  // your own books with text are novels too
+  const texts = useLiveQuery(async () => new Set((await db.localSeries.toArray()).filter((s) => s.chapters.some((c) => c.url.includes('/text~'))).map((s) => mangaId('0', s.url))), []);
+  const library = useMemo(() => texts && all?.filter((e) => (isNovel(e.manga) || texts.has(e.manga.id)) === novels), [all, novels, texts]);
   const nsfw = nsfwStore.use().on;
   const categories = useLiveQuery(() => db.categories.orderBy('order').toArray(), []) ?? [];
   const update = libraryUpdate.use();
@@ -326,9 +328,12 @@ export default function Library() {
       {!library ? (
         <Spinner />
       ) : total === 0 && novels ? (
-        <Empty message="No novels in your library yet. Add some from a novel source.">
+        <Empty message="No novels in your library yet. Add some from a novel source, or a book of your own.">
           <button className="btn tonal" onClick={() => nav('/browse?kind=novel')}>
             Browse novel sources
+          </button>{' '}
+          <button className="btn tonal" onClick={() => nav(`${sourcePath('0')}?import`)}>
+            Add a book (EPUB, PDF)
           </button>
         </Empty>
       ) : total === 0 ? (

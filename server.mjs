@@ -27,6 +27,7 @@ import { handleProblem, handleSeenError } from './server/problems.mjs';
 import { handleTracking, startTracking } from './server/tracking.mjs';
 import { handleNsfw } from './server/nsfw.mjs';
 import { handleUpNext } from './server/upnext.mjs';
+import { handleBooks } from './server/books.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const CAST_PATH = /^\/ext\/anime\/-?\d+\/(stream|subtitle)$/;
@@ -125,6 +126,7 @@ http
     if (path.startsWith('/__admin/')) return void handleAdmin(req, res, path);
     if (path.startsWith('/__version') && (await handleVersion(req, res, path))) return;
     if (path === '/__account/nsfw') return void handleNsfw(req, res);
+    if (path === '/__account/books' || path.startsWith('/__account/books/')) return void handleBooks(req, res);
     if (path === '/__account/upnext') return void handleUpNext(req, res);
     if (path.startsWith('/__account/') && (await handleUpdates(req, res, path))) return;
     if (path === '/__account' || path.startsWith('/__account/')) return void handleAccount(req, res);

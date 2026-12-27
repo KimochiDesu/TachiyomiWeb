@@ -70,6 +70,8 @@ Then open `http://<server>:8080` on any device.
 | `BACKUP_COPY_DIR` | none | A second place each backup is copied to: best on another disk, so one failing disk doesn't take both |
 | `BACKUP_KEEP` | `7` | How many days of backups to keep |
 | `BACKUP_HOUR` | `4` | The hour (server time) they're made |
+| `BOOKS_DIR` | `./data/books` | Where the books (EPUB, PDF) people add on the website are kept. In Docker, mount the folder or disk into the container first. When you change it, move the files along. The nightly backups leave them out |
+| `BOOK_MAX_MB` | `95` | The largest book the server takes. Cloudflare lets no more than 100 MB through |
 | `COVER_CACHE` | `./data/cover-cache` | The server's copy of covers, shrunk to card size (400 px wide), so each is fetched from its site once |
 | `COVER_CACHE_MB` | `1024` | How much that may hold; the least recently used covers go first |
 | `COVER_CACHE_DAYS` | `30` | A cover older than this is fetched again |

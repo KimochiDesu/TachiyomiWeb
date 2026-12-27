@@ -72,8 +72,12 @@ Back to the [README](../README.md). [What the website and the app each have](web
   **Open with** or **Share** from your files.
 - An EPUB with a story is split into its own chapters and opens in the reader for text; a PDF or an EPUB of pictures opens in the
   page reader.
-- **They stay on your device.** On the website they're kept in the browser, in the app in its storage folder (`local`). Neither
-  the files, their names nor your place in them are sent to the server, so each device has its own.
+- **EPUB and PDF books you add on the website are kept on your server too**, so your app and your other browsers get them the next time
+  they open. Other people on the server don't see them. Deleting one on the website takes it off the server; devices that have it keep theirs.
+- **The server's owner decides how much and where**: More → Admin → People's books sets the space each person has (500 MB at first, 0
+  for none), and `BOOKS_DIR` the folder or disk ([setup](setup.md)). What isn't taken stays in the browser.
+- CBZ and ZIP files, pictures, and books you add in the app stay on that device. Your place in a book isn't shared between devices.
+- Books with text are with the **novels** in the Library, PDFs and books of pictures with the manga.
 - On the website, clearing the browser's data for the site removes them, and Safari may do so after a week without a
   visit unless the site is on the home screen: keep the originals.
 - Books locked by a shop (DRM) or with a password can't be opened.

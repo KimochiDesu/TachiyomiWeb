@@ -57,7 +57,7 @@
 
 - **Manga**: Tachiyomi's library, updates, history and reader, with Tachiyomi and Mihon extensions and downloads for offline.
 - **Light novels**: LNReader's plugins, with a reader for text: colors, letters, sizes, and reading aloud.
-- **Your own books**: EPUB, PDF and CBZ files, opened from your device. They stay there and never go to the server.
+- **Your own books**: EPUB, PDF and CBZ files, opened from your device. The EPUB and PDF ones you add on the website show up in your app too.
 - **Anime**: Aniyomi extensions, subtitles, skipped openings, casting to a TV and watch parties.
 - **Social**: chats, groups, comments on every series with spoilers covered, polls and games.
 - **Your server**: an account and library for each person, new chapters found by themselves, notifications, AniList and
