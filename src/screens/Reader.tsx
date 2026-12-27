@@ -11,6 +11,7 @@ import { ChapterTalk } from '../components/ChapterTalk';
 import { useImageSrc } from '../lib/images';
 import { getMangaChapters, markChapters, readingOrder, refreshManga } from '../lib/library';
 import { mangaPath, readerPath } from '../lib/routes';
+import { scheduleSync } from '../lib/sync';
 import { errorMessage, toast } from '../lib/store';
 import { getSettings, setSettings, useSettings, type ReaderBg, type ScaleType, type Settings, type TapLayout } from '../settings';
 import { getSource } from '../sources';
@@ -256,13 +257,15 @@ export default function Reader() {
     if (!chapter || !pages || st.incognito) return;
     if (page === looking.current) return;
     looking.current = -1;
-    const p = Math.min(page, pages.length - 1);
+    // the last two pages side by side: both have been seen
+    const p = spreadOf(page) >= spreads.length - 1 ? pages.length - 1 : page;
     clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(async () => {
       await db.chapters.update(chapter.id, { lastPageRead: p });
       if (p >= pages.length - 1 && !chapter.read) {
         await markChapters([chapter.id], { read: true });
         setChapter((c) => (c ? { ...c, read: true } : c));
+        scheduleSync(); // at once: the page is often closed right after the last page
       }
     }, 300);
     return () => clearTimeout(saveTimer.current);
@@ -385,7 +388,7 @@ export default function Reader() {
       if (to > from && from >= 0 && !st.incognito) {
         const done = segs[from];
         db.chapters.update(done.chapter.id, { lastPageRead: done.pages.length - 1 });
-        if (!done.chapter.read) markChapters([done.chapter.id], { read: true });
+        if (!done.chapter.read) markChapters([done.chapter.id], { read: true }).then(() => scheduleSync());
       }
       setPage(p);
       nav(readerPath(id), { replace: true });

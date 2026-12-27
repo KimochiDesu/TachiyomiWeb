@@ -569,7 +569,8 @@ export async function startSync(): Promise<void> {
     lastPoll = Date.now();
     scheduleSync(0);
   }, 15_000);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && scheduleSync(0));
+  // coming back takes what changed elsewhere; leaving sends what is still waiting here
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' || outbox.size > 0) && void syncNow());
   window.addEventListener('online', () => scheduleSync(0));
 }
 

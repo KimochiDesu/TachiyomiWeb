@@ -195,6 +195,8 @@ class MangaRestorer(
 
                 when {
                     dbChapter == null -> chapter // New chapter
+                    // Tachiyomi Web: read further here while the sync ran: the next sync sends it
+                    isSync && dbChapter.version > chapter.version -> null
                     chapter.forComparison() == dbChapter.forComparison() -> {
                         if (isSync && chapter.version != dbChapter.version) {
                             chapter.copy(id = dbChapter.id)

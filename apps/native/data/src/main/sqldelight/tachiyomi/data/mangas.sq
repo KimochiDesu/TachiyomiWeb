@@ -295,10 +295,11 @@ SELECT _id
 FROM mangas
 WHERE url = :url AND source = :source;
 
--- Tachiyomi Web: changes since the last sync, for quick automatic syncs
+-- Tachiyomi Web: changes since the last sync, for quick automatic syncs. From its own second on: one made just after it
+-- began has the same time.
 countChangedSince:
 SELECT count(*) FROM mangas
-WHERE last_modified_at > :sinceSeconds OR coalesce(favorite_modified_at, 0) > :sinceSeconds;
+WHERE last_modified_at >= :sinceSeconds OR coalesce(favorite_modified_at, 0) >= :sinceSeconds;
 
 -- Tachiyomi Web: a cheap query that re-runs whenever the table is written to (live sync watches it)
 changeSignal:

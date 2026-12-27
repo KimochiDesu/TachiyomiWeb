@@ -106,10 +106,11 @@ UPDATE categories
 SET is_syncing = 0
 WHERE is_syncing = 1;
 
--- Tachiyomi Web: changes since the last sync, for quick automatic syncs
+-- Tachiyomi Web: changes since the last sync, for quick automatic syncs. From its own second on: one made just after it
+-- began has the same time.
 countChangedSince:
 SELECT count(*) FROM categories
-WHERE last_modified_at > :sinceSeconds;
+WHERE last_modified_at >= :sinceSeconds;
 
 -- Tachiyomi Web: a cheap query that re-runs whenever the table is written to (live sync watches it)
 changeSignal:

@@ -27,4 +27,16 @@ class SyncHistoryTest {
         // a chapter the series doesn't list would be applied again at every sync
         readSince(manga(100, chapter = "/gone"), emptyMap()) shouldBe false
     }
+
+    @Test
+    fun `finishing a chapter elsewhere counts more than pages turned here`() {
+        fun chapter(read: Boolean, page: Long, at: Long, version: Long) =
+            BackupChapter(url = "/1", name = "1", read = read, lastPageRead = page, lastModifiedAt = at, version = version)
+        val finished = chapter(read = true, page = 19, at = 200, version = 6)
+        finishedElsewhere(chapter(read = false, page = 5, at = 150, version = 9), finished, lastSync = 100) shouldBe true
+        // finished before the last sync, and begun again here since: that stays
+        finishedElsewhere(chapter(read = false, page = 5, at = 350, version = 9), finished, lastSync = 300) shouldBe false
+        // marked as unread here
+        finishedElsewhere(chapter(read = false, page = 0, at = 150, version = 7), finished, lastSync = 100) shouldBe false
+    }
 }

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.sync.service
 
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.network.await
 import okhttp3.OkHttpClient
@@ -52,3 +53,10 @@ fun syncErrorMessage(e: Throwable): String {
         else -> e.message ?: "Sync failed"
     }
 }
+
+/**
+ * A chapter finished on another device since the last sync ([lastSync], in seconds), only begun on this one. Versions
+ * can't tell: each page turned here adds one, however far the chapter was read elsewhere. One marked unread is at page 0.
+ */
+internal fun finishedElsewhere(local: BackupChapter, remote: BackupChapter, lastSync: Long): Boolean =
+    remote.read && !local.read && local.lastPageRead > 0 && remote.lastModifiedAt > lastSync

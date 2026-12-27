@@ -289,6 +289,7 @@ abstract class SyncService(
             return chapter.url
         }
 
+        val lastSync = syncPreferences.lastSyncTimestamp.get() / 1000
         val localChapterMap = localChapters.associateBy { chapterCompositeKey(it) }
         val remoteChapterMap = remoteChapters.associateBy { chapterCompositeKey(it) }
 
@@ -327,7 +328,10 @@ abstract class SyncService(
                 }
                 localChapter != null && remoteChapter != null -> {
                     // Use version number to decide which chapter to keep
-                    val chosenChapter = if (localChapter.version >= remoteChapter.version) {
+                    val chosenChapter = if (finishedElsewhere(localChapter, remoteChapter, lastSync)) {
+                        // Tachiyomi Web: newer than both, so it's applied here and on the other devices
+                        remoteChapter.apply { version = maxOf(localChapter.version, version) + 1 }
+                    } else if (localChapter.version >= remoteChapter.version) {
                         // If there mare more chapter on remote, local sourceOrder will need to be updated to maintain correct source order.
                         if (localChapters.size < remoteChapters.size) {
                             localChapter.sourceOrder = remoteChapter.sourceOrder
