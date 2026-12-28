@@ -92,6 +92,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -120,8 +121,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import tachiyomiweb.subtitles.Subtitles
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.Base64
 
 /**
  * Tachiyomi Web: plays an anime episode with the extension's servers and videos (Aniyomi plays them with mpv;
@@ -730,13 +733,15 @@ class AnimePlayerActivity : BaseActivity() {
 
     private fun mediaSource(s: AnimeCatalogueSource, v: Video): MediaSource {
         val http = s as? AnimeHttpSource
-        val client = FakeImageHeaderInterceptor.wrap(http?.client ?: Injekt.get<NetworkHelper>().client)
+        val client = FakeImageHeaderInterceptor.wrap(http?.client ?: Injekt.get<NetworkHelper>().client, v.subtitleTracks.map { it.url })
         val headers = (v.headers ?: http?.headers)?.toMultimap()?.mapValues { it.value.joinToString(", ") }.orEmpty()
         val data = OkHttpDataSource.Factory(client).setDefaultRequestProperties(headers)
-        val factory = DefaultMediaSourceFactory(this).setDataSourceFactory(data)
+        val factory = DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, data))
         val subtitles = v.subtitleTracks.mapIndexed { i, t ->
-            MediaItem.SubtitleConfiguration.Builder(Uri.parse(t.url))
-                .setMimeType(subtitleType(t.url))
+            // all are WebVTT by the time they are read (SubtitleInterceptor)
+            val url = if (t.url.startsWith("data:")) "data:text/vtt;base64," + Base64.getEncoder().encodeToString(Subtitles.toVtt(Subtitles.fromDataUrl(t.url)).toByteArray()) else t.url
+            MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+                .setMimeType(MimeTypes.TEXT_VTT)
                 .setLabel(t.lang)
                 .setLanguage(t.lang)
                 .setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0)
@@ -761,16 +766,6 @@ class AnimePlayerActivity : BaseActivity() {
             path.endsWith(".m3u8") || "m3u8" in url.lowercase() -> MimeTypes.APPLICATION_M3U8
             path.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
             else -> null
-        }
-    }
-
-    private fun subtitleType(url: String): String {
-        val path = url.substringBefore('?').lowercase()
-        return when {
-            path.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
-            path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
-            path.endsWith(".ttml") || path.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
-            else -> MimeTypes.TEXT_VTT
         }
     }
 

@@ -91,7 +91,7 @@ Back to the [README](../README.md). [What the website and the app each have](web
 - **Anime** (since 1.2.0): Aniyomi anime extensions, with an anime library (categories, filters, sorting, Continue
   watching), new episodes in Updates, history and a player (MP4 and HLS, servers and qualities, subtitles with your
   own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode, on the website your
-  own subtitle files (SRT, ASS, VTT), and picture-in-picture
+  own subtitle files (SRT, ASS, VTT, TTML, SAMI, SBV and text SUB), and picture-in-picture
   (with the subtitles in Chrome and Edge)
   and casting to a TV with Chromecast or AirPlay; the app casts to a Chromecast too, with the video coming from your server). Updates,
   History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, find an anime from a screenshot (the picture goes to

@@ -1,10 +1,12 @@
 package eu.kanade.tachiyomi.ui.anime.player
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import tachiyomiweb.subtitles.Subtitles
 
 /**
  * Tachiyomi Web: some video sites dress their HLS segments up as pictures (a PNG, JPEG or GIF header in front
@@ -53,51 +55,30 @@ class FakeImageHeaderInterceptor : Interceptor {
     }
 
     companion object {
-        fun wrap(client: OkHttpClient): OkHttpClient = client.newBuilder()
+        fun wrap(client: OkHttpClient, subtitles: List<String> = emptyList()): OkHttpClient = client.newBuilder()
             .addInterceptor(FakeImageHeaderInterceptor())
-            .addInterceptor(SubtitleDrawingsInterceptor())
+            .addInterceptor(SubtitleInterceptor(subtitles))
             .build()
     }
 }
 
-/** Takes what is left of ASS out of WebVTT and SRT subtitles (as the runner does for the website: Subtitles.kt). */
-class SubtitleDrawingsInterceptor : Interceptor {
+/**
+ * Turns the subtitles at these addresses into clean WebVTT, whatever kind they are, and those inside HLS streams too
+ * (the converter is the runner's own, as for the website: Subtitles.kt).
+ */
+class SubtitleInterceptor(subtitles: List<String>) : Interceptor {
+    private val known = subtitles.mapNotNull { it.toHttpUrlOrNull() }.toSet()
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val res = chain.proceed(chain.request())
-        val path = chain.request().url.encodedPath.lowercase()
-        if (res.code != 200 || !(path.endsWith(".vtt") || path.endsWith(".srt"))) return res
-        val type = res.body.contentType()
-        val body = cleanCues(res.body.string()).toResponseBody(type)
-        return res.newBuilder().header("Content-Length", body.contentLength().toString()).body(body).build()
-    }
-
-    companion object {
-        /** "m 0 0 l 57 0 57 8 0 8": a box behind a sign that a converter upstream kept as words. */
-        private val drawing = Regex("^m\\s+-?[\\d.]+\\s+-?[\\d.]+(\\s+([mnlbspc]|-?[\\d.]+))*$", RegexOption.IGNORE_CASE)
-        private val tag = Regex("<[^>]*>")
-        private val gap = Regex("\n{2,}")
-
-        /** A WebVTT cue with no place of its own, whose words start in bold. */
-        private val bold = Regex("(-->[ \\t]*[\\d:.]+)[ \\t]*(\n(?:<[^>]*>)*<b>)")
-
-        /**
-         * Leaves out cues that are only a drawing, and cues repeated with the same time and words. ASS's own space and
-         * line break become a space, and signs (the bold cues, where only some are) go to the top, off what is said.
-         */
-        fun cleanCues(subtitles: String): String {
-            val seen = HashSet<String>()
-            val text = subtitles.replace("\r\n", "\n").replace('\r', '\n').replace(Regex("(\\\\[hN])+"), " ")
-            val blocks = text.split(gap).filter { block ->
-                val lines = block.lines()
-                val at = lines.indexOfFirst { "-->" in it }
-                if (at < 0) return@filter true
-                val words = lines.drop(at + 1).map { it.replace(tag, "").trim() }.filter { it.isNotEmpty() }
-                if (words.isNotEmpty() && words.all { drawing.matches(it) }) return@filter false
-                seen.add(lines.drop(at).joinToString("\n"))
-            }
-            if (blocks.count { bold.containsMatchIn(it) } * 2 >= blocks.count { "-->" in it }) return blocks.joinToString("\n\n")
-            return blocks.joinToString("\n\n") { bold.replace(it, "$1 line:0$2") }
-        }
+        val url = chain.request().url
+        if (res.code != 200 || !(url in known || url.encodedPath.endsWith(".vtt", ignoreCase = true))) return res
+        val text = Subtitles.toVtt(Subtitles.decode(res.body.bytes(), res.body.contentType()?.charset()))
+        val body = text.toResponseBody("text/vtt; charset=utf-8".toMediaType())
+        return res.newBuilder()
+            .header("Content-Type", "text/vtt; charset=utf-8")
+            .header("Content-Length", body.contentLength().toString())
+            .body(body)
+            .build()
     }
 }

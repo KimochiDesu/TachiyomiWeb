@@ -41,6 +41,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import tachiyomiweb.subtitles.Subtitles
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.net.InetAddress
@@ -589,16 +590,13 @@ object AnimeRoutes {
         val track = entry.video.subtitleTracks.getOrNull(query["i"]?.toIntOrNull() ?: -1) ?: throw NoSuchElementException("No such subtitle")
         val text =
             if (track.url.startsWith("data:")) {
-                val comma = track.url.indexOf(',')
-                val meta = track.url.substring(5, comma.coerceAtLeast(5))
-                val data = track.url.substring(comma + 1)
-                if (meta.endsWith(";base64")) String(Base64.getDecoder().decode(data)) else java.net.URLDecoder.decode(data, Charsets.UTF_8)
+                Subtitles.fromDataUrl(track.url)
             } else {
                 checkPublic(track.url)
                 val (client, headers) = clientAndHeaders(source, entry.video)
                 client.newCall(GET(track.url, headers)).execute().use { res ->
                     if (!res.isSuccessful) return sendText(ex, 502, "text/plain", "Subtitle request failed: HTTP ${res.code}")
-                    res.body.string()
+                    Subtitles.decode(res.body.bytes(), res.body.contentType()?.charset())
                 }
             }
         sendText(ex, 200, "text/vtt; charset=utf-8", Subtitles.toVtt(text))

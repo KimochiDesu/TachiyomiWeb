@@ -46,6 +46,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import tachiyomiweb.subtitles.Subtitles
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -328,19 +329,23 @@ object AnimeDownloads {
                     )
                 }
             }
-            // subtitles: saved as files
+            // subtitles: saved as files, as clean WebVTT (no "url" kept: that one told the kind of those saved before 1.8.4)
             val subs = JSONArray()
             val dir = File(root, "subtitles/${ep.id.hashCode().toUInt()}").apply { mkdirs() }
             video.subtitleTracks.forEachIndexed { i, t ->
                 runCatching {
-                    val ext = t.url.substringBefore('?').substringAfterLast('.', "vtt").take(4).lowercase()
-                    val file = File(dir, "$i.$ext")
-                    val req = Request.Builder().url(t.url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
-                    client.newCall(req).execute().use { r ->
-                        if (!r.isSuccessful) error("HTTP ${r.code}")
-                        file.outputStream().use { out -> r.body.byteStream().copyTo(out) }
+                    val file = File(dir, "$i.vtt")
+                    val text = if (t.url.startsWith("data:")) {
+                        Subtitles.fromDataUrl(t.url)
+                    } else {
+                        val req = Request.Builder().url(t.url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
+                        client.newCall(req).execute().use { r ->
+                            if (!r.isSuccessful) error("HTTP ${r.code}")
+                            Subtitles.decode(r.body.bytes(), r.body.contentType()?.charset())
+                        }
                     }
-                    subs.put(JSONObject().put("lang", t.lang).put("file", file.absolutePath).put("url", t.url))
+                    file.writeText(Subtitles.toVtt(text))
+                    subs.put(JSONObject().put("lang", t.lang).put("file", file.absolutePath))
                 }
             }
             val data = JSONObject()

@@ -103,6 +103,8 @@ android {
     }
 
     sourceSets {
+        // the subtitle converter, shared with the website's runner
+        getByName("main").kotlin.directories.add("../../../runner/src/main/kotlin/tachiyomiweb/subtitles")
         getByName("foss").java.directories.add("src/foss/java")
         getByName("debug").java.directories.add("src/debug/java")
         getByName("benchmark").java.directories.add("src/debug/java")

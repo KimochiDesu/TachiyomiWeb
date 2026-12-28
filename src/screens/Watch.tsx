@@ -1337,7 +1337,7 @@ export default function Watch() {
                 <Icon name="upload_file" /> Open a file
                 <input
                   type="file"
-                  accept=".srt,.ass,.ssa,.vtt"
+                  accept=".srt,.ass,.ssa,.vtt,.ttml,.dfxp,.xml,.smi,.sami,.sub,.sbv"
                   className="visually-hidden"
                   onChange={(e) => openSubtitles(e.target.files?.[0])}
                 />

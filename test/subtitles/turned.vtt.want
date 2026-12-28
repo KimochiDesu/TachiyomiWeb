@@ -1,0 +1,25 @@
+WEBVTT
+X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000
+
+STYLE
+::cue { color: white }
+
+00:07:17.000 --> 00:07:20.000 line:0
+<b>From Grid</b>
+
+00:07:17.000 --> 00:07:20.000 align:center line:0
+<b>Shop</b>
+
+00:07:18.000 --> 00:07:20.000
+One
+Two
+
+00:07:21.000 --> 00:07:22.000 line:10%
+<b>Placed</b>
+
+00:07:23.000 --> 00:07:23.080
+Moving sign
+
+00:07:24.000 --> 00:07:25.000
+Three
+

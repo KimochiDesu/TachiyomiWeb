@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="25" ttp:tickRate="10000000">
+<body><div>
+<p begin="00:00:01.500" end="00:00:02.500" region="r1">First<br/><span tts:fontStyle="italic">sec
+ond</span></p>
+<p begin="3s" dur="1.5s">AT&amp;T</p>
+<p begin="50000000t" end="00:00:06:05">Ticks</p>
+<p begin="7s" end="8s"/>
+</div></body></tt>

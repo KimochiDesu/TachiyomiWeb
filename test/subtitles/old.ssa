@@ -1,0 +1,8 @@
+[Script Info]
+[V4 Styles]
+Format: Name, Alignment
+Style: Top,6
+[Events]
+Format: Marked, Start, End, Style, Text
+Dialogue: Marked=0,0:00:01.00,0:00:02.00,Top,Up
+Dialogue: Marked=0,0:00:02.00,0:00:03.00,Other,{\a10}Middle

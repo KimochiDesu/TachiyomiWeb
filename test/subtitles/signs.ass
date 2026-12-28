@@ -1,0 +1,27 @@
+[Script Info]
+PlayResX: 1000
+PlayResY: 500
+
+[V4+ Styles]
+Format: Name, Fontname, Alignment
+Style: Default,Arial,2
+Style: Top,Arial,8
+Style: Left,Arial,4
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Comment: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,not shown
+Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\i1}Well,\hyes{\i0} & <no>\Nsecond
+Dialogue: 0,0:00:03.00,0:00:04.00,Top,,0,0,0,,Up
+Dialogue: 0,0:00:03.00,0:00:04.00,Left,,0,0,0,,Aside
+Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\an2\pos(250,100)}Shop\NOpen
+Dialogue: 1,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\an2\pos(251,101)}Shop\NOpen
+Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\an7\pos(100,50)}Corner
+Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\p1}m 0 0 l 57 0{\p0}
+Dialogue: 0,0:00:10.00,0:00:12.00,Top,,0,0,0,fx,{\pos(1,1)}k
+Dialogue: 0,0:00:10.10,0:00:12.00,Top,,0,0,0,fx,{\pos(2,1)}i
+Dialogue: 0,0:00:10.20,0:00:12.00,Top,,0,0,0,fx,{\pos(3,1)}m
+Dialogue: 0,0:00:10.30,0:00:12.00,Top,,0,0,0,fx,{\pos(4,1)}o
+Dialogue: 0,0:00:10.40,0:00:12.00,Top,,0,0,0,fx,{\pos(5,1)}c
+Dialogue: 0,0:00:10.50,0:00:12.00,Top,,0,0,0,fx,{\pos(6,1)}h
+Dialogue: 0,0:00:11.00,0:00:12.00,Default,,0,0,0,,No.
