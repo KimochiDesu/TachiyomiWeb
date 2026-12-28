@@ -63,10 +63,17 @@ function fromAss(text: string) {
 /** "m 0 0 l 57 0 57 8 0 8": a box behind a sign that a converter upstream kept as words. */
 const DRAWING = /^m\s+-?[\d.]+\s+-?[\d.]+(\s+([mnlbspc]|-?[\d.]+))*$/i;
 
-/** Leaves out cues that are only a drawing, and cues repeated with the same time and words (as Subtitles.kt). */
-function withoutDrawings(vtt: string) {
+/** A cue with no place of its own, whose words start in bold. */
+const BOLD = /(-->[ \t]*[\d:.]+)[ \t]*(\n(?:<[^>]*>)*<b>)/;
+
+/**
+ * Leaves out cues that are only a drawing, and cues repeated with the same time and words; ASS's own space and line
+ * break become a space, and signs (the bold cues, where only some are) go to the top (as Subtitles.kt).
+ */
+function cleanCues(vtt: string) {
   const seen = new Set<string>();
-  return vtt
+  const blocks = vtt
+    .replace(/(\\[hN])+/g, ' ')
     .split(/\n{2,}/)
     .filter((block) => {
       const lines = block.split('\n');
@@ -76,14 +83,15 @@ function withoutDrawings(vtt: string) {
       if (words.length && words.every((w) => DRAWING.test(w))) return false;
       const cue = lines.slice(at).join('\n');
       return !seen.has(cue) && !!seen.add(cue);
-    })
-    .join('\n\n');
+    });
+  const some = blocks.filter((b) => BOLD.test(b)).length * 2 < blocks.filter((b) => b.includes('-->')).length;
+  return blocks.map((b) => (some ? b.replace(BOLD, '$1 line:0$2') : b)).join('\n\n');
 }
 
 export function toVtt(raw: string): string {
   const text = clean(raw);
-  if (/^\s*WEBVTT/.test(text)) return withoutDrawings(text.trimStart());
-  return /^\s*\[(script info|v4\+? styles|events)\]/im.test(text) ? fromAss(text) : withoutDrawings(fromSrt(text));
+  if (/^\s*WEBVTT/.test(text)) return cleanCues(text.trimStart());
+  return /^\s*\[(script info|v4\+? styles|events)\]/im.test(text) ? fromAss(text) : cleanCues(fromSrt(text));
 }
 
 /** Older files aren't UTF-8: then they are read as Western European (or UTF-16 when they say so). */

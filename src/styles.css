@@ -1683,10 +1683,7 @@ kbd {
   inset: 0;
   margin: auto;
 }
-/* the subtitles make room for the bar */
-.watch-video::-webkit-media-text-track-container {
-  transition: transform 0.25s;
-}
+/* the subtitles make room for the bar (BAR_LIFT in subtitleStyle.ts; the ones at the top are held in place there) */
 .watch-box.bar-shown .watch-video::-webkit-media-text-track-container {
   transform: translateY(-72px);
 }

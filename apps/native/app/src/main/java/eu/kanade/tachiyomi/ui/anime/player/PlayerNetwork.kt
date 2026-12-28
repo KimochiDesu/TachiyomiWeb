@@ -60,7 +60,7 @@ class FakeImageHeaderInterceptor : Interceptor {
     }
 }
 
-/** Takes ASS drawings out of WebVTT and SRT subtitles (as the runner does for the website: Subtitles.kt). */
+/** Takes what is left of ASS out of WebVTT and SRT subtitles (as the runner does for the website: Subtitles.kt). */
 class SubtitleDrawingsInterceptor : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -68,7 +68,7 @@ class SubtitleDrawingsInterceptor : Interceptor {
         val path = chain.request().url.encodedPath.lowercase()
         if (res.code != 200 || !(path.endsWith(".vtt") || path.endsWith(".srt"))) return res
         val type = res.body.contentType()
-        val body = withoutDrawings(res.body.string()).toResponseBody(type)
+        val body = cleanCues(res.body.string()).toResponseBody(type)
         return res.newBuilder().header("Content-Length", body.contentLength().toString()).body(body).build()
     }
 
@@ -78,17 +78,26 @@ class SubtitleDrawingsInterceptor : Interceptor {
         private val tag = Regex("<[^>]*>")
         private val gap = Regex("\n{2,}")
 
-        /** Leaves out cues that are only a drawing, and cues repeated with the same time and words. */
-        fun withoutDrawings(subtitles: String): String {
+        /** A WebVTT cue with no place of its own, whose words start in bold. */
+        private val bold = Regex("(-->[ \\t]*[\\d:.]+)[ \\t]*(\n(?:<[^>]*>)*<b>)")
+
+        /**
+         * Leaves out cues that are only a drawing, and cues repeated with the same time and words. ASS's own space and
+         * line break become a space, and signs (the bold cues, where only some are) go to the top, off what is said.
+         */
+        fun cleanCues(subtitles: String): String {
             val seen = HashSet<String>()
-            return subtitles.replace("\r\n", "\n").replace('\r', '\n').split(gap).filter { block ->
+            val text = subtitles.replace("\r\n", "\n").replace('\r', '\n').replace(Regex("(\\\\[hN])+"), " ")
+            val blocks = text.split(gap).filter { block ->
                 val lines = block.lines()
                 val at = lines.indexOfFirst { "-->" in it }
                 if (at < 0) return@filter true
                 val words = lines.drop(at + 1).map { it.replace(tag, "").trim() }.filter { it.isNotEmpty() }
                 if (words.isNotEmpty() && words.all { drawing.matches(it) }) return@filter false
                 seen.add(lines.drop(at).joinToString("\n"))
-            }.joinToString("\n\n")
+            }
+            if (blocks.count { bold.containsMatchIn(it) } * 2 >= blocks.count { "-->" in it }) return blocks.joinToString("\n\n")
+            return blocks.joinToString("\n\n") { bold.replace(it, "$1 line:0$2") }
         }
     }
 }

@@ -190,6 +190,10 @@ export default function Watch() {
     }
   };
   const subStyle = subtitleStyleStore.use();
+  // the bar shows while the mouse moves, after a tap or a key, and while paused
+  const [paused, setPaused] = useState(true);
+  const [awake, setAwake] = useState(false);
+  const barShown = awake || paused;
   const [levels, setLevels] = useState<{ height: number; bitrate: number }[]>(
     [],
   );
@@ -461,7 +465,7 @@ export default function Watch() {
     const apply = () => {
       const ours = Array.from(el.querySelectorAll("track")).map((t) => t.track);
       const want = subtitle >= 0 ? ours[subtitle] : undefined;
-      if (want) adjustCues(want, subStyle);
+      if (want) adjustCues(want, subStyle, el.closest(".bar-shown") && el);
       for (let i = 0; i < el.textTracks.length; i++) {
         const t = el.textTracks[i];
         const mode = t === want ? "showing" : "disabled";
@@ -478,7 +482,7 @@ export default function Watch() {
       el.textTracks.removeEventListener("addtrack", apply);
       el.textTracks.removeEventListener("change", apply);
     };
-  }, [subtitle, play, subStyle, subs]);
+  }, [subtitle, play, subStyle, subs, barShown]);
 
   // a new episode starts without the last one's AniSkip times or countdown
   useEffect(() => {
@@ -628,10 +632,6 @@ export default function Watch() {
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
-  // the bar shows while the mouse moves, after a tap or a key, and while paused
-  const [paused, setPaused] = useState(true);
-  const [awake, setAwake] = useState(false);
-  const barShown = awake || paused;
   const sleep = useRef(0);
   const rest = () => (clearTimeout(sleep.current), setAwake(false));
   const wake = () => {

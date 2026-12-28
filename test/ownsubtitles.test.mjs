@@ -9,3 +9,9 @@ test('drawings and repeated cues go, words stay (WebVTT and SRT)', () => {
   assert.equal(toVtt(['WEBVTT', cue('.', '<b>Sign</b>'), cue('.', box), cue('.', '<b>Sign</b>'), cue('.', 'm, 3 items')].join('\r\n\r\n')).trim(), want);
   assert.equal(toVtt([`1\n${cue(',', '<b>Sign</b>')}`, `2\n${cue(',', box)}`, `3\n${cue(',', 'm, 3 items')}`].join('\n\n')).trim(), want);
 });
+
+test('ASS spaces are read, signs go to the top', () => {
+  const cue = (words, place = '') => `00:07:17.000 --> 00:07:20.000${place}\n${words}`;
+  const raw = ['WEBVTT', cue('<b>From\\h\\hGrid</b>'), cue('One\\N\\NTwo'), cue('Three')].join('\n\n');
+  assert.equal(toVtt(raw), ['WEBVTT', cue('<b>From Grid</b>', ' line:0'), cue('One Two'), cue('Three')].join('\n\n'));
+});

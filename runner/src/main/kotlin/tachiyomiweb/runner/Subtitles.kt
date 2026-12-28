@@ -6,29 +6,36 @@ object Subtitles {
         val text = raw.removePrefix("﻿").replace("\r\n", "\n").replace('\r', '\n')
         val head = text.trimStart()
         return when {
-            head.startsWith("WEBVTT") -> withoutDrawings(text)
+            head.startsWith("WEBVTT") -> cleanCues(text)
             head.startsWith("[Script Info]") || head.contains("\n[Events]") -> fromAss(text)
-            else -> withoutDrawings(fromSrt(text))
+            else -> cleanCues(fromSrt(text))
         }
     }
 
     /** "m 0 0 l 57 0 57 8 0 8": an ASS vector drawing that a converter upstream kept as words. */
     private val drawing = Regex("^m\\s+-?[\\d.]+\\s+-?[\\d.]+(\\s+([mnlbspc]|-?[\\d.]+))*$", RegexOption.IGNORE_CASE)
 
+    /** A cue with no place of its own, whose words start in bold. */
+    private val bold = Regex("(-->[ \\t]*[\\d:.]+)[ \\t]*(\n(?:<[^>]*>)*<b>)")
+
     /**
      * Some sources send subtitles already turned into WebVTT from styled ASS ones, drawing commands and all:
      * cues that are only a drawing are taken out, and cues repeated with the same time and words show once.
+     * ASS's own space and line break (\h, \N) become a space. The place of signs is lost on the way, which puts
+     * them in the middle of what is said: where only some cues are bold, those are the signs, and go to the top.
      */
-    private fun withoutDrawings(vtt: String): String {
+    private fun cleanCues(vtt: String): String {
         val seen = HashSet<String>()
-        return vtt.split(Regex("\n{2,}")).filter { block ->
+        val blocks = vtt.replace(Regex("(\\\\[hN])+"), " ").split(Regex("\n{2,}")).filter { block ->
             val lines = block.lines()
             val at = lines.indexOfFirst { it.contains("-->") }
             if (at < 0) return@filter true
             val words = lines.drop(at + 1).joinToString("\n") { it.replace(Regex("<[^>]*>"), "").trim() }.trim()
             if (words.isNotEmpty() && words.lines().all { drawing.matches(it.trim()) || it.isBlank() }) return@filter false
             seen.add(lines.drop(at).joinToString("\n"))
-        }.joinToString("\n\n")
+        }
+        if (blocks.count { bold.containsMatchIn(it) } * 2 >= blocks.count { "-->" in it }) return blocks.joinToString("\n\n")
+        return blocks.joinToString("\n\n") { bold.replace(it, "$1 line:0$2") }
     }
 
     private fun fromSrt(text: String): String {

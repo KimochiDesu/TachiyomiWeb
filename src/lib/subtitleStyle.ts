@@ -77,11 +77,18 @@ const shifted = new WeakMap<TextTrack, number>();
 /** Cue → its line as the subtitle file had it, to put back when Raise goes to 0. */
 const lines = new WeakMap<VTTCue, { line: LineAndPositionSetting; snap: boolean }>();
 
-/** Applies the timing and height settings to a track's cues (once they've loaded). */
-export function adjustCues(track: TextTrack, s: SubtitleStyle) {
+/** How far styles.css moves all subtitles up while the player's bar shows. Firefox has no way to move them. */
+export const BAR_LIFT = typeof CSS !== 'undefined' && CSS.supports('-moz-appearance', 'none') ? 0 : 72;
+
+/**
+ * Applies the timing and height settings to a track's cues (once they've loaded). `lifted`: the video, while its
+ * bar shows. Cues in the top half then go down by what the lift takes, so they don't leave the picture.
+ */
+export function adjustCues(track: TextTrack, s: SubtitleStyle, lifted?: HTMLVideoElement | null) {
   const cues = track.cues;
   if (!cues || !cues.length) return;
   const d = s.delay - (shifted.get(track) ?? 0);
+  let redraw = false;
   for (let i = 0; i < cues.length; i++) {
     const cue = cues[i] as VTTCue;
     if (d) {
@@ -93,9 +100,23 @@ export function adjustCues(track: TextTrack, s: SubtitleStyle) {
     // Signs the subtitle file places somewhere on screen stay there: Raise only moves the usual bottom lines.
     const raise = s.raise > 0 && orig.line === 'auto';
     const snap = raise ? true : orig.snap;
-    const line = raise ? -1 - s.raise : orig.line;
+    let line = raise ? -1 - s.raise : orig.line;
+    if (lifted && typeof line === 'number' && line >= 0) {
+      const { clientWidth: w, clientHeight: h } = lifted;
+      // a line of text is about 6.5% of the shorter side at the usual size
+      if (snap) line += Math.ceil(BAR_LIFT / (Math.min(w, h) * 0.065 * (s.size / 100)));
+      else if (line < 50) line += (BAR_LIFT / h) * 100;
+    }
     if (cue.snapToLines !== snap) cue.snapToLines = snap;
-    if (cue.line !== line) cue.line = line;
+    if (cue.line !== line) {
+      cue.line = line;
+      redraw ||= Array.from(track.activeCues ?? []).includes(cue);
+    }
+  }
+  // Chrome leaves a cue that is on screen where it was until the track is shown anew
+  if (redraw && track.mode === 'showing') {
+    track.mode = 'hidden';
+    track.mode = 'showing';
   }
   shifted.set(track, s.delay);
 }
