@@ -1566,63 +1566,132 @@ kbd {
   max-width: 460px;
   pointer-events: auto;
 }
-/* what's drawn over the video; a popover while the browser shows only the video in full screen (Watch.tsx) */
+/* what's drawn over the video */
 .watch-over {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  overflow: visible;
+  overflow: hidden;
   pointer-events: none;
 }
-.watch-over[popover] {
-  position: fixed;
-}
-/* Chrome and Edge only gray theirs out: it keeps its place in the bar, and ours goes exactly over it */
-.watch-video[controlslist~="nofullscreen"]::-webkit-media-controls-fullscreen-button {
-  opacity: 0;
-}
-.watch-full {
+.watch-quick {
   position: absolute;
-  right: 48px;
-  bottom: 24px;
-  width: 48px;
-  height: 48px;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: 88px;
+  z-index: 2;
+}
+.watch-quick .btn {
+  pointer-events: auto;
+}
+/* the player's bar (components/PlayerBar.tsx): everything in it comes and goes together */
+.player-bar {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  padding: 40px calc(12px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  color: #fff;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.player-bar.shown,
+.player-bar:has(:focus-visible) {
+  opacity: 1;
+}
+.player-bar.shown > *,
+.player-bar:has(:focus-visible) > * {
+  pointer-events: auto;
+}
+.player-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.player-buttons button {
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #fff;
+  flex-shrink: 0;
+  color: inherit;
   background: none;
   cursor: pointer;
-  pointer-events: auto;
 }
-.watch-full .material-symbols-rounded {
-  font-size: 20px;
+.player-buttons button .material-symbols-rounded {
+  font-size: 28px;
 }
-.watch-full:hover {
+.player-buttons button:hover {
   background: rgba(255, 255, 255, 0.15);
 }
-.watch-quick {
+.player-bar :focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.player-time {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.player-bar input[type='range'] {
+  appearance: none;
+  display: block;
+  height: 20px;
+  margin: 0;
+  background: linear-gradient(to right, #fff var(--at, 0%), rgba(255, 255, 255, 0.55) var(--at, 0%) var(--loaded, 0%), rgba(255, 255, 255, 0.3) 0) center / 100% 4px no-repeat;
+  cursor: pointer;
+  touch-action: none;
+}
+.player-bar input[type='range']::-webkit-slider-runnable-track {
+  background: none;
+}
+.player-bar input[type='range']::-moz-range-track {
+  background: none;
+}
+.player-bar input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+.player-bar input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+.player-bar input.player-seek {
+  width: calc(100% - 16px);
+  margin: 0 8px;
+}
+.player-bar input.player-volume {
+  width: 80px;
+}
+/* phones and tablets have their own volume buttons */
+@media (hover: none) {
+  .player-bar input.player-volume {
+    display: none;
+  }
+}
+.player-wait {
   position: absolute;
-  right: 16px;
-  bottom: 64px;
-  z-index: 2;
-  display: flex;
-  gap: 8px;
+  inset: 0;
+  margin: auto;
 }
-.watch-quick .btn {
-  pointer-events: auto;
+/* the subtitles make room for the bar */
+.watch-video::-webkit-media-text-track-container {
+  transition: transform 0.25s;
 }
-.watch-box:fullscreen .watch-quick,
-.watch-over[popover] .watch-quick {
-  right: calc(16px + env(safe-area-inset-right));
-  bottom: 96px;
+.watch-box.bar-shown .watch-video::-webkit-media-text-track-container {
+  transform: translateY(-72px);
+}
+.watch-box:fullscreen:not(.bar-shown) {
+  cursor: none;
 }
 .watch-controls {
   display: flex;

@@ -1,11 +1,11 @@
 // Touch controls of the video player, like the Android app's (PlayerGestures.kt): double-tap a side to skip 10 seconds
 // (each further tap adds 10), hold for double speed and, in full screen, swipe up or down on the left for brightness and
-// on the right for volume. Outside full screen a swipe scrolls the page. Single taps stay the browser's own controls.
+// on the right for volume. Outside full screen a swipe scrolls the page. Single taps show the player's bar (Watch.tsx).
 
 const HOLD_MS = 500;
 const DOUBLE_MS = 300;
 const SLOP = 10;
-/** the browser's own buttons and time bar, and the phone's own swipes from the edges */
+/** the player's buttons and time bar, and the phone's own swipes from the edges */
 const TOP = 40;
 const BOTTOM = 80;
 

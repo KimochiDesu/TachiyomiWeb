@@ -32,6 +32,7 @@ import { ShareDialog } from "../components/ShareDialog";
 import { SwitchSourceDialog } from "../components/SwitchSource";
 import { switchAnime } from "../lib/switchSource";
 import { Glow } from "../components/Glow";
+import { OWN_BAR, PlayerBar } from "../components/PlayerBar";
 import { useMarks } from "../lib/fillers";
 import { usePlayerRemote } from "../lib/remote";
 import { PartyChat } from "../components/PartyChat";
@@ -61,9 +62,6 @@ interface Choice {
   hoster: number;
   video: number;
 }
-
-/** The browser leaves its own full screen button out when asked. */
-const OWN_FULLSCREEN = "controlsList" in HTMLVideoElement.prototype;
 
 /** Shows whose episode list this page loaded (once a visit to the site is enough). */
 const listLoaded = new Set<string>();
@@ -611,36 +609,44 @@ export default function Watch() {
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen();
-    else boxRef.current?.requestFullscreen?.().catch(() => {});
+    else
+      boxRef.current
+        ?.requestFullscreen?.()
+        .then(() => {
+          // a phone turns to the video's side, as with the browser's own full screen
+          const el = videoRef.current;
+          const turn = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+          if (el && el.videoWidth > el.videoHeight) return turn?.lock?.("landscape");
+        })
+        .catch(() => {});
   };
   const leaveFullscreen = () => void (document.fullscreenElement && document.exitFullscreen());
 
-  // the browser's own full screen takes only the video, and lets nobody press what's drawn over it. Chrome and Edge let
-  // us leave their button out (OWN_FULLSCREEN); elsewhere it follows as a popover, which stays above the video
-  // shortcut: an iPhone's own full screen shows nothing of the page, until Safari there lets a page fill the screen
-  const overRef = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   useEffect(() => {
-    const onChange = () => {
-      const el = document.fullscreenElement;
-      const over = overRef.current;
-      setFull(!!el && !!boxRef.current?.contains(el));
-      if (el && el === videoRef.current) {
-        over?.setAttribute("popover", "manual");
-        over?.showPopover?.();
-      } else over?.removeAttribute("popover");
-    };
+    const onChange = () => setFull(!!boxRef.current && document.fullscreenElement === boxRef.current);
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
-  // our full screen button comes and goes with the video's own bar, where it takes the place of the browser's
+  // the bar shows while the mouse moves, after a tap or a key, and while paused
   const [paused, setPaused] = useState(true);
   const [awake, setAwake] = useState(false);
+  const barShown = awake || paused;
   const sleep = useRef(0);
+  const rest = () => (clearTimeout(sleep.current), setAwake(false));
   const wake = () => {
     setAwake(true);
     clearTimeout(sleep.current);
-    sleep.current = window.setTimeout(() => setAwake(false), 3000);
+    sleep.current = window.setTimeout(() => setAwake(false), 2500);
+  };
+  const touched = useRef(false);
+  const onVideoClick = () => {
+    const el = videoRef.current;
+    if (!OWN_BAR || pipWindow || !el || !play) return;
+    // a tap shows or hides the bar; a click plays or pauses
+    if (touched.current) return awake ? rest() : wake();
+    if (el.paused) el.play().catch(() => {});
+    else el.pause();
   };
   useEffect(() => () => clearTimeout(sleep.current), []);
 
@@ -769,6 +775,7 @@ export default function Watch() {
       else if (key === "P" && prev)
         goEpisode(prev.id);
       else return;
+      wake();
       // handled here only: a focused <video> would otherwise toggle or seek a second time with its own controls
       e.preventDefault();
       e.stopPropagation();
@@ -902,19 +909,23 @@ export default function Watch() {
       <div className={`watch-layout${theater ? " theater" : ""}`}>
         <div className="watch-main">
           <div
-            className="watch-box"
+            className={`watch-box${barShown ? " bar-shown" : ""}`}
             ref={boxRef}
             style={pictureStyle(picture)}
-            onPointerMove={wake}
-            onPointerDown={wake}
+            onPointerMove={(e) => e.pointerType === "mouse" && wake()}
+            onPointerLeave={(e) => e.pointerType === "mouse" && rest()}
+            onPointerDown={(e) => {
+              touched.current = e.pointerType !== "mouse";
+              if (e.target !== videoRef.current) wake();
+            }}
             onKeyDown={wake}
           >
             <style>{subtitleCss(".watch-video", subStyle)}</style>
             <video
               ref={videoRef}
               className="watch-video"
-              controls
-              controlsList="nofullscreen"
+              controls={!OWN_BAR || !!pipWindow}
+              onClick={onVideoClick}
               playsInline
               crossOrigin="anonymous"
               onTimeUpdate={(e) => {
@@ -968,7 +979,7 @@ export default function Watch() {
                 </button>
               </div>
             )}
-            <div className="watch-over" ref={overRef}>
+            <div className="watch-over">
               {(loading || error || !source) && (
                 <div className="watch-overlay">
                   {error || !source ? (
@@ -1030,16 +1041,7 @@ export default function Watch() {
                   )}
                 </div>
               )}
-              {OWN_FULLSCREEN && play && !pipWindow && (awake || paused) && (
-                <button
-                  className="watch-full"
-                  title={full ? "Leave full screen (F)" : "Full screen (F)"}
-                  aria-label={full ? "Leave full screen" : "Full screen"}
-                  onClick={toggleFullscreen}
-                >
-                  <Icon name={full ? "fullscreen_exit" : "fullscreen"} />
-                </button>
-              )}
+              {OWN_BAR && play && !pipWindow && <PlayerBar video={videoRef} shown={barShown} full={full} onFullscreen={toggleFullscreen} />}
             </div>
           </div>
 
