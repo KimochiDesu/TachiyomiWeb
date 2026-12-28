@@ -220,7 +220,7 @@ export default function MangaDetails() {
         />
       )}
       {refreshing && (
-        <div className="progress-bar indeterminate" style={{ position: 'sticky', top: 64, zIndex: 19, borderRadius: 0 }}>
+        <div className="progress-bar indeterminate" style={{ position: 'sticky', top: 'calc(var(--top-h) + var(--banners))', zIndex: 19, borderRadius: 0 }}>
           <div />
         </div>
       )}

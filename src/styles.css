@@ -30,6 +30,7 @@
   --nav-h: 80px;
   --rail-w: 88px;
   --top-h: 64px;
+  --banners: 0px;
   --font: 'Roboto', 'Segoe UI', system-ui, -apple-system, 'Noto Sans', 'Noto Sans JP', sans-serif;
   color-scheme: dark;
 }
@@ -184,10 +185,10 @@ img {
     display: flex;
   }
   .bottom-nav {
-    top: 0;
+    top: var(--banners);
     right: auto;
     width: var(--rail-w);
-    height: var(--vh);
+    height: calc(var(--vh) - var(--banners));
     flex-direction: column;
     justify-content: flex-start;
     padding-top: 12px;
@@ -221,7 +222,7 @@ img {
 /* ---------- Top app bar ---------- */
 .topbar {
   position: sticky;
-  top: 0;
+  top: var(--banners);
   z-index: 20;
   height: var(--top-h);
   display: flex;
@@ -316,7 +317,7 @@ img {
   scrollbar-width: none;
   border-bottom: 1px solid var(--divider);
   position: sticky;
-  top: var(--top-h);
+  top: calc(var(--top-h) + var(--banners));
   z-index: 19;
   background: var(--background);
 }
@@ -1056,7 +1057,7 @@ select.textfield option {
 }
 .update-banner {
   position: sticky;
-  top: var(--top-h);
+  top: calc(var(--top-h) + var(--banners));
   z-index: 18;
   background: var(--surface-container);
   padding: 8px 16px;
@@ -1080,7 +1081,10 @@ select.textfield option {
   text-align: center;
   font-size: 13px;
   font-weight: 500;
-  padding: 4px;
+  /* everything that sticks to the top leaves room for these (--banners, App.tsx) */
+  height: 28px;
+  line-height: 28px;
+  overflow: hidden;
   background: var(--primary);
   color: var(--on-primary);
 }
@@ -1088,9 +1092,8 @@ select.textfield option {
   display: block;
   width: 100%;
   border: 0;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  padding: 0;
+  font-family: inherit;
   cursor: pointer;
   background: var(--error);
   color: var(--background);

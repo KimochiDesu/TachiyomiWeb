@@ -22,7 +22,8 @@ Back to the [README](../README.md). [What the website and the app each have](web
 - **NSFW filter** (on the website and in the app): tag a category as NSFW under Categories, and its series are gone from
   your library, history, updates, Today, statistics, widgets and notifications. To see them, hold the
   logo at the top of More: then only those show, with their own history, until you hold it again or close the tab or the
-  app. Nothing in the menus gives it away. Tags are your own; admins can also tag a whole
+  app. Nothing in the menus gives it away. What you only read, without adding it to your library, is
+  hidden too when it comes from a site whose series in your library are all tagged, or when its genre is hentai. Tags are your own; admins can also tag a whole
   extension for everyone (Browse → Extensions, on the website).
 - **Open on your phone** (⋮ on a series, on the website): the app goes to that series the next time you open it, once, or
   right away if it's open. When it's closed you get a notification to tap. A phone's browser with the site open works too.

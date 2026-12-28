@@ -1,5 +1,5 @@
 // The NSFW filter: series in a category you tagged, or from an extension the admins tagged (server/nsfw.mjs), are left
-// out of the library, history and the rest. The NSFW view (hold the logo in More) shows those instead, until this tab is reloaded.
+// out of the library, history and the rest, and so is what you only read where it plainly belongs to those. The NSFW view (hold the logo in More) shows those instead, until this tab is reloaded.
 import { db, type Anime, type AnimeHistory, type History, type Manga } from '../db';
 import { createStore } from './store';
 
@@ -43,13 +43,20 @@ export function shownIn(on: boolean, sources: string[], series: Pick<Series, 'id
 /** In a tagged category, or in one when it left the library: its history stays hidden. */
 export const inTagged = (tags: Set<number>, s: Pick<Series, 'categories' | 'leftCategories'>) => [...(s.categories ?? []), ...(s.leftCategories ?? [])].some((c) => tags.has(c));
 
+/** Of these series, the tagged ones and those outside the library that belong to them (the same as in server/nsfw.mjs). */
+function hiddenOf<T extends Pick<Manga, 'sourceId' | 'favorite' | 'genres' | 'categories' | 'leftCategories'>>(tags: Set<number>, all: T[]) {
+  const count = new Map<string, number>(); // source -> series in the library, -Infinity with one that isn't tagged
+  for (const s of all) if (s.favorite) count.set(s.sourceId, (count.get(s.sourceId) ?? 0) + (inTagged(tags, s) ? 1 : -Infinity));
+  return all.filter((s) => inTagged(tags, s) || (!s.favorite && ((count.get(s.sourceId) ?? 0) > 0 || s.genres?.some((g) => /hentai/i.test(g)))));
+}
+
 const tagsOf = async (anime: boolean) => new Set((await (anime ? db.animeCategories : db.categories).toArray()).filter((c) => c.nsfw).map((c) => c.id!));
 export async function shownNow() {
   const { on, sources } = nsfwStore.get();
   const [manga, anime] = [await tagsOf(false), await tagsOf(true)];
   return shownIn(on, sources, [
-    ...(manga.size ? await db.manga.filter((m) => inTagged(manga, m)).toArray() : []),
-    ...(anime.size ? await db.anime.filter((a) => inTagged(anime, a)).toArray() : []),
+    ...(manga.size ? hiddenOf(manga, await db.manga.toArray()) : []),
+    ...(anime.size ? hiddenOf(anime, await db.anime.toArray()) : []),
   ]);
 }
 

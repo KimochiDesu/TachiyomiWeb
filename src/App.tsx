@@ -129,8 +129,9 @@ export default function App() {
     if (!isReader) window.scrollTo(0, 0);
   }, [location.pathname, isReader]);
 
+  const banners = isReader ? 0 : [downloadedOnly, incognito, nsfw.on].filter(Boolean).length;
   return (
-    <div className="app">
+    <div className="app" style={{ '--banners': `${banners * 28}px` } as React.CSSProperties}>
       {!isReader && (downloadedOnly || incognito || nsfw.on) && (
         <div style={{ position: 'sticky', top: 0, zIndex: 40 }}>
           {downloadedOnly && <div className="mode-banner">Downloaded only</div>}

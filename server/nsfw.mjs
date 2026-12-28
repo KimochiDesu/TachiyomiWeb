@@ -1,6 +1,7 @@
 // The NSFW filter: categories an account tags (its own; the website keeps the tag on the category, which syncs) and
 // extensions the admins tag for everyone. Series in either are left out of the library, history and the rest, and of
-// notifications, and show only in the NSFW view (src/lib/nsfw.ts on the website, TwNsfw in the app).
+// notifications, and so is what you only read without adding it to the library, where it plainly belongs there: from a
+// source whose series in your library are all tagged, or of a hentai genre. They show only in the NSFW view (src/lib/nsfw.ts on the website, TwNsfw in the app).
 //   GET  /__account/nsfw                            { sources: [id], categories: [name], left: [{ source, url }], hidden }
 //        (for the app, which doesn't know our ids. left: series of tagged categories that aren't in the library any more.
 //        hidden { pkgs, sources }: extensions the admins hide from this account's group: server/hidden.mjs)
@@ -55,7 +56,17 @@ export function nsfwTest(name) {
   const store = storeFor(name);
   const tags = (t) => new Set(inTable(store, t).filter((r) => r.d.nsfw).map((r) => r.id));
   const ids = { manga: tags('categories'), anime: tags('animeCategories') };
-  return (d, kind = 'manga') => sources.has(String(d.sourceId)) || [...(d.categories ?? []), ...(d.leftCategories ?? [])].some((c) => ids[kind].has(c));
+  const tagged = (d, kind) => [...(d.categories ?? []), ...(d.leftCategories ?? [])].some((c) => ids[kind].has(c));
+  const plain = {};
+  for (const kind of ['manga', 'anime']) plain[kind] = ids[kind].size ? plainlyNsfw(inTable(store, kind).map((r) => r.d), (d) => tagged(d, kind)) : () => false;
+  return (d, kind = 'manga') => sources.has(String(d.sourceId)) || tagged(d, kind) || plain[kind](d);
+}
+
+/** Which series outside the library belong to the tagged ones (the same as in src/lib/nsfw.ts and the app's getMangaIdsIn). */
+function plainlyNsfw(all, tagged) {
+  const count = new Map(); // source -> series in the library, -Infinity with one that isn't tagged
+  for (const d of all) if (d.favorite === 1) count.set(d.sourceId, (count.get(d.sourceId) ?? 0) + (tagged(d) ? 1 : -Infinity));
+  return (d) => d.favorite === 0 && (count.get(d.sourceId) > 0 || (d.genres ?? []).some((g) => /hentai/i.test(g)));
 }
 
 function send(res, status, obj) {

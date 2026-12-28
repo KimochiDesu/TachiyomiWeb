@@ -26,7 +26,9 @@ deleteMangaCategoryByMangaId:
 DELETE FROM mangas_categories
 WHERE manga_id = :mangaId;
 
--- Tachiyomi Web: the entries in these categories, and those merged into them, for the NSFW filter
+-- Tachiyomi Web: the entries in these categories, and those merged into them, for the NSFW filter; and the ones only
+-- read, never added to the library, that belong to them: from a source whose library entries are all in
+-- these categories, or of a hentai genre (the same as in server/nsfw.mjs)
 getMangaIdsIn:
 SELECT MC.manga_id
 FROM mangas_categories MC
@@ -37,4 +39,22 @@ SELECT M.manga_id
 FROM merged M
 JOIN mangas_categories MC ON MC.manga_id = M.merge_id
 JOIN categories C ON C._id = MC.category_id
-WHERE C.name IN :names AND M.manga_id IS NOT NULL;
+WHERE C.name IN :names AND M.manga_id IS NOT NULL
+UNION
+SELECT _id
+FROM mangas
+WHERE favorite = 0 AND (
+    genre LIKE '%hentai%'
+    OR source IN (
+        SELECT F.source
+        FROM mangas F
+        WHERE F.favorite = 1
+        GROUP BY F.source
+        HAVING COUNT(*) = SUM(F._id IN (
+            SELECT MC.manga_id
+            FROM mangas_categories MC
+            JOIN categories C ON C._id = MC.category_id
+            WHERE C.name IN :names
+        ))
+    )
+);

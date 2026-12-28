@@ -131,6 +131,10 @@ object TwNsfw {
     fun anime(nsfw: Boolean = _on.value): (AnimeRec) -> Boolean {
         val ids = AnimeLibrary.db.categories().filter { it.nsfw }.map { it.id }.toSet()
         val sources = _tags.value.sources
-        return { a -> (a.source in sources || (a.categories + a.leftCategories).any { it in ids }) == nsfw }
+        fun tagged(a: AnimeRec) = (a.categories + a.leftCategories).any { it in ids }
+        // shows only watched, from a source whose library shows are all tagged, or of a hentai genre
+        val alone = if (ids.isEmpty()) emptySet() else AnimeLibrary.db.library().groupBy { it.source }.filterValues { it.all(::tagged) }.keys
+        fun plain(a: AnimeRec) = ids.isNotEmpty() && a.favorite == 0 && (a.source in alone || a.genres.any { "hentai" in it.lowercase() })
+        return { a -> (a.source in sources || tagged(a) || plain(a)) == nsfw }
     }
 }

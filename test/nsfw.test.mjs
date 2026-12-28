@@ -53,6 +53,17 @@ test('categories: each account its own; what left the library stays hidden', asy
   assert.ok(!nsfwTest('bo')({ sourceId: '1', categories: [] }));
 });
 
+test('only read, not in the library: hidden where it plainly belongs to the tagged ones', () => {
+  const add = (s, id, fields) => ({ t: 'manga', id: `${s}::/${id}`, op: 'put', ts: Date.now(), full: true, fields: { id: `${s}::/${id}`, sourceId: s, url: `/${id}`, ...fields } });
+  const lib = (s, n, categories) => Array.from({ length: n }, (_, i) => add(s, i, { favorite: 1, categories }));
+  // 30: all tagged; 32: one that isn't
+  commitChanges(storeFor('bo'), [...lib('30', 3, [5]), ...lib('32', 4, [5]), add('32', 'normal', { favorite: 1, categories: [] })]);
+  const read = (sourceId, genres) => nsfwTest('bo')({ sourceId, favorite: 0, categories: [], genres });
+  assert.deepEqual(['30', '32', '33'].map((s) => read(s)), [true, false, false]);
+  assert.ok(read('33', ['Hentai']));
+  assert.ok(!nsfwTest('ann')({ sourceId: '33', favorite: 0, genres: ['Hentai'] })); // nothing tagged: no filter
+});
+
 test('open on your phone: the last one sent, once, and only your own', async () => {
   const series = (title) => ({ sourceId: '1', url: `/${title}`, title, kind: 'manga' });
   for (const t of ['A', 'B']) assert.equal((await call('bo', 'POST', '/__social/open', { series: series(t) })).status, 200);
