@@ -9,6 +9,7 @@ import { handleProxy } from './server/proxy.mjs';
 import { handleRunner, startRunner } from './server/runner.mjs';
 import { handleSync } from './server/sync.mjs';
 import { handleAccount } from './server/account.mjs';
+import { viewingAs } from './server/users.mjs';
 import { startBackups } from './server/backups.mjs';
 import { handleSyncYomi } from './server/syncyomi.mjs';
 import { handleRecs } from './server/recs.mjs';
@@ -68,6 +69,37 @@ function serveFile(res, file) {
 // a request that goes wrong somewhere unexpected must not stop the server for everyone else
 process.on('unhandledRejection', (e) => console.error('unexpected error:', e));
 
+/** Answers a request of someone who may use the site. */
+async function route(req, res, path) {
+  if (path === '/proxy' || path === '/proxy/') return void handleProxy(req, res);
+  if (path.startsWith('/ext/')) return void handleRunner(req, res);
+  if (path === '/sync' || path.startsWith('/sync/')) return void handleSync(req, res);
+  if (path === '/recs') return void handleRecs(req, res);
+  if (path.startsWith('/__anilist/')) return void handleAniList(req, res, path);
+  if (path === '/__sequels') return void handleSequels(req, res);
+  if (path === '/__reminders') return void handleReminders(req, res);
+  if (path === '/__follows') return void handleFollows(req, res);
+  if (path === '/skiptimes') return void handleSkipTimes(req, res);
+  if (path === '/__social' || path.startsWith('/__social/')) return void handleSocial(req, res, path);
+  if (path === '/__track' || path.startsWith('/__track/')) return void handleTracking(req, res, path);
+  if (path === '/__problem/auto') return void handleSeenError(req, res);
+  if (path === '/__problem') return void handleProblem(req, res);
+  if (path.startsWith('/__admin/')) return void handleAdmin(req, res, path);
+  if (path.startsWith('/__version') && (await handleVersion(req, res, path))) return;
+  if (path === '/__account/nsfw') return void handleNsfw(req, res);
+  if (path === '/__account/books' || path.startsWith('/__account/books/')) return void handleBooks(req, res);
+  if (path === '/__account/upnext') return void handleUpNext(req, res);
+  if (path.startsWith('/__account/') && (await handleUpdates(req, res, path))) return;
+  if (path === '/__account' || path.startsWith('/__account/')) return void handleAccount(req, res);
+  const file = normalize(join(DIST, path));
+  if (file.startsWith(DIST + sep)) {
+    try {
+      if (statSync(file).isFile()) return serveFile(res, file);
+    } catch {}
+  }
+  serveFile(res, join(DIST, 'index.html')); // SPA fallback
+}
+
 http
   .createServer(async (req, res) => {
     // a private server: its sign-in page and everything else stay out of search engines
@@ -110,33 +142,7 @@ http
       return void res.end();
     }
     touchSocial(req.user);
-    if (path === '/proxy' || path === '/proxy/') return void handleProxy(req, res);
-    if (path.startsWith('/ext/')) return void handleRunner(req, res);
-    if (path === '/sync' || path.startsWith('/sync/')) return void handleSync(req, res);
-    if (path === '/recs') return void handleRecs(req, res);
-    if (path.startsWith('/__anilist/')) return void handleAniList(req, res, path);
-    if (path === '/__sequels') return void handleSequels(req, res);
-    if (path === '/__reminders') return void handleReminders(req, res);
-    if (path === '/__follows') return void handleFollows(req, res);
-    if (path === '/skiptimes') return void handleSkipTimes(req, res);
-    if (path === '/__social' || path.startsWith('/__social/')) return void handleSocial(req, res, path);
-    if (path === '/__track' || path.startsWith('/__track/')) return void handleTracking(req, res, path);
-    if (path === '/__problem/auto') return void handleSeenError(req, res);
-    if (path === '/__problem') return void handleProblem(req, res);
-    if (path.startsWith('/__admin/')) return void handleAdmin(req, res, path);
-    if (path.startsWith('/__version') && (await handleVersion(req, res, path))) return;
-    if (path === '/__account/nsfw') return void handleNsfw(req, res);
-    if (path === '/__account/books' || path.startsWith('/__account/books/')) return void handleBooks(req, res);
-    if (path === '/__account/upnext') return void handleUpNext(req, res);
-    if (path.startsWith('/__account/') && (await handleUpdates(req, res, path))) return;
-    if (path === '/__account' || path.startsWith('/__account/')) return void handleAccount(req, res);
-    const file = normalize(join(DIST, path));
-    if (file.startsWith(DIST + sep)) {
-      try {
-        if (statSync(file).isFile()) return serveFile(res, file);
-      } catch {}
-    }
-    serveFile(res, join(DIST, 'index.html')); // SPA fallback
+    viewingAs(req.user, () => route(req, res, path));
   })
   .listen(PORT, () => {
     console.log(`Tachiyomi Web running at http://localhost:${PORT}`);

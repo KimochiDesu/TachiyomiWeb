@@ -14,7 +14,7 @@ import { loadRepos } from './lib/repos';
 import { startSmartCategories } from './lib/smartCategories';
 import { startSync } from './lib/sync';
 import { fetchBooks } from './lib/books';
-import { loadAccount } from './lib/account';
+import { accountStore, loadAccount, viewAs } from './lib/account';
 import { chosenTabs, TABS } from './lib/tabs';
 import { startSocial, useSocialBadge } from './lib/social';
 import { loadRunner, runnerStore } from './sources/runner';
@@ -91,6 +91,7 @@ export default function App() {
   const navigate = useNavigate();
   const { downloadedOnly, incognito, navTabs, startPage } = useSettings();
   const nsfw = nsfwStore.use();
+  const viewing = accountStore.use().viewAs;
   const tabs = chosenTabs(navTabs);
   const social = useSocialBadge();
   const queued = useLiveQuery(() => db.downloads.where('status').anyOf('queued', 'downloading').count(), []) ?? 0;
@@ -129,11 +130,16 @@ export default function App() {
     if (!isReader) window.scrollTo(0, 0);
   }, [location.pathname, isReader]);
 
-  const banners = isReader ? 0 : [downloadedOnly, incognito, nsfw.on].filter(Boolean).length;
+  const banners = isReader ? 0 : [viewing, downloadedOnly, incognito, nsfw.on].filter(Boolean).length;
   return (
     <div className="app" style={{ '--banners': `${banners * 28}px` } as React.CSSProperties}>
-      {!isReader && (downloadedOnly || incognito || nsfw.on) && (
+      {!isReader && banners > 0 && (
         <div style={{ position: 'sticky', top: 0, zIndex: 40 }}>
+          {viewing && (
+            <button type="button" className="mode-banner" onClick={() => viewAs(null)}>
+              Viewing as {viewing}: tap to go back to admin
+            </button>
+          )}
           {downloadedOnly && <div className="mode-banner">Downloaded only</div>}
           {incognito && <div className="mode-banner incognito">Incognito mode</div>}
           {nsfw.on && (

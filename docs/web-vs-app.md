@@ -143,6 +143,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Reply and mark as read from the notification | No | Yes |
 | Bold, italic, struck out and spoilers in messages | Yes | Shows them |
 | Groups of people who see only each other and the admins | Yes (admins set them on the admin page) | Yes (More → Admin) |
+| View as: an admin tries out someone's rights | Yes (More → Admin → Accounts) | No |
 | Extensions hidden from a group | Not listed, and they don't open | Not listed in Browse. One installed from someone's own repo still opens |
 | Announcements from admins | Yes | Shows them; write them on the website |
 | @mentions in Everyone | Yes | Yes |

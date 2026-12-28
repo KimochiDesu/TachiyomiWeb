@@ -1085,16 +1085,20 @@ select.textfield option {
   height: 28px;
   line-height: 28px;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: var(--primary);
   color: var(--on-primary);
 }
-.mode-banner.nsfw {
+button.mode-banner {
   display: block;
   width: 100%;
   border: 0;
-  padding: 0;
+  padding: 0 8px;
   font-family: inherit;
   cursor: pointer;
+}
+.mode-banner.nsfw {
   background: var(--error);
   color: var(--background);
 }

@@ -1088,6 +1088,10 @@ export async function handleSocial(req, res, path) {
   const url = new URL(req.url, 'http://localhost');
   const parts = path.replace(/^\/__social\/?/, '').split('/').filter(Boolean);
   const m = req.method;
+  // "View as" is for looking: nobody hears from an admin who is trying out someone's rights, and what comes in live
+  // is for the admin they are (no 'events': 204 also stops the page from asking again)
+  if (req.user.viewAs && m !== 'GET') return send(res, 403, { error: `You're viewing as ${req.user.viewAs.name}: go back to admin to do this` });
+  if (req.user.viewAs && parts[0] === 'events') return void res.writeHead(204).end();
   try {
     if (parts[0] === 'state' && m === 'GET') {
       return send(res, 200, {

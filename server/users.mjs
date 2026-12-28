@@ -12,6 +12,7 @@
 //   node server/users.mjs admin <name> on|off
 //   node server/users.mjs remove <name>
 // In Docker: docker exec -it tachiyomi-web node server/users.mjs add <name>
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes, scrypt as scryptCb, scryptSync, timingSafeEqual } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
@@ -117,14 +118,21 @@ export async function verifyPassword(name, password) {
   return u && ok ? publicUser(n, u) : null;
 }
 
+// "View as" (More → Admin → Accounts): while an admin tries out what someone else may see and do, their own account
+// counts as a normal one of that person's group. Only within their own requests (server.mjs), and nothing is saved.
+const viewing = new AsyncLocalStorage(); // { id, circle }
+export const viewingAs = (user, fn) => (user?.viewAs ? viewing.run({ id: user.id, circle: user.viewAs.circle }, fn) : fn());
+const asViewed = (u) => (u && viewing.getStore()?.id === u.id ? { ...u, admin: false, circle: viewing.getStore().circle } : u);
+
 /** { name, id, admin, v } for an account, or null */
 export function getUser(name) {
-  const u = own(readUsers()?.users, name);
+  const u = asViewed(own(readUsers()?.users, name));
   return u ? publicUser(name, u) : null;
 }
 
 export function listUsers() {
   return Object.entries(readUsers()?.users ?? {})
+    .map(([name, u]) => [name, asViewed(u)])
     .map(([name, u]) => ({ name, id: u.id, admin: !!u.admin, created: u.created ?? 0, displayName: u.displayName ?? '', avatar: u.avatar ?? 0, circle: u.circle ?? MAIN_CIRCLE }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -145,7 +153,7 @@ export function listCircles() {
 export function sees(a, b) {
   if (a === b) return true;
   const all = Object.values(readUsers()?.users ?? {});
-  const [x, y] = [a, b].map((id) => all.find((u) => u.id === id));
+  const [x, y] = [a, b].map((id) => asViewed(all.find((u) => u.id === id)));
   return !x || !y || !!x.admin || !!y.admin || (x.circle ?? MAIN_CIRCLE) === (y.circle ?? MAIN_CIRCLE);
 }
 

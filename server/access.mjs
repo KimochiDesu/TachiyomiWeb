@@ -17,6 +17,8 @@ import { getUser, listUsers, migrateFromPassword, readUsers, userForAppToken, ve
 const COOKIE = 'tw_session';
 /** not secret: the account's permanent id, so the page knows which account it's signed in to before it talks to the server */
 const USER_COOKIE = 'tw_user';
+/** an admin trying out what this account (its id) may see and do ("View as", src/lib/account.ts); it only takes rights away */
+const VIEW_COOKIE = 'tw_view';
 const SESSION_DAYS = 365;
 const RENEW_AFTER_DAYS = 7;
 const DAY = 864e5;
@@ -78,7 +80,7 @@ function sessionCookies(req, token, id) {
 export function issueSession(req, res, user) {
   res.setHeader('Set-Cookie', sessionCookies(req, newSession(readUsers().secret, user), user.id));
 }
-const clearCookies = [`${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${USER_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`];
+const clearCookies = [`${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${USER_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`, `${VIEW_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`];
 
 // slow down password guessing: 10 failures per address per 15 minutes
 const failures = new Map();
@@ -245,9 +247,11 @@ export async function checkAccess(req, res) {
 
   if (user) {
     req.user = { name: user.name, id: user.id, admin: user.admin, sid: user.sid };
+    const as = user.admin && user.sid && c[VIEW_COOKIE] ? listUsers().find((u) => u.id === c[VIEW_COOKIE] && !u.admin) : null;
+    if (as) Object.assign(req.user, { admin: false, viewAs: { name: as.displayName || as.name, circle: as.circle } });
     if (url.pathname === '/__me') {
       const u = getUser(user.name);
-      sendJson(res, 200, { name: u.name, id: u.id, admin: u.admin, displayName: u.displayName, avatar: u.avatar, accounts: true });
+      sendJson(res, 200, { name: u.name, id: u.id, admin: req.user.admin, displayName: u.displayName, avatar: u.avatar, accounts: true, viewAs: as?.displayName || as?.name });
       return false;
     }
     return true;

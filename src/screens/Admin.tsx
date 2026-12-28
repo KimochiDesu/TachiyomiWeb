@@ -4,7 +4,7 @@ import { AnnouncementEditor } from '../components/Announcement';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog, Dialog, Icon, IconButton, Spinner, Switch, TopBar } from '../components/ui';
-import { accountStore } from '../lib/account';
+import { accountStore, viewAs } from '../lib/account';
 import { adminApi, inviteLink, MAIN_GROUP, type AdminUser, type InstalledExtension, type Invite, type Overview, type PeopleGroup, type Problem, type SeenError, type SourceChecks } from '../lib/admin';
 import { formatBytes, formatDate, formatTime } from '../lib/format';
 import { errorMessage, toast } from '../lib/store';
@@ -268,8 +268,14 @@ export default function Admin() {
                     )}
                   </>
                 }
+                trailing={!u.admin && <IconButton icon="visibility" label={`View as ${u.displayName || u.name}`} onClick={() => viewAs(u.id)} />}
               />
             ))}
+            {data.users.some((u) => !u.admin) && (
+              <p className="small-text muted section">
+                The eye shows you the site with that person's rights: no admin pages, and only the people and extensions their group has. The library and chats stay your own.
+              </p>
+            )}
           </Card>
 
           <Card title="Groups of people" action={<button className="btn small tonal" onClick={() => setGroup('new')}><Icon name="group_add" /> New group</button>}>

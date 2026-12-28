@@ -30,6 +30,8 @@ export interface AccountState {
   /** may install and remove extensions, and manage accounts */
   admin: boolean;
   loaded: boolean;
+  /** an admin trying out what this person (their name) may see and do */
+  viewAs?: string;
 }
 export const accountStore = createStore<AccountState>({ me: null, accounts: !!signedInId(), admin: false, loaded: false });
 
@@ -64,11 +66,17 @@ export async function loadAccount() {
     const res = await fetch('/__me', { credentials: 'same-origin' });
     if (!res.ok) throw new Error();
     const me = await res.json();
-    accountStore.set({ me: me.accounts ? me : null, admin: !!me.admin, accounts: !!me.accounts, loaded: true });
+    accountStore.set({ me: me.accounts ? me : null, admin: !!me.admin, accounts: !!me.accounts, loaded: true, viewAs: me.viewAs });
   } catch {
     // offline, or static hosting without the Node server
     accountStore.set((s) => ({ ...s, loaded: true }));
   }
+}
+
+/** Admins: use the site with this account's rights, until you go back (null). Your library stays your own. */
+export function viewAs(id: string | null) {
+  document.cookie = `tw_view=${id ?? ''}; path=/; SameSite=Lax${id ? '' : '; Max-Age=0'}`;
+  location.href = id ? '/library' : '/more/admin';
 }
 
 export function signOut() {

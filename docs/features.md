@@ -216,6 +216,9 @@ Back to the [README](../README.md). [What the website and the app each have](web
   admins, in Social, chat, comments and scores, with an Everyone chat of its own. An invite link can put someone straight in
   one. You can also **hide extensions from a group**: its people don't see or open them, while the admins still have all. The app
   leaves them out too, but someone who installs one from a repo of their own can still open what they have from it.
+- **View as** (More → Admin → Accounts, the eye, on the website): an admin sees the site with someone's rights, to check
+  what they can see and do: no admin pages, and only their group's people and extensions. The library and chats stay the
+  admin's own, Social is only for looking meanwhile, and a bar at the top goes back.
 - **An admin page** (More → Admin, on the website and in the app): accounts and who's online, the extension runner, sources that failed today, storage,
   backups, invite links, and **extension updates** that the server installs by itself. Once a day the server also opens a
   chapter or episode from each source people use, and tells the admins when a source **stops working**.
