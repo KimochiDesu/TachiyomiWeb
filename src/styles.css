@@ -1582,9 +1582,31 @@ kbd {
 .watch-over[popover] {
   position: fixed;
 }
-/* Chrome and Edge only gray it out; ours is in .watch-quick */
+/* Chrome and Edge only gray theirs out: it keeps its place in the bar, and ours goes exactly over it */
 .watch-video[controlslist~="nofullscreen"]::-webkit-media-controls-fullscreen-button {
-  display: none;
+  opacity: 0;
+}
+.watch-full {
+  position: absolute;
+  right: 48px;
+  bottom: 24px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.watch-full .material-symbols-rounded {
+  font-size: 20px;
+}
+.watch-full:hover {
+  background: rgba(255, 255, 255, 0.15);
 }
 .watch-quick {
   position: absolute;

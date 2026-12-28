@@ -1,4 +1,4 @@
-import { isCredits } from "../lib/credits";
+import { inLastPart, isCredits } from "../lib/credits";
 import { openedHere } from "../lib/goOn";
 import { usualKey } from "../lib/keys";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -633,7 +633,8 @@ export default function Watch() {
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
-  // in full screen the buttons under the video are out of reach: +85 s and Next episode show with the video's own bar
+  // our full screen button comes and goes with the video's own bar, where it takes the place of the browser's
+  const [paused, setPaused] = useState(true);
   const [awake, setAwake] = useState(false);
   const sleep = useRef(0);
   const wake = () => {
@@ -642,7 +643,6 @@ export default function Watch() {
     sleep.current = window.setTimeout(() => setAwake(false), 3000);
   };
   useEffect(() => () => clearTimeout(sleep.current), []);
-  const quick = full && awake;
 
   useEffect(() => {
     if (airPlayPossible(videoRef.current)) return setCastKind("airplay");
@@ -782,6 +782,8 @@ export default function Watch() {
   const skip = timestamps.find((s) => now >= s.start && now < s.end - 1);
   // the credits lead to the next episode; in a watch party they are only skipped
   const credits = !!skip && !!next && !partyId && isCredits(skip, videoRef.current?.duration ?? 0);
+  // no times for the ending: the last part of the episode is taken for it
+  const nextUp = credits || (!!next && !partyId && !skip && inLastPart(timestamps, now, videoRef.current?.duration ?? 0));
   const skipName = skip && (skip.name || skip.type.toLowerCase());
   // once each time the episode is opened, so going back to watch one works; never in a watch party, which would lose the others
   useEffect(() => {
@@ -921,12 +923,13 @@ export default function Watch() {
                 setNow(el.currentTime);
                 save();
               }}
-              onPause={() => save(true)}
+              onPause={() => (setPaused(true), save(true))}
               onEnded={() => {
                 save(true);
                 if (next && autoplay) setCountdown(5);
               }}
               onPlay={(e) => {
+                setPaused(false);
                 setCountdown(null);
                 shapeSound(e.currentTarget, sound);
               }}
@@ -1015,30 +1018,27 @@ export default function Watch() {
               )}
               {countdown === null && (
                 <div className="watch-quick">
-                  {skip && !credits ? (
+                  {skip && !credits && (
                     <button className="btn filled" onClick={() => videoRef.current && (videoRef.current.currentTime = skip.end)}>
                       Skip {skipName} <Icon name="fast_forward" />
                     </button>
-                  ) : quick && play && !skip && (
-                    <button
-                      className="btn tonal"
-                      title="About the length of an opening"
-                      onClick={() => videoRef.current && (videoRef.current.currentTime += 85)}
-                    >
-                      <Icon name="fast_forward" /> +85 s
-                    </button>
                   )}
-                  {next && (credits || quick) && (
-                    <button className={`btn ${credits ? "filled" : "tonal"}`} onClick={() => goEpisode(next.id)}>
+                  {next && nextUp && (
+                    <button className="btn filled" onClick={() => goEpisode(next.id)}>
                       Next episode <Icon name="skip_next" />
                     </button>
                   )}
-                  {OWN_FULLSCREEN && awake && (
-                    <button className="btn tonal" aria-label={full ? "Leave full screen" : "Full screen"} onClick={toggleFullscreen}>
-                      <Icon name={full ? "fullscreen_exit" : "fullscreen"} />
-                    </button>
-                  )}
                 </div>
+              )}
+              {OWN_FULLSCREEN && play && !pipWindow && (awake || paused) && (
+                <button
+                  className="watch-full"
+                  title={full ? "Leave full screen (F)" : "Full screen (F)"}
+                  aria-label={full ? "Leave full screen" : "Full screen"}
+                  onClick={toggleFullscreen}
+                >
+                  <Icon name={full ? "fullscreen_exit" : "fullscreen"} />
+                </button>
               )}
             </div>
           </div>
