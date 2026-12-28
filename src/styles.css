@@ -1566,11 +1566,41 @@ kbd {
   max-width: 460px;
   pointer-events: auto;
 }
-.watch-skip {
+/* what's drawn over the video; a popover while the browser shows only the video in full screen (Watch.tsx) */
+.watch-over {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+  pointer-events: none;
+}
+.watch-over[popover] {
+  position: fixed;
+}
+/* Chrome and Edge only gray it out; ours is in .watch-quick */
+.watch-video[controlslist~="nofullscreen"]::-webkit-media-controls-fullscreen-button {
+  display: none;
+}
+.watch-quick {
   position: absolute;
   right: 16px;
   bottom: 64px;
   z-index: 2;
+  display: flex;
+  gap: 8px;
+}
+.watch-quick .btn {
+  pointer-events: auto;
+}
+.watch-box:fullscreen .watch-quick,
+.watch-over[popover] .watch-quick {
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: 96px;
 }
 .watch-controls {
   display: flex;

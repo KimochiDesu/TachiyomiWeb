@@ -102,7 +102,8 @@ Back to the [README](../README.md). [What the website and the app each have](web
   the picture), double-tap a side to skip 10 seconds, hold for double speed. The anime library syncs between both.
 - **In the player** on the website: **Lines** lists everything that's said, to search and jump to, **Repeat** plays a part
   or a line again and again, **Sound** goes up to 300% and makes quiet voices clearer (not in Safari), and **Picture**
-  changes brightness, contrast and color and cuts off black bars. **Skip openings** leaves openings and endings out by
+  changes brightness, contrast and color and cuts off black bars. In full screen, **Skip**, **+85 s** and **Next episode** show over the
+  video when you move the mouse or tap. **Skip openings** leaves openings and endings out by
   themselves (also in the app), at the credits a button goes to the **next episode**, and **When would I be done?** in an anime's menu says when you'd finish it.
 - **Phone remote** (More → Remote, on the website and in the app): play, pause and skip what's playing in your browser on another
   screen. **Glow around it** (Picture) puts the video's colors softly around it, **Songs** on a show's page lists its openings

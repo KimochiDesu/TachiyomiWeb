@@ -62,6 +62,9 @@ interface Choice {
   video: number;
 }
 
+/** The browser leaves its own full screen button out when asked. */
+const OWN_FULLSCREEN = "controlsList" in HTMLVideoElement.prototype;
+
 /** Shows whose episode list this page loaded (once a visit to the site is enough). */
 const listLoaded = new Set<string>();
 
@@ -610,6 +613,36 @@ export default function Watch() {
     if (document.fullscreenElement) document.exitFullscreen();
     else boxRef.current?.requestFullscreen?.().catch(() => {});
   };
+  const leaveFullscreen = () => void (document.fullscreenElement && document.exitFullscreen());
+
+  // the browser's own full screen takes only the video, and lets nobody press what's drawn over it. Chrome and Edge let
+  // us leave their button out (OWN_FULLSCREEN); elsewhere it follows as a popover, which stays above the video
+  // shortcut: an iPhone's own full screen shows nothing of the page, until Safari there lets a page fill the screen
+  const overRef = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const onChange = () => {
+      const el = document.fullscreenElement;
+      const over = overRef.current;
+      setFull(!!el && !!boxRef.current?.contains(el));
+      if (el && el === videoRef.current) {
+        over?.setAttribute("popover", "manual");
+        over?.showPopover?.();
+      } else over?.removeAttribute("popover");
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  // in full screen the buttons under the video are out of reach: +85 s and Next episode show with the video's own bar
+  const [awake, setAwake] = useState(false);
+  const sleep = useRef(0);
+  const wake = () => {
+    setAwake(true);
+    clearTimeout(sleep.current);
+    sleep.current = window.setTimeout(() => setAwake(false), 3000);
+  };
+  useEffect(() => () => clearTimeout(sleep.current), []);
+  const quick = full && awake;
 
   useEffect(() => {
     if (airPlayPossible(videoRef.current)) return setCastKind("airplay");
@@ -747,6 +780,8 @@ export default function Watch() {
 
   const timestamps = play?.timestamps.length ? play.timestamps : aniSkip;
   const skip = timestamps.find((s) => now >= s.start && now < s.end - 1);
+  // the credits lead to the next episode; in a watch party they are only skipped
+  const credits = !!skip && !!next && !partyId && isCredits(skip, videoRef.current?.duration ?? 0);
   const skipName = skip && (skip.name || skip.type.toLowerCase());
   // once each time the episode is opened, so going back to watch one works; never in a watch party, which would lose the others
   useEffect(() => {
@@ -864,12 +899,20 @@ export default function Watch() {
       )}
       <div className={`watch-layout${theater ? " theater" : ""}`}>
         <div className="watch-main">
-          <div className="watch-box" ref={boxRef} style={pictureStyle(picture)}>
+          <div
+            className="watch-box"
+            ref={boxRef}
+            style={pictureStyle(picture)}
+            onPointerMove={wake}
+            onPointerDown={wake}
+            onKeyDown={wake}
+          >
             <style>{subtitleCss(".watch-video", subStyle)}</style>
             <video
               ref={videoRef}
               className="watch-video"
               controls
+              controlsList="nofullscreen"
               playsInline
               crossOrigin="anonymous"
               onTimeUpdate={(e) => {
@@ -922,68 +965,82 @@ export default function Watch() {
                 </button>
               </div>
             )}
-            {(loading || error || !source) && (
-              <div className="watch-overlay">
-                {error || !source ? (
-                  <div className="watch-error">
-                    <Icon name="error" />
-                    <div>{error ?? "This show's source isn't installed."}</div>
+            <div className="watch-over" ref={overRef}>
+              {(loading || error || !source) && (
+                <div className="watch-overlay">
+                  {error || !source ? (
+                    <div className="watch-error">
+                      <Icon name="error" />
+                      <div>{error ?? "This show's source isn't installed."}</div>
+                      <button
+                        className="btn filled"
+                        onClick={() => (leaveFullscreen(), setSwitching(true))}
+                      >
+                        <Icon name="swap_horiz" /> Find on another source
+                      </button>
+                      {hosters && hosters.length > 0 && (
+                        <button
+                          className="btn tonal"
+                          onClick={() => (leaveFullscreen(), setPanel("servers"))}
+                        >
+                          Choose another server
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <Spinner />
+                      <div className="small-text">{loading}</div>
+                      {note && <div className="small-text">{note}</div>}
+                    </>
+                  )}
+                </div>
+              )}
+              {countdown !== null && next && (
+                <div className="watch-overlay watch-next">
+                  <div>Next: {episodeLabel(next)}</div>
+                  <div className="small-text">Starting in {countdown} s</div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button className="btn text" onClick={() => setCountdown(null)}>
+                      Cancel
+                    </button>
                     <button
                       className="btn filled"
-                      onClick={() => setSwitching(true)}
+                      onClick={() => goEpisode(next.id)}
                     >
-                      <Icon name="swap_horiz" /> Find on another source
+                      Play now
                     </button>
-                    {hosters && hosters.length > 0 && (
-                      <button
-                        className="btn tonal"
-                        onClick={() => setPanel("servers")}
-                      >
-                        Choose another server
-                      </button>
-                    )}
                   </div>
-                ) : (
-                  <>
-                    <Spinner />
-                    <div className="small-text">{loading}</div>
-                    {note && <div className="small-text">{note}</div>}
-                  </>
-                )}
-              </div>
-            )}
-            {countdown !== null && next && (
-              <div className="watch-overlay watch-next">
-                <div>Next: {episodeLabel(next)}</div>
-                <div className="small-text">Starting in {countdown} s</div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button className="btn text" onClick={() => setCountdown(null)}>
-                    Cancel
-                  </button>
-                  <button
-                    className="btn filled"
-                    onClick={() => goEpisode(next.id)}
-                  >
-                    Play now
-                  </button>
                 </div>
-              </div>
-            )}
-            {skip && next && !partyId && countdown === null && isCredits(skip, videoRef.current?.duration ?? 0) ? (
-              <button className="btn filled watch-skip" onClick={() => goEpisode(next.id)}>
-                Next episode <Icon name="skip_next" />
-              </button>
-            ) : skip && countdown === null && (
-              <button
-                className="btn filled watch-skip"
-                onClick={() =>
-                  videoRef.current && (videoRef.current.currentTime = skip.end)
-                }
-              >
-                Skip {skipName}{" "}
-                <Icon name="fast_forward" />
-              </button>
-            )}
+              )}
+              {countdown === null && (
+                <div className="watch-quick">
+                  {skip && !credits ? (
+                    <button className="btn filled" onClick={() => videoRef.current && (videoRef.current.currentTime = skip.end)}>
+                      Skip {skipName} <Icon name="fast_forward" />
+                    </button>
+                  ) : quick && play && !skip && (
+                    <button
+                      className="btn tonal"
+                      title="About the length of an opening"
+                      onClick={() => videoRef.current && (videoRef.current.currentTime += 85)}
+                    >
+                      <Icon name="fast_forward" /> +85 s
+                    </button>
+                  )}
+                  {next && (credits || quick) && (
+                    <button className={`btn ${credits ? "filled" : "tonal"}`} onClick={() => goEpisode(next.id)}>
+                      Next episode <Icon name="skip_next" />
+                    </button>
+                  )}
+                  {OWN_FULLSCREEN && awake && (
+                    <button className="btn tonal" aria-label={full ? "Leave full screen" : "Full screen"} onClick={toggleFullscreen}>
+                      <Icon name={full ? "fullscreen_exit" : "fullscreen"} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="watch-controls">
