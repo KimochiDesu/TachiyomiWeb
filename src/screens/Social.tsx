@@ -852,6 +852,11 @@ function Thread({ withId, onBack }: { withId: string; onBack: () => void }) {
                     className={`bubble${mine ? ' mine' : ''}${m.mentions?.includes(s.me) ? ' mentions-me' : ''}${m.image ? ' has-image' : ''}${jumbo ? ' jumbo' : ''}`}
                     title={new Date(m.at).toLocaleString()}
                   >
+                    {!mine && lastOfRun && (
+                      <span className="bubble-avatar">
+                        <PersonAvatar person={personById(m.from)} size={28} />
+                      </span>
+                    )}
                     {showName && <div className="bubble-name">{personName(personById(m.from))}</div>}
                     {m.forwarded && (
                       <div className="bubble-forwarded">

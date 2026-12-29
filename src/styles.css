@@ -1304,6 +1304,22 @@ kbd {
 .bubble-row.mine {
   justify-content: flex-end;
 }
+/* the sender's picture, beside the last message of a run */
+.bubble-row:not(.mine) {
+  padding-left: 36px;
+}
+.bubble-row:not(.mine) .bubble {
+  position: relative;
+}
+.bubble-avatar {
+  position: absolute;
+  left: -36px;
+  bottom: 0;
+  display: flex;
+}
+.bubble-avatar .online-dot {
+  display: none;
+}
 /* react, delete or report a message: shown on hover (always on touch screens) */
 .bubble-stack {
   display: flex;

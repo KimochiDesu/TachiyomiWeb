@@ -1205,11 +1205,15 @@ class SocialChatScreen(private val with: String) : Screen() {
                                 val before = messages.getOrNull(i - 1)
                                 val newDay = before == null || !sameDay(before.at, m.at)
                                 val showName = shared && !mine && (newDay || before?.from != m.from)
+                                // the sender's picture goes beside the last of a run (same person, a few minutes apart)
+                                val after = messages.getOrNull(i + 1)
+                                val lastOfRun = after == null || after.from != m.from || after.at - m.at > 5 * 60_000 || !sameDay(m.at, after.at)
                                 if (newDay) DayLine(m.at)
                                 if (m.id == firstNew) NewLine()
                                 Bubble(
                                     m, mine, with, if (showName) TwSocial.name(m.from) else null, among.takeIf { shared }, s.me, s.emojis,
                                     lit = flash == m.id,
+                                    picture = lastOfRun,
                                     onReply = {
                                         if (editing != null) stopEditing()
                                         replying = m
@@ -1399,6 +1403,8 @@ class SocialChatScreen(private val with: String) : Screen() {
         me: String,
         emojis: List<TwSocial.CustomEmoji>,
         lit: Boolean,
+        /** the sender's picture beside it (not on yours) */
+        picture: Boolean,
         onReply: () -> Unit,
         /** null: it can't be changed */
         onEdit: (() -> Unit)?,
@@ -1419,7 +1425,10 @@ class SocialChatScreen(private val with: String) : Screen() {
         val time = remember(m.at) { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(m.at)) }
         var menu by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-          Box {
+          Row(verticalAlignment = Alignment.Bottom) {
+           // under 28 dp: no online dot
+           if (!mine) Box(Modifier.width(34.dp)) { if (picture) PersonPicture(TwSocial.person(m.from), 26.dp) }
+           Box {
             Column(
                 Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp))
                     .combinedClickable(onClick = {}, onLongClick = { menu = true }, onLongClickLabel = "React")
@@ -1567,8 +1576,9 @@ class SocialChatScreen(private val with: String) : Screen() {
                     )
                 }
             }
+           }
           }
-          ReactionsRow(m.reactions, me, mine, onReact)
+          Box(Modifier.padding(start = if (mine) 0.dp else 34.dp)) { ReactionsRow(m.reactions, me, mine, onReact) }
         }
     }
 }

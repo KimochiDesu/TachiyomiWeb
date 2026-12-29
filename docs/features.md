@@ -189,7 +189,7 @@ Back to the [README](../README.md). [What the website and the app each have](web
   **Guess the character** and the **Cover of the day** (Social → Games: the same cover for everyone, six tries, a streak
   to keep), write a line about yourself, give a group a picture, and find your
   unsent drafts and where you stopped reading in each chat. Conversations show a line between days, and the time under the
-  last of a run of messages (the others on hover). Select words you typed to make them bold, italic, struck out or a
+  last of a run of messages (the others on hover). The sender's picture is beside that last message, in the app too. Select words you typed to make them bold, italic, struck out or a
   spoiler; the app shows those too, and it also keeps your drafts and marks where the new messages begin. **Forward** a
   message to other chats, on the website and in the app. The app's chat notifications have **Reply** and **Mark as read**,
   so you can answer without opening it.
