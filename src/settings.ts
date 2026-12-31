@@ -40,7 +40,7 @@ export interface Settings {
   /** letters at the side of a library sorted by name */
   letters: boolean;
   /** Updates: a series' new chapters of a day in one row */
-  groupUpdates: boolean;
+  updatesBySeries: boolean;
   columns: number; // 0 = auto
   librarySort: LibrarySort;
   librarySortDesc: boolean;
@@ -154,7 +154,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dateFormat: 'locale',
   displayMode: 'compact',
   letters: true,
-  groupUpdates: false,
+  updatesBySeries: true,
   columns: 0,
   librarySort: 'alpha',
   librarySortDesc: false,

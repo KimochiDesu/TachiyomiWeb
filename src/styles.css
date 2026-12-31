@@ -4258,6 +4258,12 @@ html[data-tv] :is(.row, .nav-item):focus {
 .update-series.open {
   background: var(--surface-container-low, var(--surface-container));
 }
+/* lined up with the title above them */
+.update-series > .row:not(:first-child) {
+  min-height: 48px;
+  padding-block: 0;
+  padding-left: 72px;
+}
 /* go on with what was open on another device */
 .go-on {
   display: flex;

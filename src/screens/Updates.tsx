@@ -82,7 +82,7 @@ export default function Updates() {
 function MangaUpdates({ tabs, novels }: { tabs: React.ReactNode; novels: boolean }) {
   const nav = useNavigate();
   const update = libraryUpdate.use();
-  const { lastLibraryUpdate, downloadedOnly, groupUpdates } = useSettings();
+  const { lastLibraryUpdate, downloadedOnly, updatesBySeries } = useSettings();
   // rows of several chapters that were opened
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -124,16 +124,11 @@ function MangaUpdates({ tabs, novels }: { tabs: React.ReactNode; novels: boolean
   const sel = () => (items ?? []).filter((i) => selected.has(i.chapter.id));
 
   const groups: { day: number; items: UpdateItem[] }[] = [];
-  /** a day's chapters by series, in the order of their newest */
-  const bySeries = (list: UpdateItem[]) => {
-    const out = new Map<string, UpdateItem[]>();
-    for (const it of list) out.set(it.manga.id, [...(out.get(it.manga.id) ?? []), it]);
-    return [...out.values()];
-  };
-  const row = (it: UpdateItem) => (
+  const row = (it: UpdateItem, inside?: boolean) => (
     <UpdateRow
       key={it.chapter.id}
       item={it}
+      inside={inside}
       selected={selected.has(it.chapter.id)}
       onClick={(e) => (selected.size || e.shiftKey ? toggle(it.chapter.id, e) : nav(readerPath(it.chapter.id)))}
       onLong={() => toggle(it.chapter.id)}
@@ -193,12 +188,7 @@ function MangaUpdates({ tabs, novels }: { tabs: React.ReactNode; novels: boolean
           }
           actions={
             <>
-              <IconButton
-                icon="stacks"
-                label={groupUpdates ? "One row per chapter" : "One row per series"}
-                active={groupUpdates}
-                onClick={() => setSettings({ groupUpdates: !groupUpdates })}
-              />
+              <GroupButton one="One row per chapter" />
               <IconButton
                 icon="calendar_month"
                 label="Release calendar"
@@ -258,47 +248,30 @@ function MangaUpdates({ tabs, novels }: { tabs: React.ReactNode; novels: boolean
               <div className="list-header muted">
                 {formatDate(g.items[0].chapter.dateFetch)}
               </div>
-              {(groupUpdates ? bySeries(g.items) : [g.items]).map((list) => {
+              {(updatesBySeries ? bySeries(g.items, (i) => i.manga.id) : [g.items]).map((list) => {
                 const key = `${g.day}|${list[0].manga.id}`;
-                if (!groupUpdates || list.length === 1) return list.map(row);
+                if (!updatesBySeries || list.length === 1) return list.map((i) => row(i));
                 const open = opened.has(key);
                 const unread = list.filter((i) => !i.chapter.read);
                 return (
-                  <div key={key} className={open ? "update-series open" : "update-series"}>
-                    <div
-                      className={`row${unread.length ? "" : " dim"}`}
-                      role="button"
-                      aria-expanded={open}
-                      onClick={() =>
-                        setOpened((s) => {
-                          const n = new Set(s);
-                          if (!n.delete(key)) n.add(key);
-                          return n;
-                        })
-                      }
-                    >
-                      <Cover src={coverRef(list[0].manga)} className="thumb cover" />
-                      <div className="body">
-                        <div className="primary-text">{displayTitle(list[0].manga)}</div>
-                        <div className="secondary-text">
-                          {list.length} chapters
-                          {unread.length < list.length && ` · ${unread.length} unread`}
-                        </div>
-                      </div>
-                      {unread.length > 0 && (
-                        <IconButton
-                          icon="play_arrow"
-                          label="Read the first of them"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            nav(readerPath([...unread].sort((a, b) => a.chapter.chapterNumber - b.chapter.chapterNumber || b.chapter.sourceOrder - a.chapter.sourceOrder)[0].chapter.id));
-                          }}
-                        />
-                      )}
-                      <Icon name={open ? "expand_less" : "expand_more"} />
-                    </div>
-                    {open && list.map(row)}
-                  </div>
+                  <SeriesRow
+                    key={key}
+                    cover={coverRef(list[0].manga)}
+                    title={displayTitle(list[0].manga)}
+                    count={`${list.length} chapters`}
+                    left={unread.length}
+                    all={list.length}
+                    leftWord="unread"
+                    open={open}
+                    onToggle={() => setOpened(flip(key))}
+                    onCover={() => nav(mangaPath(list[0].manga.id))}
+                    playLabel="Read the first of them"
+                    onPlay={() =>
+                      nav(readerPath([...unread].sort((a, b) => a.chapter.chapterNumber - b.chapter.chapterNumber || b.chapter.sourceOrder - a.chapter.sourceOrder)[0].chapter.id))
+                    }
+                  >
+                    {list.map((i) => row(i, true))}
+                  </SeriesRow>
                 );
               })}
             </div>
@@ -361,14 +334,117 @@ function MangaUpdates({ tabs, novels }: { tabs: React.ReactNode; novels: boolean
   );
 }
 
+/** a day's updates by series, in the order of their newest */
+function bySeries<T>(list: T[], id: (item: T) => string): T[][] {
+  const out = new Map<string, T[]>();
+  for (const it of list) out.set(id(it), [...(out.get(id(it)) ?? []), it]);
+  return [...out.values()];
+}
+
+/** opens a closed key and closes an open one */
+const flip = (key: string) => (s: Set<string>) => {
+  const n = new Set(s);
+  if (!n.delete(key)) n.add(key);
+  return n;
+};
+
+function GroupButton({ one }: { one: string }) {
+  const { updatesBySeries } = useSettings();
+  return (
+    <IconButton
+      icon="stacks"
+      label={updatesBySeries ? one : "One row per series"}
+      active={updatesBySeries}
+      onClick={() => setSettings({ updatesBySeries: !updatesBySeries })}
+    />
+  );
+}
+
+/** One series with several updates on a day; pressing it shows them. */
+function SeriesRow({
+  cover,
+  title,
+  count,
+  left,
+  all,
+  leftWord,
+  open,
+  onToggle,
+  onCover,
+  playLabel,
+  onPlay,
+  children,
+}: {
+  cover?: string;
+  title: string;
+  count: string;
+  left: number;
+  all: number;
+  leftWord: string;
+  open: boolean;
+  onToggle: () => void;
+  onCover: () => void;
+  playLabel: string;
+  onPlay: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={open ? "update-series open" : "update-series"}>
+      <div
+        className={`row${left ? "" : " dim"}`}
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={onToggle}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+          e.preventDefault();
+          onToggle();
+        }}
+      >
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            onCover();
+          }}
+        >
+          <Cover src={cover} className="thumb cover" />
+        </div>
+        <div className="body">
+          <div className="primary-text">{title}</div>
+          <div className="secondary-text">
+            {count}
+            {left < all && ` · ${left} ${leftWord}`}
+          </div>
+        </div>
+        {left > 0 && (
+          <IconButton
+            icon="play_arrow"
+            label={playLabel}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlay();
+            }}
+          />
+        )}
+        <Icon name={open ? "expand_less" : "expand_more"} />
+      </div>
+      {open && children}
+    </div>
+  );
+}
+
 function UpdateRow({
   item,
+  inside,
   selected,
   onClick,
   onLong,
   onCover,
 }: {
   item: UpdateItem;
+  /** under its series' row: no cover or title again, and who translated it */
+  inside?: boolean;
   selected: boolean;
   onClick: (e: React.MouseEvent) => void;
   onLong: () => void;
@@ -381,17 +457,19 @@ function UpdateRow({
       className={`row${selected ? " selected" : ""}${c.read ? " dim" : ""}`}
       {...press}
     >
-      <div
-        onClick={(e) => {
-          e.stopPropagation();
-          onCover();
-        }}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <Cover src={coverRef(item.manga)} className="thumb cover" />
-      </div>
+      {!inside && (
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            onCover();
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <Cover src={coverRef(item.manga)} className="thumb cover" />
+        </div>
+      )}
       <div className="body">
-        <div className="primary-text">{displayTitle(item.manga)}</div>
+        {!inside && <div className="primary-text">{displayTitle(item.manga)}</div>}
         <div className="secondary-text">
           {c.bookmark && (
             <Icon
@@ -406,6 +484,7 @@ function UpdateRow({
             />
           )}
           {c.name}
+          {inside && c.scanlator && ` · ${c.scanlator}`}
           {!c.read && c.lastPageRead > 0 && ` · ${placeText(c)}`}
         </div>
       </div>
@@ -423,6 +502,8 @@ interface EpisodeUpdate {
 function AnimeUpdates({ tabs }: { tabs: React.ReactNode }) {
   const nav = useNavigate();
   const [checking, setChecking] = useState("");
+  const { updatesBySeries } = useSettings();
+  const [opened, setOpened] = useState<Set<string>>(new Set());
   const items = useLiveQuery(async () => {
     const favs = new Map(
       (await libraryAnime()).map((a) => [
@@ -463,6 +544,34 @@ function AnimeUpdates({ tabs }: { tabs: React.ReactNode }) {
     if (groups.at(-1)?.day !== day) groups.push({ day, items: [] });
     groups.at(-1)!.items.push(it);
   }
+  const row = ({ episode: e, anime: a }: EpisodeUpdate, inside?: boolean) => (
+    <div
+      key={e.id}
+      className={`row${e.seen ? " dim" : ""}`}
+      onClick={() => nav(watchPath(e.id))}
+    >
+      {!inside && (
+        <div
+          onClick={(ev) => {
+            ev.stopPropagation();
+            nav(animePath(a.id));
+          }}
+        >
+          <Cover src={a.thumbnailUrl} className="thumb cover" />
+        </div>
+      )}
+      <div className="body">
+        {!inside && <div className="primary-text">{a.title}</div>}
+        <div className="secondary-text">
+          {episodeLabel(e)}
+          {!e.seen &&
+            e.lastSecondSeen > 0 &&
+            ` · Stopped at ${formatSeconds(e.lastSecondSeen)}`}
+        </div>
+      </div>
+      <Icon name="play_arrow" />
+    </div>
+  );
   return (
     <div>
       <TopBar
@@ -472,6 +581,7 @@ function AnimeUpdates({ tabs }: { tabs: React.ReactNode }) {
         }
         actions={
           <>
+            <GroupButton one="One row per episode" />
             <IconButton
               icon="calendar_month"
               label="Release calendar"
@@ -502,32 +612,32 @@ function AnimeUpdates({ tabs }: { tabs: React.ReactNode }) {
               <div className="list-header muted">
                 {formatDate(g.items[0].episode.dateFetch)}
               </div>
-              {g.items.map(({ episode: e, anime: a }) => (
-                <div
-                  key={e.id}
-                  className={`row${e.seen ? " dim" : ""}`}
-                  onClick={() => nav(watchPath(e.id))}
-                >
-                  <div
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      nav(animePath(a.id));
-                    }}
+              {(updatesBySeries ? bySeries(g.items, (i) => i.anime.id) : [g.items]).map((list) => {
+                const a = list[0].anime;
+                const key = `${g.day}|${a.id}`;
+                if (!updatesBySeries || list.length === 1) return list.map((i) => row(i));
+                const unseen = list.filter((i) => !i.episode.seen);
+                return (
+                  <SeriesRow
+                    key={key}
+                    cover={a.thumbnailUrl}
+                    title={a.title}
+                    count={`${list.length} episodes`}
+                    left={unseen.length}
+                    all={list.length}
+                    leftWord="unseen"
+                    open={opened.has(key)}
+                    onToggle={() => setOpened(flip(key))}
+                    onCover={() => nav(animePath(a.id))}
+                    playLabel="Watch the first of them"
+                    onPlay={() =>
+                      nav(watchPath([...unseen].sort((x, y) => x.episode.episodeNumber - y.episode.episodeNumber || y.episode.sourceOrder - x.episode.sourceOrder)[0].episode.id))
+                    }
                   >
-                    <Cover src={a.thumbnailUrl} className="thumb cover" />
-                  </div>
-                  <div className="body">
-                    <div className="primary-text">{a.title}</div>
-                    <div className="secondary-text">
-                      {episodeLabel(e)}
-                      {!e.seen &&
-                        e.lastSecondSeen > 0 &&
-                        ` · Stopped at ${formatSeconds(e.lastSecondSeen)}`}
-                    </div>
-                  </div>
-                  <Icon name="play_arrow" />
-                </div>
-              ))}
+                    {list.map((i) => row(i, true))}
+                  </SeriesRow>
+                );
+              })}
             </div>
           ))}
         </div>
