@@ -91,7 +91,8 @@ data object UpdatesTab : Tab {
         UpdateScreen(
             state = state,
             snackbarHostState = screenModel.snackbarHostState,
-            lastUpdated = screenModel.lastUpdated,
+            // Tachiyomi Web: chapters found by the server or another device come with the sync
+            lastUpdated = maxOf(screenModel.lastUpdated, state.items.firstOrNull()?.update?.dateFetch ?: 0),
             // SY -->
             preserveReadingPosition = screenModel.preserveReadingPosition,
             // SY <--

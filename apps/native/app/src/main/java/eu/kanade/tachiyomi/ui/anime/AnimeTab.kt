@@ -67,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +89,7 @@ import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.presentation.browse.ExtensionScreen
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
+import eu.kanade.presentation.updates.UpdatesSeriesRow
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionFilterScreen
@@ -99,6 +101,10 @@ import eu.kanade.tachiyomi.data.anime.AnimeSources
 import eu.kanade.tachiyomi.data.anime.AnimeSync
 import eu.kanade.tachiyomi.ui.anime.player.AnimePlayerActivity
 import kotlinx.coroutines.launch
+import tachiyomi.domain.updates.service.UpdatesPreferences
+import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.text.DateFormat
 import java.util.Date
 
@@ -461,6 +467,8 @@ private fun UpdatesPage() {
     val fmt = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     val downloads by eu.kanade.tachiyomi.data.anime.AnimeDownloads.states.collectAsState()
     val groups = list.groupBy { fmt.format(Date(it.second.dateFetch)) }
+    val bySeries by remember { Injekt.get<UpdatesPreferences>().bySeries }.collectAsState()
+    var opened by rememberSaveable { mutableStateOf(listOf<String>()) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
         groups.forEach { (day, items) ->
             item(key = "day|$day") {
@@ -471,32 +479,77 @@ private fun UpdatesPage() {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
-            items(items, key = { it.second.id }) { (a, ep) ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { context.startActivity(AnimePlayerActivity.intent(context, ep.id)) }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.width(48.dp).clickable { navigator.push(AnimeDetailsScreen(a.id)) }) {
-                        AnimeCover(a.coverUrl, a.source, Modifier.fillMaxWidth())
+            items.groupBy { if (bySeries) it.first.id else it.second.id }.forEach { (id, group) ->
+                val key = "series|$day|$id"
+                if (group.size > 1) {
+                    val (a) = group.first()
+                    item(key = key) {
+                        val unseen = group.filter { !it.second.seen }
+                        UpdatesSeriesRow(
+                            title = a.title,
+                            count = "${group.size} episodes",
+                            left = unseen.size,
+                            all = group.size,
+                            leftWord = "unseen",
+                            open = key in opened,
+                            onClick = { opened = if (key in opened) opened - key else opened + key },
+                            playLabel = "Watch the first of them",
+                            onPlay = unseen.minByOrNull { it.second.episodeNumber }?.let { first ->
+                                { context.startActivity(AnimePlayerActivity.intent(context, first.second.id)) }
+                            },
+                        ) {
+                            Box(Modifier.width(48.dp).clickable { navigator.push(AnimeDetailsScreen(a.id)) }) {
+                                AnimeCover(a.coverUrl, a.source, Modifier.fillMaxWidth())
+                            }
+                        }
                     }
-                    val dim = if (ep.seen) 0.45f else 1f
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(a.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = dim))
-                        Text(
-                            AnimeLibrary.label(ep) + if (!ep.seen && ep.lastSecondSeen > 0) " · stopped at ${AnimeLibrary.formatSeconds(ep.lastSecondSeen)}" else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),
-                        )
+                }
+                if (group.size == 1 || key in opened) {
+                    items(group, key = { it.second.id }) { (a, ep) ->
+                        UpdateRow(a, ep, downloads[ep.id], inside = group.size > 1)
                     }
-                    EpisodeDownloadButton(a, ep, downloads[ep.id])
                 }
             }
         }
+    }
+}
+
+/** [inside]: under its series' row, so no cover or title again */
+@Composable
+private fun UpdateRow(
+    a: eu.kanade.tachiyomi.data.anime.AnimeRec,
+    ep: eu.kanade.tachiyomi.data.anime.EpisodeRec,
+    download: eu.kanade.tachiyomi.data.anime.AnimeDownloads.State?,
+    inside: Boolean,
+) {
+    val context = LocalContext.current
+    val navigator = LocalNavigator.currentOrThrow
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { context.startActivity(AnimePlayerActivity.intent(context, ep.id)) }
+            .padding(horizontal = 16.dp, vertical = if (inside) 0.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (inside) {
+            Spacer(Modifier.width(52.dp))
+        } else {
+            Box(Modifier.width(48.dp).clickable { navigator.push(AnimeDetailsScreen(a.id)) }) {
+                AnimeCover(a.coverUrl, a.source, Modifier.fillMaxWidth())
+            }
+        }
+        val dim = if (ep.seen) 0.45f else 1f
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            if (!inside) Text(a.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = dim))
+            Text(
+                AnimeLibrary.label(ep) + if (!ep.seen && ep.lastSecondSeen > 0) " · stopped at ${AnimeLibrary.formatSeconds(ep.lastSecondSeen)}" else "",
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),
+            )
+        }
+        EpisodeDownloadButton(a, ep, download)
     }
 }
 

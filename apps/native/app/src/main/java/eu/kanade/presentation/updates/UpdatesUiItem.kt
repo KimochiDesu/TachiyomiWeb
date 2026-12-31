@@ -1,5 +1,6 @@
 package eu.kanade.presentation.updates
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
@@ -15,7 +17,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +77,8 @@ internal fun LazyListScope.updatesLastUpdatedItem(
 
 internal fun LazyListScope.updatesUiItems(
     uiModels: List<UpdatesUiModel>,
+    opened: Collection<String>,
+    onToggleSeries: (String) -> Unit,
     selectionMode: Boolean,
     // SY -->
     preserveReadingPosition: Boolean,
@@ -84,12 +94,14 @@ internal fun LazyListScope.updatesUiItems(
             when (it) {
                 is UpdatesUiModel.Header -> "header"
                 is UpdatesUiModel.Item -> "item"
+                is UpdatesUiModel.Series -> "series"
             }
         },
         key = {
             when (it) {
                 is UpdatesUiModel.Header -> "updatesHeader-${it.hashCode()}"
                 is UpdatesUiModel.Item -> "updates-${it.item.update.mangaId}-${it.item.update.chapterId}"
+                is UpdatesUiModel.Series -> "updatesSeries-${it.key}"
             }
         },
     ) { item ->
@@ -100,11 +112,37 @@ internal fun LazyListScope.updatesUiItems(
                     text = relativeDateText(item.date),
                 )
             }
+            is UpdatesUiModel.Series -> {
+                val first = item.items.first()
+                // newest first, so the last unread one is where to go on
+                val next = item.items.lastOrNull { !it.update.read }
+                UpdatesSeriesRow(
+                    modifier = Modifier
+                        .animateItemFastScroll()
+                        .selectedBackground(item.items.any { it.selected }),
+                    title = first.update.mangaTitle,
+                    count = "${item.items.size} chapters",
+                    left = item.items.count { !it.update.read },
+                    all = item.items.size,
+                    leftWord = "unread",
+                    open = item.key in opened,
+                    onClick = { onToggleSeries(item.key) },
+                    playLabel = "Read the first of them",
+                    onPlay = next?.let { { onClickUpdate(it) } }.takeIf { !selectionMode },
+                ) {
+                    MangaCover.Square(
+                        modifier = Modifier.size(44.dp),
+                        data = first.update.coverData,
+                        onClick = { onClickCover(first) }.takeIf { !selectionMode },
+                    )
+                }
+            }
             is UpdatesUiModel.Item -> {
                 val updatesItem = item.item
                 UpdatesUiItem(
                     modifier = Modifier.animateItemFastScroll(),
                     update = updatesItem.update,
+                    inside = item.inside,
                     selected = updatesItem.selected,
                     readProgress = updatesItem.update.lastPageRead
                         .takeIf {
@@ -142,9 +180,69 @@ internal fun LazyListScope.updatesUiItems(
     }
 }
 
+/** Tachiyomi Web: one series with several updates on a day; pressing it shows them (anime uses it too). */
+@Composable
+fun UpdatesSeriesRow(
+    title: String,
+    count: String,
+    left: Int,
+    all: Int,
+    leftWord: String,
+    open: Boolean,
+    onClick: () -> Unit,
+    playLabel: String,
+    onPlay: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    cover: @Composable () -> Unit,
+) {
+    val alpha = if (left == 0) DISABLED_ALPHA else 1f
+    Row(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .semantics { stateDescription = if (open) "Open" else "Closed" }
+            .padding(start = MaterialTheme.padding.medium, end = 4.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        cover()
+        Column(
+            modifier = Modifier
+                .padding(horizontal = MaterialTheme.padding.medium)
+                .weight(1f),
+        ) {
+            Text(
+                text = title,
+                maxLines = 1,
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalContentColor.current.copy(alpha = alpha),
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (left < all) "$count · $left $leftWord" else count,
+                maxLines = 1,
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalContentColor.current.copy(alpha = alpha),
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onPlay != null) {
+            IconButton(onClick = onPlay) {
+                Icon(Icons.Outlined.PlayArrow, contentDescription = playLabel)
+            }
+        }
+        Icon(
+            imageVector = if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+            contentDescription = null,
+            modifier = Modifier.padding(12.dp),
+        )
+    }
+}
+
 @Composable
 private fun UpdatesUiItem(
     update: UpdatesWithRelations,
+    // under its series' row: no cover or title again, and who translated it
+    inside: Boolean,
     selected: Boolean,
     readProgress: String?,
     onClick: () -> Unit,
@@ -169,30 +267,36 @@ private fun UpdatesUiItem(
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 },
             )
-            .height(56.dp)
+            .height(if (inside) 48.dp else 56.dp)
             .padding(horizontal = MaterialTheme.padding.medium),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MangaCover.Square(
-            modifier = Modifier
-                .padding(vertical = 6.dp)
-                .fillMaxHeight(),
-            data = update.coverData,
-            onClick = onClickCover,
-        )
+        if (inside) {
+            Spacer(modifier = Modifier.width(44.dp))
+        } else {
+            MangaCover.Square(
+                modifier = Modifier
+                    .padding(vertical = 6.dp)
+                    .fillMaxHeight(),
+                data = update.coverData,
+                onClick = onClickCover,
+            )
+        }
 
         Column(
             modifier = Modifier
                 .padding(horizontal = MaterialTheme.padding.medium)
                 .weight(1f),
         ) {
-            Text(
-                text = update.mangaTitle,
-                maxLines = 1,
-                style = MaterialTheme.typography.bodyMedium,
-                color = LocalContentColor.current.copy(alpha = textAlpha),
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (!inside) {
+                Text(
+                    text = update.mangaTitle,
+                    maxLines = 1,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalContentColor.current.copy(alpha = textAlpha),
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 var textHeight by remember { mutableIntStateOf(0) }
@@ -217,7 +321,7 @@ private fun UpdatesUiItem(
                     Spacer(modifier = Modifier.width(2.dp))
                 }
                 Text(
-                    text = update.chapterName,
+                    text = if (inside && !update.scanlator.isNullOrBlank()) "${update.chapterName} · ${update.scanlator}" else update.chapterName,
                     maxLines = 1,
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalContentColor.current.copy(alpha = textAlpha),

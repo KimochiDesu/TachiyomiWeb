@@ -33,4 +33,7 @@ class UpdatesPreferences(
         "pref_filter_updates_hide_excluded_scanlators",
         false,
     )
+
+    /** Tachiyomi Web: a series' new chapters (or episodes) of a day in one row */
+    val bySeries: Preference<Boolean> = preferenceStore.getBoolean("tw_updates_by_series", true)
 }

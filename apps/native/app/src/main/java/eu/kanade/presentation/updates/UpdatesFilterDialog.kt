@@ -88,23 +88,40 @@ private fun ColumnScope.FilterSheet(
 
     fun toggleScanlatorFilter() = screenModel.updatesPreferences.filterExcludedScanlators.getAndSet { !it }
 
+    SwitchRow(
+        label = stringResource(MR.strings.action_filter_excluded_scanlators),
+        checked = filterExcludedScanlators,
+        onToggle = { toggleScanlatorFilter() },
+    )
+
+    // Tachiyomi Web: for anime updates too
+    val bySeries by screenModel.updatesPreferences.bySeries.collectAsState()
+    SwitchRow(
+        label = "One row per series",
+        checked = bySeries,
+        onToggle = { screenModel.updatesPreferences.bySeries.getAndSet { !it } },
+    )
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onToggle: () -> Unit) {
     Row(
         modifier = Modifier
-            .clickable { toggleScanlatorFilter() }
+            .clickable(onClick = onToggle)
             .fillMaxWidth()
             .padding(horizontal = SettingsItemsPaddings.Horizontal),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = stringResource(MR.strings.action_filter_excluded_scanlators),
+            text = label,
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodyMedium,
         )
 
         Switch(
-            checked = filterExcludedScanlators,
-            onCheckedChange = { toggleScanlatorFilter() },
+            checked = checked,
+            onCheckedChange = { onToggle() },
         )
     }
 }

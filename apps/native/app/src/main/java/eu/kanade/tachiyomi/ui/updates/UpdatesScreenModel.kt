@@ -53,6 +53,7 @@ import tachiyomi.domain.updates.model.UpdatesWithRelations
 import tachiyomi.domain.updates.service.UpdatesPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.time.LocalDate
 import java.time.ZonedDateTime
 
 class UpdatesScreenModel(
@@ -114,11 +115,16 @@ class UpdatesScreenModel(
                     .toUpdateItems()
                     .applyFilters(itemPreferences)
             }
-                .collectLatest { updateItems ->
+                // Tachiyomi Web: in the order they are shown, so a selected range has only what is between
+                .combine(updatesPreferences.bySeries.changes()) { list, bySeries ->
+                    bySeries to if (bySeries) list.bySeries().flatten() else list
+                }
+                .collectLatest { (bySeries, updateItems) ->
                     mutableState.update {
                         it.copy(
                             isLoading = false,
                             items = updateItems,
+                            bySeries = bySeries,
                         )
                     }
                 }
@@ -462,12 +468,31 @@ class UpdatesScreenModel(
         val isLoading: Boolean = true,
         val hasActiveFilters: Boolean = false,
         val items: List<UpdatesItem> = listOf(),
+        val bySeries: Boolean = false,
         val dialog: Dialog? = null,
     ) {
         val selected = items.filter { it.selected }
         val selectionMode = selected.isNotEmpty()
 
-        fun getUiModel(): List<UpdatesUiModel> {
+        /** Tachiyomi Web: [opened] are the keys of the series rows whose chapters show */
+        fun getUiModel(opened: Collection<String>): List<UpdatesUiModel> {
+            if (bySeries) {
+                return buildList {
+                    var day: LocalDate? = null
+                    items.bySeries().forEach { list ->
+                        val date = list.first().day
+                        if (date != day) add(UpdatesUiModel.Header(date))
+                        day = date
+                        if (list.size == 1) {
+                            add(UpdatesUiModel.Item(list.first()))
+                        } else {
+                            val series = UpdatesUiModel.Series("$date|${list.first().update.mangaId}", list)
+                            add(series)
+                            if (series.key in opened) list.forEach { add(UpdatesUiModel.Item(it, inside = true)) }
+                        }
+                    }
+                }
+            }
             return items
                 .map { UpdatesUiModel.Item(it) }
                 .insertSeparators { before, after ->
@@ -492,6 +517,12 @@ class UpdatesScreenModel(
         data class LibraryUpdateTriggered(val started: Boolean) : Event
     }
 }
+
+private val UpdatesItem.day: LocalDate get() = update.dateFetch.toLocalDate()
+
+/** each series' updates of a day together, in the order of their newest */
+private fun List<UpdatesItem>.bySeries(): List<List<UpdatesItem>> =
+    groupBy { it.day to it.update.mangaId }.values.toList()
 
 private fun TriState.toBooleanOrNull(): Boolean? {
     return when (this) {

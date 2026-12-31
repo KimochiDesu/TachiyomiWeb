@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.util.fastAll
@@ -119,13 +120,16 @@ fun UpdateScreen(
                     enabled = !state.selectionMode,
                     indicatorPadding = contentPadding,
                 ) {
+                    var opened by rememberSaveable { mutableStateOf(listOf<String>()) }
                     FastScrollLazyColumn(
                         contentPadding = contentPadding,
                     ) {
                         updatesLastUpdatedItem(lastUpdated)
 
                         updatesUiItems(
-                            uiModels = state.getUiModel(),
+                            uiModels = state.getUiModel(opened),
+                            opened = opened,
+                            onToggleSeries = { opened = if (it in opened) opened - it else opened + it },
                             selectionMode = state.selectionMode,
                             // SY -->
                             preserveReadingPosition = preserveReadingPosition,
@@ -239,5 +243,8 @@ private fun UpdatesBottomBar(
 
 sealed interface UpdatesUiModel {
     data class Header(val date: LocalDate) : UpdatesUiModel
-    data class Item(val item: UpdatesItem) : UpdatesUiModel
+    data class Item(val item: UpdatesItem, val inside: Boolean = false) : UpdatesUiModel
+
+    /** Tachiyomi Web: a series with several updates on a day; [Item]s that are inside follow it when it's open */
+    data class Series(val key: String, val items: List<UpdatesItem>) : UpdatesUiModel
 }

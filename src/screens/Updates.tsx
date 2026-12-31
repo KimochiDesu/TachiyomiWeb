@@ -1,6 +1,6 @@
 import { isNovel, placeText } from "../lib/novels";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { DownloadButton } from "../components/DownloadButton";
 import { Cover } from "../components/manga";
@@ -40,6 +40,7 @@ import {
 } from "../lib/library";
 import { useToggle } from "../lib/range";
 import { mangaPath, readerPath } from "../lib/routes";
+import { getServerUpdates } from "../lib/serverUpdates";
 import { setSettings, useSettings } from "../settings";
 import { libraryAnime, libraryManga } from "../lib/nsfw";
 
@@ -120,7 +121,14 @@ function MangaUpdates({ tabs, novels }: { tabs: React.ReactNode; novels: boolean
     return out;
   }, [downloadedOnly, novels]);
 
-  const toggle = useToggle((items ?? []).map((i) => i.chapter.id), setSelected);
+  // the server checks on its own, and other devices do too: their chapters come with the sync
+  const [serverCheck, setServerCheck] = useState(0);
+  useEffect(() => void getServerUpdates().then((s) => setServerCheck(s?.lastRun ?? 0), () => {}), []);
+  const lastCheck = Math.max(lastLibraryUpdate, serverCheck, items?.[0]?.chapter.dateFetch ?? 0);
+
+  // in the order they are shown, so a range has only what is between
+  const shown = updatesBySeries ? bySeries(items ?? [], (i) => `${dayKey(i.chapter.dateFetch)}|${i.manga.id}`).flat() : items ?? [];
+  const toggle = useToggle(shown.map((i) => i.chapter.id), setSelected);
   const sel = () => (items ?? []).filter((i) => selected.has(i.chapter.id));
 
   const groups: { day: number; items: UpdateItem[] }[] = [];
@@ -182,8 +190,8 @@ function MangaUpdates({ tabs, novels }: { tabs: React.ReactNode; novels: boolean
         <TopBar
           title="Updates"
           subtitle={
-            lastLibraryUpdate
-              ? `Library last updated: ${formatDate(lastLibraryUpdate)} ${new Date(lastLibraryUpdate).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+            lastCheck
+              ? `Library last updated: ${formatDate(lastCheck)} ${new Date(lastCheck).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
               : undefined
           }
           actions={

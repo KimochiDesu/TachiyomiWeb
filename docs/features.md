@@ -9,7 +9,7 @@ Back to the [README](../README.md). [What the website and the app each have](web
   searches, a feed, and **See recommendations** (from AniList, MangaUpdates and MyAnimeList, as in the app). It installs as an app from the browser too.
 - **Your library** on the website: filter by **tags** (only these, or none of these), jump to a letter **A to Z**, take back
   a removal with **Undo**, and keep what you want next in **Up next**, in your own order (More → Up next).
-  Hold Shift and click to select a whole range, see a series' new chapters or episodes of a day as one row in **Updates** (press it to open them), and pick from what you **searched
+  Hold Shift and click to select a whole range, see a series' new chapters or episodes of a day as one row in **Updates** (press it to open them; in the app too), and pick from what you **searched
   before** in the search of all sources.
 - **Go on here** on the website: what you had open on another device a little while ago is offered in your library, at the
   page you were on.

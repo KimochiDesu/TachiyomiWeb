@@ -53,7 +53,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Go on with what was open on another device | Yes (Go on here) | Yes (Today, and the Continue widget) |
 | Keep the next chapters on the device while you read | Yes (Settings → Downloads) | Yes (Mihon's Download ahead) |
 | Download only on Wi-Fi | In Chrome on Android | Yes |
-| Updates with one row per series | Yes, unless turned off | No |
+| Updates with one row per series | Yes, unless turned off | Yes, unless turned off (Updates → Filter) |
 | Select a range | Yes (Shift and click) | Yes (long-press the last one) |
 | Choose the pages of the bar and the page it opens with | Yes | Can hide Updates and History |
 | Earlier searches of all sources | Yes | No |
