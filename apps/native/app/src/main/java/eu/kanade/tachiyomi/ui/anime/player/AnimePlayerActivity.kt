@@ -91,6 +91,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -99,6 +100,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.ui.DefaultTrackNameProvider
 import androidx.media3.ui.PlayerView
 import eu.kanade.presentation.theme.TachiyomiTheme
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
@@ -152,7 +154,8 @@ class AnimePlayerActivity : BaseActivity() {
     private val position = mutableStateOf(0L)
     private val showSpeed = mutableStateOf(false)
     private val showFindSource = mutableStateOf(false)
-    private val showSubStyle = mutableStateOf(false)
+    private val showSubtitles = mutableStateOf(false)
+    private val textTracks = mutableStateOf<List<Tracks.Group>>(emptyList())
     /** AniSkip's opening/ending times, for sources that give none */
     private val aniSkip = mutableStateOf<List<eu.kanade.tachiyomi.animesource.model.TimeStamp>>(emptyList())
     private var aniSkipFor: String? = null
@@ -410,7 +413,6 @@ class AnimePlayerActivity : BaseActivity() {
             player = this@AnimePlayerActivity.player
             setShowNextButton(false)
             setShowPreviousButton(false)
-            setShowSubtitleButton(true)
             setShowFastForwardButton(true)
             setShowRewindButton(true)
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
@@ -719,6 +721,15 @@ class AnimePlayerActivity : BaseActivity() {
         }
     }
 
+    /** null = none. onTracksChanged remembers it for this show. */
+    private fun pickSubtitle(track: TrackSelectionOverride?) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, track == null)
+            .apply { track?.let(::addOverride) }
+            .build()
+    }
+
     /** Starts with the subtitle language picked last time for this show (none, when it was turned off). */
     private fun applySubtitlePreference() {
         val pick = anime?.id?.let { AnimePicks.get(it) }
@@ -813,6 +824,7 @@ class AnimePlayerActivity : BaseActivity() {
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            textTracks.value = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
             // remember the subtitle language picked (or none) once the video is playing
             val a = anime ?: return
             if (loading.value) return
@@ -822,7 +834,7 @@ class AnimePlayerActivity : BaseActivity() {
                 audio.firstOrNull { it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
                     ?.let { f -> (f.language ?: f.label)?.let { AnimePicks.save(a.id, audio = it) } }
             }
-            val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+            val text = textTracks.value
             if (text.isEmpty()) return
             val selected = text.firstOrNull { it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
             AnimePicks.save(a.id, subtitle = selected?.let { it.language ?: it.label ?: "" } ?: "")
@@ -949,11 +961,10 @@ class AnimePlayerActivity : BaseActivity() {
         }
         val after = androidx.compose.runtime.remember(s.episode.id) { next() }
         var going by androidx.compose.runtime.remember { mutableStateOf(false) }
-        var subs by androidx.compose.runtime.remember { mutableStateOf(false) }
-        if (subs) {
+        if (showSubtitles.value) {
             AlertDialog(
-                onDismissRequest = { subs = false },
-                confirmButton = { TextButton(onClick = { subs = false }) { Text("Close") } },
+                onDismissRequest = { showSubtitles.value = false },
+                confirmButton = { TextButton(onClick = { showSubtitles.value = false }) { Text("Close") } },
                 title = { Text("Subtitles on the TV") },
                 text = {
                     Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
@@ -961,7 +972,7 @@ class AnimePlayerActivity : BaseActivity() {
                             Row(
                                 Modifier.fillMaxWidth().selectable(selected = s.subtitle == i - 1, role = androidx.compose.ui.semantics.Role.RadioButton) {
                                     TwCast.subtitle(i - 1)
-                                    subs = false
+                                    showSubtitles.value = false
                                 }.padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -1005,11 +1016,6 @@ class AnimePlayerActivity : BaseActivity() {
                             going = false
                         }
                     }) { Icon(Icons.Filled.SkipNext, contentDescription = "Next episode", tint = white) }
-                }
-                if (s.subtitles.isNotEmpty()) {
-                    IconButton(onClick = { subs = true }) {
-                        Icon(Icons.Filled.ClosedCaption, contentDescription = "Subtitles", tint = if (s.subtitle >= 0) MaterialTheme.colorScheme.primary else white)
-                    }
                 }
                 TextButton(onClick = TwCast::stop) { Text("Stop") }
             }
@@ -1102,10 +1108,10 @@ class AnimePlayerActivity : BaseActivity() {
                         Spacer(Modifier.width(4.dp))
                         Text("${speed.value.toString().removeSuffix(".0")}×", color = androidx.compose.ui.graphics.Color.White)
                     }
-                    // the phone's look; a TV has its own, and CastControls the languages
-                    if (casting == null) {
-                        IconButton(onClick = { showSubStyle.value = true }) {
-                            Icon(Icons.Filled.ClosedCaption, contentDescription = "Subtitle style", tint = androidx.compose.ui.graphics.Color.White)
+                    // the phone's languages and look, or the TV's languages (CastControls)
+                    if (casting == null || casting.subtitles.isNotEmpty()) {
+                        IconButton(onClick = { showSubtitles.value = true }) {
+                            Icon(Icons.Filled.ClosedCaption, contentDescription = "Subtitles", tint = androidx.compose.ui.graphics.Color.White)
                         }
                     }
                     // in a watch party, everyone's player moves together: a TV's can't
@@ -1209,7 +1215,23 @@ class AnimePlayerActivity : BaseActivity() {
             }
         }
         if (showSpeed.value) SpeedDialog()
-        if (showSubStyle.value) SubtitleStyle.Dialog(onChange = { SubtitleStyle.apply(playerView) }) { showSubStyle.value = false }
+        if (showSubtitles.value && !onTv) {
+            val names = androidx.compose.runtime.remember { DefaultTrackNameProvider(resources) }
+            val languages = textTracks.value.flatMap { g ->
+                // the player makes up a nameless closed caption track for HLS videos; it's mostly empty
+                (0 until g.length).filter { i ->
+                    val f = g.getTrackFormat(i)
+                    g.isTrackSupported(i) && !(f.label == null && f.language == null && MimeTypes.APPLICATION_CEA608 in listOf(f.sampleMimeType, f.codecs))
+                }.map { i ->
+                    val name = g.getTrackFormat(i).label?.ifBlank { null } ?: names.getTrackName(g.getTrackFormat(i))
+                    SubtitleStyle.Language(name, g.isTrackSelected(i)) { pickSubtitle(TrackSelectionOverride(g.mediaTrackGroup, i)) }
+                }
+            }
+            SubtitleStyle.Dialog(
+                languages = if (languages.isEmpty()) languages else listOf(SubtitleStyle.Language("Off", languages.none { it.selected }) { pickSubtitle(null) }) + languages,
+                onChange = { SubtitleStyle.apply(playerView) },
+            ) { showSubtitles.value = false }
+        }
         if (showChat.value) ChatDialog()
         if (showInvite.value) {
             val a = anime

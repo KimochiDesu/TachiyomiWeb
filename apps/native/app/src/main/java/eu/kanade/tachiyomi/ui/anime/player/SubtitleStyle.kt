@@ -32,7 +32,7 @@ import androidx.media3.ui.SubtitleView
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
-/** Tachiyomi Web: how the player draws subtitles (this phone), as the website's subtitle style panel. */
+/** Tachiyomi Web: how the player draws subtitles (this phone), as the website's subtitle style panel; its dialog picks the language too. */
 object SubtitleStyle {
     private val prefs by lazy { Injekt.get<Application>().getSharedPreferences("tw_subtitle_style", 0) }
 
@@ -69,6 +69,8 @@ object SubtitleStyle {
         0xFFF8BBD0.toInt() to "Pink",
     )
 
+    class Language(val name: String, val selected: Boolean, val pick: () -> Unit)
+
     fun reset() = prefs.edit().clear().apply()
 
     /** Draws the player's subtitles with these settings (the file's own colours and fonts give way to them). */
@@ -99,7 +101,7 @@ object SubtitleStyle {
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    fun Dialog(onChange: () -> Unit, onClose: () -> Unit) {
+    fun Dialog(languages: List<Language>, onChange: () -> Unit, onClose: () -> Unit) {
         // bumped on each change so the chips redraw from the saved values
         var version by remember { mutableIntStateOf(0) }
         val change: (() -> Unit) -> Unit = { set ->
@@ -110,11 +112,16 @@ object SubtitleStyle {
         AlertDialog(
             onDismissRequest = onClose,
             confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-            dismissButton = { TextButton(onClick = { change { reset() } }) { Text("Reset") } },
-            title = { Text("Subtitle style") },
+            dismissButton = { TextButton(onClick = { change { reset() } }) { Text("Reset look") } },
+            title = { Text("Subtitles") },
             text = {
                 androidx.compose.runtime.key(version) {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (languages.isEmpty()) {
+                            Text("This video has no subtitles to choose from. Another server may have them.")
+                        } else {
+                            Row("Language") { languages.forEach { Chip(it.name, it.selected, onClick = it.pick) } }
+                        }
                         Row("Size") {
                             listOf(75, 100, 125, 150, 200).forEach { v ->
                                 Chip("$v%", size == v) { change { size = v } }
