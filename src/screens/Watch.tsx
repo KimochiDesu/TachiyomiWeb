@@ -212,6 +212,8 @@ export default function Watch() {
   const lastSave = useRef(0);
   const resumeAt = useRef(0);
   const epRef = useRef<Episode | undefined>(undefined);
+  /** the episode of the video in the player: the last one's, until the new one's is found */
+  const videoOf = useRef<string | undefined>(undefined);
   // a watch party (?party=<id>): play, pause and seek reach the others in it
   const partyLocation = useLocation();
   const partyId = new URLSearchParams(partyLocation.search).get("party");
@@ -361,7 +363,7 @@ export default function Watch() {
     const el = videoRef.current;
     if (!el || !play) return;
     let stop = false;
-    const playing = epRef.current?.id;
+    const playing = (videoOf.current = epRef.current?.id);
     const keepAt = el.currentTime > 1 ? el.currentTime : resumeAt.current;
     setLevels([]);
     setLevel(-1);
@@ -806,7 +808,8 @@ export default function Watch() {
   // once each time the episode is opened, so going back to watch one works; never in a watch party, which would lose the others
   useEffect(() => {
     const el = videoRef.current;
-    if (!skip || !autoSkip || partyId || part || !el) return;
+    // the last episode's ending must not count for the one just opened, which would be passed over
+    if (!skip || !autoSkip || partyId || part || !el || videoOf.current !== episodeId) return;
     if (!el.seekable.length || el.seekable.end(el.seekable.length - 1) < skip.end - 1) return; // a stream that can't jump would start again
     const key = `${episodeId}:${skip.start}`;
     if (skipped.current.has(key)) return;
@@ -948,7 +951,7 @@ export default function Watch() {
               onPause={() => (setPaused(true), save(true))}
               onEnded={() => {
                 save(true);
-                if (next && autoplay) setCountdown(5);
+                if (next && autoplay && videoOf.current === episodeId) setCountdown(5);
               }}
               onPlay={(e) => {
                 setPaused(false);

@@ -9,6 +9,7 @@ English subtitles on the TV, and one subtitle button in the app. Update both the
 
 ## Website
 
+- **Autoplay no longer passes over an episode.** With openings and endings skipped by themselves, it could jump from episode 1 to 3 while episode 2 was still finding its videos.
 - While you cast, a line under the video says what the TV is doing, with a **Stop** button.
 - The subtitles you pick on the page now change on the TV too.
 
