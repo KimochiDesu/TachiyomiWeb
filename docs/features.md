@@ -94,7 +94,7 @@ Back to the [README](../README.md). [What the website and the app each have](web
   own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode, on the website your
   own subtitle files (SRT, ASS, VTT, TTML, SAMI, SBV and text SUB), and picture-in-picture
   (with the subtitles in Chrome and Edge)
-  and casting to a TV with Chromecast or AirPlay; the app casts to a Chromecast too, with the video coming from your server). Updates,
+  and casting to a TV with Chromecast or AirPlay; the app casts to a Chromecast too, with the video coming from your server; the subtitles can be changed while it plays there). Updates,
   History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, find an anime from a screenshot (the picture goes to
   [trace.moe](https://trace.moe), which names the show, episode and moment), or move a show to
   another source. On the website they run on the server; in the Android app they run on the phone, with downloads,

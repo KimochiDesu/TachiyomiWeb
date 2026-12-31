@@ -17,6 +17,19 @@ class TwCastTest {
     }
 
     @Test
+    fun `the TV starts with the subtitles picked, else English`() {
+        val langs = listOf("Arabic", "English - US", "English", "French")
+        assertEquals(2, TwCast.subtitleFor(langs, "english"))
+        assertEquals(3, TwCast.subtitleFor(langs, "fr"))
+        assertEquals(1, TwCast.subtitleFor(langs, null))
+        assertEquals(1, TwCast.subtitleFor(langs, "Klingon"))
+        assertEquals(-1, TwCast.subtitleFor(langs, ""))
+        assertEquals(1, TwCast.subtitleFor(listOf("ara", "eng"), "en"))
+        assertEquals(0, TwCast.subtitleFor(listOf("Arabic"), null))
+        assertEquals(-1, TwCast.subtitleFor(emptyList(), null))
+    }
+
+    @Test
     fun `anything else is refused`() {
         for (b in listOf(byteArrayOf(127, 0, 0, 0), byteArrayOf(0, 0, 0, 2, 50, 100), byteArrayOf(0, 0, 0, 9, 1))) {
             assertThrows(IOException::class.java) { CastMessage.read(b.inputStream()) }

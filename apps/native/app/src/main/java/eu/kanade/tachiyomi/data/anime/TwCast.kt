@@ -30,6 +30,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.Locale
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
@@ -119,6 +120,8 @@ object TwCast {
     data class State(
         val tv: Tv, val episode: EpisodeRec, val title: String, val loading: Boolean = true, val paused: Boolean = false, val ended: Boolean = false,
         val time: Double = 0.0, val duration: Double = 0.0, val volume: Double = 1.0, val at: Long = System.currentTimeMillis(),
+        /** the languages it has, and which one shows (-1: none) */
+        val subtitles: List<String> = emptyList(), val subtitle: Int = -1,
     ) {
         fun now(): Double = (time + if (paused || loading || ended) 0.0 else (System.currentTimeMillis() - at) / 1000.0).let { if (duration > 0) it.coerceAtMost(duration) else it }
     }
@@ -193,6 +196,21 @@ object TwCast {
         awaitClose { runCatching { nsd.stopServiceDiscovery(listener) } }
     }
 
+    /**
+     * Which of [langs] to start with: the one [picked] for this show ("" is none), else English, else the first.
+     * The phone's player keeps a pick as "en" or "english" where the source says "English".
+     */
+    fun subtitleFor(langs: List<String>, picked: String?): Int {
+        fun name(s: String) = Locale.forLanguageTag(s).getDisplayLanguage(Locale.ENGLISH).ifBlank { s }.lowercase()
+        if (picked == "" || langs.isEmpty()) return -1
+        if (picked != null) {
+            langs.indexOfFirst { it.equals(picked, ignoreCase = true) }.let { if (it >= 0) return it }
+            langs.indexOfFirst { name(it) == name(picked) }.let { if (it >= 0) return it }
+        }
+        return langs.indexOfFirst { ENGLISH.containsMatchIn(it) }.coerceAtLeast(0)
+    }
+    private val ENGLISH = Regex("^(en|eng|english)\\b", RegexOption.IGNORE_CASE)
+
     /** What the TV has to load: the server's video of [server] and [quality] when it has them, else the one it would start with. */
     private suspend fun load(anime: AnimeRec, episode: EpisodeRec, server: String?, quality: String?, from: Double): JSONObject {
         val base = "/ext/anime/${anime.source}/"
@@ -213,9 +231,7 @@ object TwCast {
             else -> "video/mp4"
         }
         val subtitles = objects(play.optJSONArray("subtitles"))
-        // the language picked for this show ("" is none), else the first, as on the phone
-        val lang = AnimePicks.get(anime.id)?.subtitle
-        val subtitle = if (lang == "") -1 else subtitles.indexOfFirst { it.optString("lang") == lang }.takeIf { it >= 0 } ?: if (subtitles.isEmpty()) -1 else 0
+        val subtitle = subtitleFor(subtitles.map { it.optString("lang") }, AnimePicks.get(anime.id)?.subtitle)
         val meta = JSONObject().put("metadataType", 0).put("title", anime.title).put("subtitle", AnimeLibrary.label(episode))
         anime.coverUrl?.takeIf { it.startsWith("http") }?.let { meta.put("images", JSONArray().put(JSONObject().put("url", it))) }
         val tracks = JSONArray()
@@ -240,7 +256,11 @@ object TwCast {
             Link(tv).also { link = it }
         }
         error.value = null
-        state.value = State(tv, episode, anime.title, time = from)
+        state.value = State(
+            tv, episode, anime.title, time = from,
+            subtitles = objects(what.getJSONObject("media").optJSONArray("tracks")).map { it.optString("name") },
+            subtitle = what.getJSONArray("activeTrackIds").optInt(0) - 1,
+        )
         runCatching { l.load(what) }.onFailure {
             stop()
             throw it
@@ -252,6 +272,14 @@ object TwCast {
     fun seek(to: Double) {
         state.value = state.value?.copy(time = to, at = System.currentTimeMillis())
         media("SEEK", JSONObject().put("currentTime", to))
+    }
+
+    /** Shows the subtitles at [index] on the TV (-1: none), and remembers the language for this show. */
+    fun subtitle(index: Int) {
+        val s = state.value ?: return
+        AnimePicks.save(s.episode.animeId, subtitle = s.subtitles.getOrNull(index) ?: "")
+        state.value = s.copy(subtitle = index)
+        media("EDIT_TRACKS_INFO", JSONObject().put("activeTrackIds", JSONArray().apply { if (index >= 0) put(index + 1) }))
     }
     fun volume(level: Double) {
         val l = link ?: return

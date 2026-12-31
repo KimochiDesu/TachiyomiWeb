@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -737,6 +738,8 @@ class AnimePlayerActivity : BaseActivity() {
         val headers = (v.headers ?: http?.headers)?.toMultimap()?.mapValues { it.value.joinToString(", ") }.orEmpty()
         val data = OkHttpDataSource.Factory(client).setDefaultRequestProperties(headers)
         val factory = DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, data))
+        // English when it's there; a pick for this show goes first (applySubtitlePreference)
+        val first = TwCast.subtitleFor(v.subtitleTracks.map { it.lang }, null)
         val subtitles = v.subtitleTracks.mapIndexed { i, t ->
             // all are WebVTT by the time they are read (SubtitleInterceptor)
             val url = if (t.url.startsWith("data:")) "data:text/vtt;base64," + Base64.getEncoder().encodeToString(Subtitles.toVtt(Subtitles.fromDataUrl(t.url)).toByteArray()) else t.url
@@ -744,7 +747,7 @@ class AnimePlayerActivity : BaseActivity() {
                 .setMimeType(MimeTypes.TEXT_VTT)
                 .setLabel(t.lang)
                 .setLanguage(t.lang)
-                .setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0)
+                .setSelectionFlags(if (i == first) C.SELECTION_FLAG_DEFAULT else 0)
                 .build()
         }
         val item = MediaItem.Builder()
@@ -946,6 +949,30 @@ class AnimePlayerActivity : BaseActivity() {
         }
         val after = androidx.compose.runtime.remember(s.episode.id) { next() }
         var going by androidx.compose.runtime.remember { mutableStateOf(false) }
+        var subs by androidx.compose.runtime.remember { mutableStateOf(false) }
+        if (subs) {
+            AlertDialog(
+                onDismissRequest = { subs = false },
+                confirmButton = { TextButton(onClick = { subs = false }) { Text("Close") } },
+                title = { Text("Subtitles on the TV") },
+                text = {
+                    Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                        (listOf("Off") + s.subtitles).forEachIndexed { i, name ->
+                            Row(
+                                Modifier.fillMaxWidth().selectable(selected = s.subtitle == i - 1, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                                    TwCast.subtitle(i - 1)
+                                    subs = false
+                                }.padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.material3.RadioButton(selected = s.subtitle == i - 1, onClick = null)
+                                Text(name.ifBlank { "Subtitles $i" }, Modifier.padding(start = 12.dp))
+                            }
+                        }
+                    }
+                },
+            )
+        }
         Column(
             // the taps are for these, not for the video under them
             Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).pointerInput(Unit) { detectTapGestures { } }.safeDrawingPadding().padding(start = 32.dp, end = 32.dp, top = 56.dp),
@@ -978,6 +1005,11 @@ class AnimePlayerActivity : BaseActivity() {
                             going = false
                         }
                     }) { Icon(Icons.Filled.SkipNext, contentDescription = "Next episode", tint = white) }
+                }
+                if (s.subtitles.isNotEmpty()) {
+                    IconButton(onClick = { subs = true }) {
+                        Icon(Icons.Filled.ClosedCaption, contentDescription = "Subtitles", tint = if (s.subtitle >= 0) MaterialTheme.colorScheme.primary else white)
+                    }
                 }
                 TextButton(onClick = TwCast::stop) { Text("Stop") }
             }
@@ -1070,8 +1102,11 @@ class AnimePlayerActivity : BaseActivity() {
                         Spacer(Modifier.width(4.dp))
                         Text("${speed.value.toString().removeSuffix(".0")}×", color = androidx.compose.ui.graphics.Color.White)
                     }
-                    IconButton(onClick = { showSubStyle.value = true }) {
-                        Icon(Icons.Filled.ClosedCaption, contentDescription = "Subtitle style", tint = androidx.compose.ui.graphics.Color.White)
+                    // the phone's look; a TV has its own, and CastControls the languages
+                    if (casting == null) {
+                        IconButton(onClick = { showSubStyle.value = true }) {
+                            Icon(Icons.Filled.ClosedCaption, contentDescription = "Subtitle style", tint = androidx.compose.ui.graphics.Color.White)
+                        }
                     }
                     // in a watch party, everyone's player moves together: a TV's can't
                     if (partyId == null && eu.kanade.tachiyomi.data.anime.AnimeSync.enabled) {

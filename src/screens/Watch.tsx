@@ -27,7 +27,7 @@ import {
   startParty,
 } from "../lib/social";
 import { useWatchParty } from "../lib/watchParty";
-import { airPlayPossible, castWithGoogle, googleCastPossible, loadGoogleCast, showAirPlay } from "../lib/cast";
+import { airPlayPossible, castSubtitle, castWithGoogle, googleCastPossible, loadGoogleCast, onCastEnd, showAirPlay, stopCast } from "../lib/cast";
 import { ShareDialog } from "../components/ShareDialog";
 import { SwitchSourceDialog } from "../components/SwitchSource";
 import { switchAnime } from "../lib/switchSource";
@@ -125,6 +125,9 @@ export default function Watch() {
   const [note, setNote] = useState("");
   // a Cast button: Google Cast (Chrome, Edge) or AirPlay (Safari), when the browser has one
   const [castKind, setCastKind] = useState<"google" | "airplay" | null>(null);
+  /** what the TV does, while this page casts to one */
+  const [onTv, setOnTv] = useState("");
+  useEffect(() => (castKind === "google" ? onCastEnd(() => setOnTv("")) : undefined), [castKind]);
   // AniSkip's opening/ending times, for sources that don't give any
   const [aniSkip, setAniSkip] = useState<PlayInfo["timestamps"]>([]);
   // the next episode starts by itself after a short countdown (can be turned off)
@@ -660,6 +663,11 @@ export default function Watch() {
     };
   }, [play]);
 
+  // the TV follows the subtitles picked here (a file of your own is only in this browser)
+  useEffect(() => {
+    if (castKind === "google" && play) castSubtitle(play.url, subtitle < play.subtitles.length ? subtitle : -1);
+  }, [subtitle, play, castKind]);
+
   const subtitleRef = useRef(subtitle);
   subtitleRef.current = subtitle;
   const pipRef = useRef<Window | null>(null);
@@ -742,11 +750,14 @@ export default function Watch() {
         subtitles: play.subtitles,
         // a file of your own is only in this browser
         activeSubtitle: subtitle < play.subtitles.length ? subtitle : -1,
+      }, (name) => {
+        el.pause();
+        setOnTv(`Loading on ${name}. This can take half a minute.`);
       });
       if (!tv) return;
-      el.pause();
-      setNote(`Playing on ${tv}. Use the TV or Chrome's cast controls to pause or stop.`);
+      setOnTv(`Playing on ${tv}. Pause with the TV's remote or Chrome's cast controls; the subtitles picked here show there.`);
     } catch (e) {
+      setOnTv("");
       toast(errorMessage(e));
     }
   };
@@ -1045,6 +1056,13 @@ export default function Watch() {
             </div>
           </div>
 
+          {onTv && (
+            <div className="watch-panel" role="status" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <Icon name="cast_connected" />
+              <span style={{ flex: 1 }}>{onTv}</span>
+              <button className="btn text" onClick={stopCast}>Stop</button>
+            </div>
+          )}
           <div className="watch-controls">
             <IconButton
               icon="skip_previous"
