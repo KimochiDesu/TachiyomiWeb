@@ -97,6 +97,7 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Anime library, categories, Continue watching | Same | Same |
 | New episodes in Updates | Yes | Notification from the background check, and in Updates (Anime side) |
 | Player (servers, qualities, subtitles, AniSkip, autoplay) | Yes | Yes |
+| Your own videos from the server (**Local**) | Yes, the kinds the browser plays: best MP4 (H.264) | Yes, more kinds (MKV, often HEVC), and downloads |
 | Your own subtitle file | Yes | No |
 | All the lines to search, repeat a part, louder sound and clearer voices | Yes | No |
 | Brightness, contrast and color of the picture, no black bars | Yes | No |

@@ -224,7 +224,7 @@ export function toVtt(raw: string): string {
 }
 
 /** Older files aren't UTF-8: then they are read as Western European (or UTF-16 when they say so). */
-function decode(bytes: ArrayBuffer) {
+export function decode(bytes: ArrayBuffer | Uint8Array) {
   const b = new Uint8Array(bytes);
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
   if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);

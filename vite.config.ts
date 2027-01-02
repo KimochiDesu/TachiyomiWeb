@@ -57,6 +57,15 @@ function pdfFiles(): Plugin {
   };
 }
 
+/** dist/subtitles.mjs: the player's own way of turning subtitles into WebVTT, for the server's videos (server/localvideos.mjs). */
+function serverSubtitles(): Plugin {
+  return {
+    name: 'tachiyomi-web-server-subtitles',
+    apply: 'build',
+    closeBundle: () => void buildSync({ entryPoints: ['src/lib/ownSubtitles.ts'], outfile: 'dist/subtitles.mjs', bundle: true, platform: 'node', target: 'node22', format: 'esm' }),
+  };
+}
+
 /** dist/novelhost.mjs: the process that runs LNReader's plugins, with its packages in one file (server/novels.mjs starts it). */
 function novelHost(): Plugin {
   return {
@@ -68,7 +77,7 @@ function novelHost(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), serverRoutes(), offlineFiles(), pdfFiles(), novelHost()],
+  plugins: [react(), serverRoutes(), offlineFiles(), pdfFiles(), serverSubtitles(), novelHost()],
   // the version the site shows (About), from package.json like the app's
   define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) },
   // .tools holds the SDKs and the running emulator, whose locked files crash the watcher

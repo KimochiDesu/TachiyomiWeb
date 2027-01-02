@@ -32,6 +32,7 @@ import coil3.toBitmap
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.anime.AnimeLibrary
 import eu.kanade.tachiyomi.data.anime.AnimeSources
+import eu.kanade.tachiyomi.data.anime.TwLocalVideos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -39,8 +40,8 @@ import kotlinx.coroutines.withContext
 fun animeCoverRequest(context: Context, url: String?, sourceId: Long): ImageRequest.Builder {
     val source = AnimeSources.get(sourceId)
     val headers = (source as? AnimeHttpSource)?.let { runCatching { it.headers }.getOrNull() }
-    // an anime source this phone doesn't have (a recommendation): through your server, which has it
-    val viaServer = if (source == null && !url.isNullOrBlank() && url.startsWith("http")) {
+    // an anime source this phone doesn't have (a recommendation), or the server's own videos: through your server, which has it
+    val viaServer = if (!url.isNullOrBlank() && (source == null && url.startsWith("http") || sourceId == TwLocalVideos.ID)) {
         eu.kanade.tachiyomi.data.sync.service.TachiyomiWebCovers.animeRequest(sourceId, url)
     } else {
         null

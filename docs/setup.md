@@ -71,6 +71,7 @@ Then open `http://<server>:8080` on any device.
 | `BACKUP_KEEP` | `7` | How many days of backups to keep |
 | `BACKUP_HOUR` | `4` | The hour (server time) they're made |
 | `BOOKS_DIR` | `./data/books` | Where the books (EPUB, PDF) people add on the website are kept. In Docker, mount the folder or disk into the container first. When you change it, move the files along. The nightly backups leave them out |
+| `LOCAL_VIDEOS` | `./data/videos` | The folder with your own videos, for the source **Local** ([below](#your-own-videos)). In Docker, mount the folder or disk into the container first. The nightly backups leave it out |
 | `BOOK_MAX_MB` | `95` | The largest book the server takes. Cloudflare lets no more than 100 MB through |
 | `COVER_CACHE` | `./data/cover-cache` | The server's copy of covers, shrunk to card size (400 px wide), so each is fetched from its site once |
 | `COVER_CACHE_MB` | `1024` | How much that may hold; the least recently used covers go first |
@@ -119,6 +120,24 @@ again; a source whose extension was updated is checked again by itself, and **Ch
 once a day the server opens a chapter (or an episode's servers) from each source someone has in their library, and after
 two failed checks an hour apart the admins get a notification, and another when it works again. More → Admin → Source
 checks shows the results, checks now, or turns it off.
+
+### Your own videos
+
+Make the folder `data/videos` (or set `LOCAL_VIDEOS`) and an anime source called **Local** is there, under Browse → Anime. The
+app finds it the next time it connects.
+
+```
+videos/My film.mp4                     a film
+videos/My film.jpg                     its cover
+videos/My show/My show - 01.mkv        a show with its episodes; folders in it (Season 1) are fine
+videos/My show/My show - 01.en.srt     subtitles, named as the video
+videos/My show/cover.jpg               its cover
+```
+
+Files are sent as they are, not converted. Every browser plays MP4 with H.264 video and AAC sound; MKV and HEVC depend on the
+browser and device, and the app plays more of them. Subtitles inside an MKV show only in the app: put them beside the video for
+the website. Everyone with an account can watch what's in the folder, so put in only what you may share with them, or hide
+**Local** from a group (More → Admin → Groups).
 
 ## Tracking (AniList and MyAnimeList)
 

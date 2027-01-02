@@ -101,6 +101,9 @@ Back to the [README](../README.md). [What the website and the app each have](web
   background checks for new episodes and AniList/MyAnimeList tracking. Both players have touch controls: swipe up or
   down on the left for brightness and on the right for volume (on the website in full screen, where brightness darkens
   the picture), double-tap a side to skip 10 seconds, hold for double speed. The anime library syncs between both.
+- **Local**: your own shows and films from a folder on the server, as an anime source on the website and in the app. Nothing to
+  install: make the folder and put videos in it ([setup](setup.md#your-own-videos)). Library, history, subtitles, watching
+  together and casting work as for any show. Everyone on the server sees it, unless an admin hides it from a group.
 - **In the player** on the website: **Lines** lists everything that's said, to search and jump to, **Repeat** plays a part
   or a line again and again, **Sound** goes up to 300% and makes quiet voices clearer (not in Safari), and **Picture**
   changes brightness, contrast and color and cuts off black bars. **Skip openings** leaves openings and endings out by

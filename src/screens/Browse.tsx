@@ -679,7 +679,8 @@ export function ExtensionsTab({ query, kind = 'manga' }: { query: string; kind?:
                 }
               />
             )}
-            {!canManage ? null : busy ? (
+            {/* the server's own video folder (server/localvideos.mjs) has nothing to uninstall */}
+            {!canManage || e.pkg === 'tachiyomiweb.local' ? null : busy ? (
               <Spinner small />
             ) : update ? (
               <button className="btn small tonal" onClick={() => installFromRepo(update)}>

@@ -26,7 +26,7 @@
 // Removed history: an entry (104) with last read 0 and the time it was removed (4) was deleted; the newer of
 // reading and removing wins. Saved searches: a backup that says so (704) carries the whole list, so the ones
 // missing from it were deleted. 850 in an entry is when its custom info last changed here.
-//   GET  /api/sync/novels     -> { sources: [{ id, name, lang, baseUrl, iconUrl, filters }] }
+//   GET  /api/sync/novels     -> { sources: [{ id, name, lang, baseUrl, iconUrl, filters }], local }
 //   GET  /api/sync/extensions -> { extensions: [{ pkg, name, versionName, versionCode, lang, nsfw, repoUrl }] }
 // Requests carry the device's token in X-API-Token. Without accounts, everything belongs to "local".
 //
@@ -38,6 +38,7 @@ import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { accountsEnabled, clientAddress, recordFailure, tooManyFailures } from './access.mjs';
 import { fromSy, toSy } from './filters.mjs';
+import { LOCAL_ID, localExtensions } from './localvideos.mjs';
 import { novelSources } from './novels.mjs';
 import { hiddenFrom } from './hidden.mjs';
 import { serverExtensions, sourceFilters } from './runner.mjs';
@@ -829,7 +830,8 @@ export async function handleSyncYomi(req, res) {
       }
     }
     // the novel sources installed on this server: the app browses and reads them through it (/ext/sources/-…)
-    if (path === '/api/sync/novels' && req.method === 'GET') return send(res, 200, { sources: (await novelSources()).filter((s) => !hidden.sources.has(String(s.id))) });
+    // local: whether it also has the source for the videos in its own folder (server/localvideos.mjs)
+    if (path === '/api/sync/novels' && req.method === 'GET') return send(res, 200, { sources: (await novelSources()).filter((s) => !hidden.sources.has(String(s.id))), local: localExtensions().length > 0 && !hidden.sources.has(LOCAL_ID) });
     if (path !== '/api/sync/content') return send(res, 404, { error: 'Not found' });
 
     // Tachiyomi Web: only whether the library changed (304 when the app's ETag is current), for the app's quick

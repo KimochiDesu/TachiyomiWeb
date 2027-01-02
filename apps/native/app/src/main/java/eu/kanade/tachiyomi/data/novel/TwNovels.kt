@@ -38,6 +38,10 @@ object TwNovels {
     private val _sources by lazy { MutableStateFlow(runCatching { parse(JSONObject(prefs.getString("sources", null)!!)) }.getOrDefault(emptyList())) }
     val sources: StateFlow<List<TwNovelSource>> get() = _sources
 
+    /** Whether the server has the source for the videos in its own folder ([eu.kanade.tachiyomi.data.anime.TwLocalVideos]). */
+    private val _local by lazy { MutableStateFlow(runCatching { JSONObject(prefs.getString("sources", null)!!).optBoolean("local") }.getOrDefault(false)) }
+    val local: StateFlow<Boolean> get() = _local
+
     private fun parse(o: JSONObject) = objects(o.getJSONArray("sources")).map(::TwNovelSource)
 
     /** The list as it is now; an older server has none, and without a connection the last one stays. */
@@ -46,6 +50,7 @@ object TwNovels {
         val o = runCatching { TwServer.call("/api/sync/novels") }.getOrNull() ?: return
         if (o.toString() == prefs.getString("sources", null)) return
         _sources.value = runCatching { parse(o) }.getOrNull() ?: return
+        _local.value = o.optBoolean("local")
         prefs.edit().putString("sources", o.toString()).apply()
     }
 

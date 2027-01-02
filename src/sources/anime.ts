@@ -6,6 +6,9 @@ import type { Filter, FilterValues } from './types';
 import { call, convertFilters, filterChanges, isSourceCoverUrl, onRunnerExtensions, type RFilter, type RunnerSourceInfo, type Slot } from './runner';
 import { sourceShown } from '../lib/nsfw';
 
+/** "Local": the videos in a folder on the server (server/localvideos.mjs). */
+export const LOCAL_VIDEOS = '80970';
+
 export interface SAnime {
   url: string;
   title: string;

@@ -18,6 +18,7 @@ import { isLoopback } from './access.mjs';
 import { hiddenFrom, keepHidden } from './hidden.mjs';
 import { keepTags } from './nsfw.mjs';
 import { getCover, putCover } from './covers.mjs';
+import { handleLocal, localCall, localExtensions } from './localvideos.mjs';
 import { isNovelSource, novelCall, novelExtensions, novelImage } from './novels.mjs';
 
 const ENABLED = process.env.RUNNER_ENABLED !== '0';
@@ -210,13 +211,16 @@ async function listWithOrigins() {
   const list = await res.json();
   keepTags(list);
   keepHidden(list);
-  return [...list.map((e) => ({ ...e, repoUrl: origins[e.pkg] ?? null })), ...novelExtensions()];
+  return [...list.map((e) => ({ ...e, repoUrl: origins[e.pkg] ?? null })), ...builtIn()];
 }
 
-/** Every installed extension with its sources; without the runner (or Java) those for novels. */
+/** What needs no runner: light novels and the videos in a folder here. */
+const builtIn = () => [...novelExtensions(), ...localExtensions()];
+
+/** Every installed extension with its sources; without the runner (or Java) those that don't need it. */
 export async function installedExtensions() {
   if (await whenReady(15_000)) return listWithOrigins();
-  if (novelExtensions().length) return novelExtensions();
+  if (builtIn().length) return builtIn();
   throw new Error(state.error || 'The extension runner is not running');
 }
 
@@ -320,8 +324,8 @@ export function recentFailures(hours = 24) {
 
 /** For the server's own jobs (library updates): a JSON call to the runner, as the website makes it. */
 export async function runnerCall(path, body) {
-  const novel = novelCall(path, body);
-  if (novel) return novel;
+  const own = localCall(path, body) ?? novelCall(path, body);
+  if (own) return own;
   if (!(await whenReady())) throw new Error(state.error || 'The extension runner is not running');
   const r = await fetch(`http://127.0.0.1:${PORT}${path}`, {
     method: body ? 'POST' : 'GET',
@@ -392,6 +396,7 @@ export async function handleRunner(req, res) {
     // covers still show: what others share or talk about has them
     if (hidden.sources.has(sourceId) && op !== 'cover') return sendJson(res, 403, { error: "This extension isn't available to you on this server" });
     if (hidden.sources.size && /^\/(anime-)?sources$/.test(path)) return sendJson(res, 403, { error: 'Ask for /ext/extensions' });
+    if (await handleLocal(req, res, url, path, readBody)) return;
     if (await handleNovels(req, res, url, path, admin)) return;
     if (isPrefs && !admin) {
       try {

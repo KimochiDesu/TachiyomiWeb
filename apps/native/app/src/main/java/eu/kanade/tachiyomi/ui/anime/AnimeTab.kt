@@ -631,7 +631,7 @@ private fun SourcesPage(openExtensions: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val icon = e.extension.icon
+                val icon = e.extension?.icon
                 if (icon != null) {
                     Image(
                         painter = remember(icon) { BitmapPainter(icon.toImageBitmap()) },
@@ -644,7 +644,7 @@ private fun SourcesPage(openExtensions: () -> Unit) {
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     Text(e.source.name, fontWeight = FontWeight.SemiBold)
                     Text(
-                        listOfNotNull(languageName(e.source.lang).ifBlank { null }, if (e.extension.isNsfw) "18+" else null).joinToString(" · "),
+                        listOfNotNull(languageName(e.source.lang).ifBlank { null }, if (e.extension?.isNsfw == true) "18+" else null).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -31,6 +31,9 @@ test('the app token', async () => {
   for (const p of ['/__follows', '/__sequels', '/__reminders', '/__admin/overview']) assert.equal(await ask(p), true, p);
   // an episode's videos for a TV, not the rest of the extensions
   assert.equal(await ask('/ext/anime/12/play', token, 'POST'), true);
+  // the server's own videos, which the app browses too
+  assert.equal(await ask('/ext/anime/80970/popular?page=1'), true);
+  assert.equal(await ask('/ext/anime/12/popular?page=1'), false);
   assert.equal(await ask('/ext/anime/12/stream'), false);
   assert.equal(await ask('/ext/anime/12/preferences', token, 'POST'), false);
 });

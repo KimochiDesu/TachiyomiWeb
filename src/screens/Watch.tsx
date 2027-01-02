@@ -52,6 +52,7 @@ import {
 } from "../lib/subtitleStyle";
 import {
   animeSource,
+  LOCAL_VIDEOS,
   type HosterInfo,
   type PlayInfo,
   type VideoOption,
@@ -397,7 +398,11 @@ export default function Watch() {
       start();
     };
     el.onerror = () =>
-      fail("This video couldn't be played. Try another server or quality.");
+      fail(
+        source?.id === LOCAL_VIDEOS
+          ? "This browser can't play this file. Try the app, which plays more kinds, or an MP4 (H.264) of it."
+          : "This video couldn't be played. Try another server or quality.",
+      );
     if (
       play.type === "hls" &&
       !el.canPlayType("application/vnd.apple.mpegurl")
@@ -570,7 +575,7 @@ export default function Watch() {
     if (!pick) {
       setLoading("");
       setNote("");
-      setError(`${msg} None of the other servers worked either.`);
+      setError(tried.current.size > 1 ? `${msg} None of the other servers worked either.` : msg);
       return;
     }
     const from = serverLabel(

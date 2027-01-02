@@ -12,6 +12,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { browserSeen, isSignedOut, signOutBrowser } from './browsers.mjs';
 import { handleInvite } from './invites.mjs';
+import { LOCAL_ID } from './localvideos.mjs';
 import { getUser, listUsers, migrateFromPassword, readUsers, userForAppToken, verifyPassword } from './users.mjs';
 
 const COOKIE = 'tw_session';
@@ -206,6 +207,8 @@ export async function checkAccess(req, res) {
     (req.method === 'GET' && /^\/ext\/(sources|anime)\/-?\d+\/cover$/.test(url.pathname)) ||
     // novels: the app reads them through this server (their source ids are negative)
     /^\/ext\/sources\/-\d+\/(popular|latest|search|manga|text|image)$/.test(url.pathname) ||
+    // and the videos in this server's own folder (server/localvideos.mjs)
+    (url.pathname.startsWith(`/ext/anime/${LOCAL_ID}/`) && /\/(popular|latest|search|anime|videos|play)$/.test(url.pathname)) ||
     // the app's anime library syncs with the website's sync (server/sync.mjs), for its own account
     url.pathname === '/sync' || url.pathname === '/sync/status' || url.pathname === '/sync/events' ||
     // and Social (shares, watch parties) and the skip-intro times, for its anime
@@ -221,7 +224,7 @@ export async function checkAccess(req, res) {
     // and problem reports (server/problems.mjs)
     (req.method === 'POST' && url.pathname === '/__problem'))) {
     // the Android app's token (server/syncyomi.mjs) works for the account settings, covers (for those its
-    // phone can't load: a source it doesn't have, a site that turns phones away), novels, the anime sync, Social, skip
+    // phone can't load: a source it doesn't have, a site that turns phones away), novels, the server's own videos, the anime sync, Social, skip
     // times, AniList and what comes from it, the admin page, videos for a TV and problem reports, nothing else
     user = userForAppToken(String(req.headers['x-api-token']));
   } else {
