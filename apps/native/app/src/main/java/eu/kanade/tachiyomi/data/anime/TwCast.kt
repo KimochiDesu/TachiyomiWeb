@@ -221,7 +221,8 @@ object TwCast {
             val list = objects(h.optJSONArray("videos")).ifEmpty {
                 if (h.optBoolean("lazy")) runCatching { objects(ask("hoster", JSONObject().put("token", h.getString("token"))).optJSONArray("videos")) }.getOrDefault(emptyList()) else emptyList()
             }
-            token = (list.firstOrNull { it.optString("title") == quality } ?: list.firstOrNull { it.optBoolean("preferred") } ?: list.firstOrNull())?.optString("token")
+            // of the server's own videos it says which one a TV plays
+            token = (list.firstOrNull { it.optBoolean("tv") } ?: list.firstOrNull { it.optString("title") == quality } ?: list.firstOrNull { it.optBoolean("preferred") } ?: list.firstOrNull())?.optString("token")
             if (token != null) break
         }
         val play = ask("play", JSONObject().put("token", token ?: error("Your server found no video for this episode")))

@@ -39,7 +39,7 @@ import { PartyChat } from "../components/PartyChat";
 import { PicturePanel, RepeatPanel, SoundPanel, SubtitleLines, type Part } from "../components/PlayerExtras";
 import { isPlain, pictureStyle, savedPicture, type Picture } from "../lib/picture";
 import { CAN_SHAPE, savedSound, shapeSound, type Sound } from "../lib/sound";
-import { readSubtitleFile, type OwnSubtitle } from "../lib/ownSubtitles";
+import { readSubtitleFile, removeSubtitle, retime, saveSubtitle, serverSubtitles, timing, trackOf, type OwnSubtitle } from "../lib/ownSubtitles";
 import { getSettings, useSettings } from "../settings";
 import {
   adjustCues,
@@ -181,16 +181,92 @@ export default function Watch() {
     setOwnSubs((o) => (o.forEach((s) => URL.revokeObjectURL(s.url)), []));
     ownPicked.current = -1;
   }, [episodeId]);
+  // and those an admin put on the server for everyone
+  const gotSaved = useRef("");
+  useEffect(() => {
+    const ep = epRef.current;
+    if (!source || !play || !ep || gotSaved.current === ep.id) return;
+    gotSaved.current = ep.id;
+    serverSubtitles(source.id, ep.url).then(
+      (saved) => {
+        if (epRef.current?.id !== ep.id || !saved.length) return;
+        setOwnSubs((o) => [...saved, ...o]);
+        // a video without others starts with them
+        if (!play.subtitles.length && rememberedPick(ep.animeId)?.subtitle !== "") setSubtitle(0);
+        else setSubtitle((i) => (i >= play.subtitles.length ? i + saved.length : i));
+      },
+      () => {},
+    );
+  }, [source, play]);
+  /** Shows it; what an admin adds is kept on the server for everyone. `id`: in place of that one. */
+  const addSubtitle = async (s: OwnSubtitle, said: string, id?: string) => {
+    const ep = epRef.current;
+    let kept = s;
+    if (accountStore.get().admin && source && ep) {
+      try {
+        kept = await saveSubtitle(source.id, ep.url, s, id);
+        said += ". Saved on the server for everyone";
+      } catch (e) {
+        said += `, only here: ${errorMessage(e)}`;
+      }
+    }
+    if (epRef.current?.id !== ep?.id) return;
+    setOwnSubs((o) => [...o.filter((x) => !id || x.id !== id), kept]);
+    setSubtitle(subs.length - (id ? 1 : 0));
+    toast(said);
+  };
+  const dropSubtitle = async (s: OwnSubtitle) => {
+    const ep = epRef.current;
+    if (!source || !ep || !s.id || !confirm(`Remove "${s.lang}" from the server? It goes for everyone.`)) return;
+    try {
+      await removeSubtitle(source.id, ep.url, s.id);
+      setSubtitle(-1);
+      setOwnSubs((o) => o.filter((x) => x.id !== s.id));
+    } catch (e) {
+      toast(errorMessage(e));
+    }
+  };
   const openSubtitles = async (file: File | undefined) => {
     if (!file || !play) return;
     try {
       const s = await readSubtitleFile(file);
-      setOwnSubs((o) => [...o, s]);
-      setSubtitle(subs.length);
       setPanel(null);
-      toast(`Showing ${file.name}`);
+      await addSubtitle(s, `Showing ${file.name}`);
     } catch (e) {
       toast(errorMessage(e), undefined, 6000);
+    }
+  };
+  const [syncing, setSyncing] = useState(false);
+  /** Adds a copy of the subtitles showing that fits the video, and shows that. */
+  const syncSubtitles = async () => {
+    const shown = subs[subtitle];
+    if (!source || !play || !shown || syncing) return;
+    setSyncing(true);
+    const at = episodeId;
+    try {
+      const text = async (url: string) => {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error("Those subtitles couldn't be loaded");
+        return r.text();
+      };
+      const vtt = await text(shown.url);
+      const others = play.subtitles.filter((s) => s !== shown).slice(0, 6);
+      const refs = await Promise.all(others.map((s) => text(s.url).then(timing, () => [])));
+      const { shift, scale } = await source.autosync(play, timing(vtt), refs);
+      if (epRef.current?.id !== at) return;
+      // what was moved by hand before is in the new times
+      setSubtitleStyle({ delay: 0 });
+      if (Math.abs(shift) < 0.1 && scale === 1) return void toast("These subtitles are already in sync");
+      // the server keeps the synced one in place of the one it was made from
+      await addSubtitle(
+        trackOf(retime(vtt, shift, scale), `${shown.lang || "Subtitles"}, synced`),
+        `Synced: ${Math.abs(shift).toFixed(1)} s ${shift < 0 ? "sooner" : "later"}${scale === 1 ? "" : ", and at the video's speed"}`,
+        ownSubs[subtitle - play.subtitles.length]?.id,
+      );
+    } catch (e) {
+      toast(`${errorMessage(e)}. You can move them by hand under Style, Timing.`, undefined, 8000);
+    } finally {
+      setSyncing(false);
     }
   };
   const subStyle = subtitleStyleStore.use();
@@ -400,7 +476,7 @@ export default function Watch() {
     el.onerror = () =>
       fail(
         source?.id === LOCAL_VIDEOS
-          ? "This browser can't play this file. Try the app, which plays more kinds, or an MP4 (H.264) of it."
+          ? "This browser can't play this file. Try the app, which plays more kinds."
           : "This video couldn't be played. Try another server or quality.",
       );
     if (
@@ -670,9 +746,11 @@ export default function Watch() {
     };
   }, [play]);
 
+  /** what was sent to the TV, which can be another file than the one here */
+  const castUrl = useRef("");
   // the TV follows the subtitles picked here (a file of your own is only in this browser)
   useEffect(() => {
-    if (castKind === "google" && play) castSubtitle(play.url, subtitle < play.subtitles.length ? subtitle : -1);
+    if (castKind === "google" && play) castSubtitle(castUrl.current || play.url, subtitle < play.subtitles.length ? subtitle : -1);
   }, [subtitle, play, castKind]);
 
   const subtitleRef = useRef(subtitle);
@@ -747,14 +825,17 @@ export default function Watch() {
     if (!el || !play) return;
     if (castKind === "airplay") return showAirPlay(el);
     try {
+      // of the server's own videos a TV may need another one than this browser
+      const forTv = source?.id === LOCAL_VIDEOS ? hosters?.flatMap((h) => h.videos ?? []).find((v) => v.tv) : undefined;
+      const there = forTv && forTv !== video ? await source!.play(forTv.token) : play;
       const tv = await castWithGoogle({
-        url: play.url,
-        type: play.type,
+        url: there.url,
+        type: there.type,
         title: anime?.title ?? "",
         subtitle: episode ? episodeLabel(episode) : undefined,
         image: anime?.thumbnailUrl,
         start: el.currentTime,
-        subtitles: play.subtitles,
+        subtitles: there.subtitles,
         // a file of your own is only in this browser
         activeSubtitle: subtitle < play.subtitles.length ? subtitle : -1,
       }, (name) => {
@@ -762,6 +843,7 @@ export default function Watch() {
         setOnTv(`Loading on ${name}. This can take half a minute.`);
       });
       if (!tv) return;
+      castUrl.current = there.url;
       setOnTv(`Playing on ${tv}. Pause with the TV's remote or Chrome's cast controls; the subtitles picked here show there.`);
     } catch (e) {
       setOnTv("");
@@ -1368,6 +1450,16 @@ export default function Watch() {
                   onChange={(e) => openSubtitles(e.target.files?.[0])}
                 />
               </label>
+              {subtitle >= 0 && (
+                <button className="chip" disabled={syncing} onClick={syncSubtitles}>
+                  <Icon name="sync" /> {syncing ? "Syncing…" : "Auto-sync"}
+                </button>
+              )}
+              {accounts.admin && ownSubs[subtitle - play.subtitles.length]?.id && (
+                <button className="chip" onClick={() => dropSubtitle(ownSubs[subtitle - play.subtitles.length])}>
+                  <Icon name="delete" /> Remove from server
+                </button>
+              )}
               <button className="chip" onClick={() => setPanel("subStyle")}>
                 <Icon name="format_size" /> Style
               </button>

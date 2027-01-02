@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog, Dialog, Icon, IconButton, Spinner, Switch, TopBar } from '../components/ui';
 import { accountStore, viewAs } from '../lib/account';
 import { adminApi, inviteLink, MAIN_GROUP, type AdminUser, type InstalledExtension, type Invite, type Overview, type PeopleGroup, type Problem, type SeenError, type SourceChecks } from '../lib/admin';
+import { deleteServerVideo, serverVideos, uploadServerVideo, type ServerVideos } from '../lib/videos';
 import { formatBytes, formatDate, formatTime } from '../lib/format';
 import { errorMessage, toast } from '../lib/store';
 import { Avatar } from './AccountSettings';
@@ -25,6 +26,81 @@ function Card({ title, action, children }: { title: string; action?: ReactNode; 
       </div>
       <div style={{ background: 'var(--surface-container)', borderRadius: 16, padding: '8px 0', overflow: 'hidden' }}>{children}</div>
     </section>
+  );
+}
+
+/** The server's own videos (the source "Local"): what's there, adding and removing. */
+function VideosCard() {
+  const nav = useNavigate();
+  const [videos, setVideos] = useState<ServerVideos>();
+  const [show, setShow] = useState('');
+  const [sending, setSending] = useState('');
+  const [removing, setRemoving] = useState<string>();
+  useEffect(() => {
+    serverVideos().then(setVideos, () => {});
+  }, []);
+  // closing the page would stop it
+  useEffect(() => {
+    if (!sending) return;
+    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', stay);
+    return () => window.removeEventListener('beforeunload', stay);
+  }, [sending]);
+  const upload = async (files: File[]) => {
+    let done = 0;
+    for (const [i, f] of files.entries()) {
+      try {
+        await uploadServerVideo(f, show, (at) => setSending(`${f.name}: ${Math.floor((at / f.size) * 100)}%${files.length > 1 ? ` (${i + 1} of ${files.length})` : ''}`));
+        done++;
+      } catch (e) {
+        toast(`${f.name}: ${errorMessage(e)}`, undefined, 8000);
+      }
+    }
+    setSending('');
+    if (done) toast(done === 1 ? 'Uploaded: it is in Local now' : `Uploaded ${done} files: they are in Local now`);
+    serverVideos().then(setVideos, () => {});
+  };
+  if (!videos) return null;
+  return (
+    <Card title="Videos on the server" action={!!videos.files.length && <button className="btn small tonal" onClick={() => nav('/anime/source/80970')}>Open Local</button>}>
+      <Row
+        icon="upload_file"
+        title="Add videos"
+        sub={sending || `They show in the source "Local" for everyone, on the website and in the app. Subtitles and a picture with the video's name go with it. ${videos.free === null ? '' : `${formatBytes(videos.free)} free.`}`}
+        trailing={
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <input className="textfield" style={{ width: 170 }} placeholder="Show (empty: a film)" aria-label="Name of the show these are episodes of; empty for a film" maxLength={120} value={show} disabled={!!sending} onChange={(e) => setShow(e.target.value)} />
+            <label className={`btn small tonal${sending ? ' disabled' : ''}`} style={{ cursor: 'pointer' }}>
+              {sending ? <Spinner small /> : <Icon name="add" />} Choose files
+              <input
+                type="file"
+                multiple
+                disabled={!!sending}
+                className="visually-hidden"
+                accept="video/*,.mkv,.avi,.ts,.srt,.ass,.ssa,.vtt,.sub,.smi,.ttml,.jpg,.jpeg,.png,.webp"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = '';
+                  if (files.length) void upload(files);
+                }}
+              />
+            </label>
+          </div>
+        }
+      />
+      {videos.files.map((f) => (
+        <Row key={f.path} icon="movie" title={f.path} sub={formatBytes(f.size)} trailing={<IconButton icon="delete" label={`Delete ${f.path}`} onClick={() => setRemoving(f.path)} />} />
+      ))}
+      {removing && (
+        <ConfirmDialog
+          title="Delete this file?"
+          message={`${removing} is deleted from the server for good.`}
+          confirmLabel="Delete"
+          onConfirm={() => deleteServerVideo(removing).then(setVideos, (e) => toast(errorMessage(e)))}
+          onClose={() => setRemoving(undefined)}
+        />
+      )}
+    </Card>
   );
 }
 
@@ -491,6 +567,8 @@ export default function Admin() {
               <Row icon="folder" title={data.books.dir} sub={`Where they're kept, up to ${formatBytes(data.books.maxSize)} each. To use another folder or disk, set BOOKS_DIR on the server (docs/setup.md).`} />
             </Card>
           )}
+
+          <VideosCard />
 
           <Card title="Storage">
             {data.storage.map((s) => (

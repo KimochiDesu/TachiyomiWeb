@@ -18,7 +18,9 @@ import { isLoopback } from './access.mjs';
 import { hiddenFrom, keepHidden } from './hidden.mjs';
 import { keepTags } from './nsfw.mjs';
 import { getCover, putCover } from './covers.mjs';
-import { handleLocal, localCall, localExtensions } from './localvideos.mjs';
+import { autosync } from './autosync.mjs';
+import { handleSubtitles } from './uploads.mjs';
+import { handleLocal, LOCAL_ID, localCall, localExtensions, localForSync } from './localvideos.mjs';
 import { isNovelSource, novelCall, novelExtensions, novelImage } from './novels.mjs';
 
 const ENABLED = process.env.RUNNER_ENABLED !== '0';
@@ -150,7 +152,7 @@ function sendJson(res, status, obj) {
 
 
 const ALLOWED =
-  /^\/(health|extensions(\/(install|uninstall|origins))?|sources(\/-?\d+\/(popular|latest|search|filters|manga|pages|text|image|cover|preferences))?|anime-sources|anime\/-?\d+\/(popular|latest|search|filters|anime|videos|hoster|play|stream|subtitle|cover|preferences))$/;
+  /^\/(health|extensions(\/(install|uninstall|origins))?|sources(\/-?\d+\/(popular|latest|search|filters|manga|pages|text|image|cover|preferences))?|anime-sources|anime\/-?\d+\/(popular|latest|search|filters|anime|videos|hoster|play|stream|subtitles?|autosync|cover|preferences))$/;
 
 /**
  * A setting as an account that isn't an admin sees it: read-only, and a text setting without its value (an address,
@@ -379,7 +381,7 @@ export async function handleRunner(req, res) {
       return sendJson(res, 200, { available: state.status === 'running', status: state.status, error: state.error || undefined });
     }
     if (!ALLOWED.test(path)) return sendJson(res, 404, { error: 'Not found' });
-    if (req.method !== 'GET' && req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+    if (req.method !== 'GET' && req.method !== 'POST' && !(req.method === 'DELETE' && path.endsWith('/subtitles'))) return sendJson(res, 405, { error: 'Method not allowed' });
     // Installing an extension runs its code on this machine: only admins may (without accounts: only from this machine).
     const admin = req.user ? req.user.admin : isLoopback(req.socket.remoteAddress);
     if (path.startsWith('/extensions/') && !admin) {
@@ -396,6 +398,18 @@ export async function handleRunner(req, res) {
     // covers still show: what others share or talk about has them
     if (hidden.sources.has(sourceId) && op !== 'cover') return sendJson(res, 403, { error: "This extension isn't available to you on this server" });
     if (hidden.sources.size && /^\/(anime-)?sources$/.test(path)) return sendJson(res, 403, { error: 'Ask for /ext/extensions' });
+    if (op === 'subtitles' && path.startsWith('/anime/')) return await handleSubtitles(req, res, { source: sourceId, query: url.searchParams, admin, read: readBody });
+    if (op === 'autosync' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)).toString() || '{}');
+      // the video's own address here, by its play token: nothing else is opened
+      const t = /^[0-9a-f-]{36}$/.test(body.token) ? body.token : null;
+      const local = sourceId === LOCAL_ID;
+      // the app doesn't know the subtitles inside one of the server's own videos: it sends no `refs` for those
+      const here = t && local ? await localForSync(t, !body.refs) : null;
+      const at = t && !local ? { url: `http://127.0.0.1:${req.socket.localPort}/ext/anime/${sourceId}/stream?t=${t}`, hls: body.hls === true } : null;
+      const r = await autosync({ own: body.own, refs: body.refs ?? here?.refs }, here?.sound ?? at);
+      return sendJson(res, r.error ? 422 : 200, r);
+    }
     if (await handleLocal(req, res, url, path, readBody)) return;
     if (await handleNovels(req, res, url, path, admin)) return;
     if (isPrefs && !admin) {

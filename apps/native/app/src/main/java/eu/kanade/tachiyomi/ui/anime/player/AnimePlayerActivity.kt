@@ -116,6 +116,7 @@ import eu.kanade.tachiyomi.data.anime.AnimeSources
 import eu.kanade.tachiyomi.data.anime.AnimeVideos
 import eu.kanade.tachiyomi.data.anime.EpisodeRec
 import eu.kanade.tachiyomi.data.anime.TwCast
+import eu.kanade.tachiyomi.data.anime.TwLocalVideos
 import eu.kanade.tachiyomi.data.anime.TwSocial
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
@@ -156,6 +157,96 @@ class AnimePlayerActivity : BaseActivity() {
     private val showFindSource = mutableStateOf(false)
     private val showSubtitles = mutableStateOf(false)
     private val textTracks = mutableStateOf<List<Tracks.Group>>(emptyList())
+
+    /** subtitle files of your own and from the server for this episode, and the one that shows (then the video's are off) */
+    private val ownSubtitles = mutableStateOf<List<OwnSubtitle>>(emptyList())
+    private var ownOffered = false
+    private val ownSubtitle = mutableStateOf<OwnSubtitle?>(null)
+    private val syncing = mutableStateOf(false)
+    private val openSubtitle = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OwnSubtitle.read(contentResolver, uri) } }
+                .onSuccess {
+                    ownSubtitles.value += it
+                    showOwn(it)
+                }
+                .onFailure { Toast.makeText(this@AnimePlayerActivity, it.message ?: "That file couldn't be opened", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun loadServerSubtitles(s: AnimeCatalogueSource, ep: EpisodeRec) {
+        lifecycleScope.launch {
+            val saved = runCatching { OwnSubtitle.fromServer(s.id, ep.url) }.getOrDefault(emptyList())
+            if (episode.value?.id != ep.id) return@launch
+            ownSubtitles.value = saved + ownSubtitles.value
+            offerOwn()
+        }
+    }
+
+    /** A video without subtitles starts with the first from the server, unless they were turned off for this show. */
+    private fun offerOwn() {
+        val first = ownSubtitles.value.firstOrNull() ?: return
+        if (ownOffered || loading.value) return
+        ownOffered = true
+        if (ownSubtitle.value == null && textTracks.value.isEmpty() && anime?.id?.let { AnimePicks.get(it) }?.subtitle != "") showOwn(first)
+    }
+
+    private fun showOwn(own: OwnSubtitle?) {
+        ownSubtitle.value = own
+        if (own != null) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        } else {
+            playerView.subtitleView?.setCues(emptyList())
+        }
+    }
+
+    private fun syncOwn(own: OwnSubtitle) {
+        if (syncing.value) return
+        syncing.value = true
+        lifecycleScope.launch {
+            val v = current.value
+            val s = source
+            runCatching {
+                // the server knows the ones of its own videos itself
+                val local = s?.id == TwLocalVideos.ID
+                val others = if (v == null || s == null || local) {
+                    emptyList()
+                } else {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { otherSubtitles(s, v) }
+                }
+                if (!local && others.isEmpty()) error("This video has no other subtitles to compare with")
+                own.sync(s?.id ?: 0, v?.takeIf { local }?.let { Uri.parse(it.videoUrl).getQueryParameter("t") }, others)
+            }.onSuccess {
+                val how = own.shift
+                Toast.makeText(
+                    this@AnimePlayerActivity,
+                    if (kotlin.math.abs(how) < 0.1) "These subtitles are in sync" else "Synced: %.1f s %s".format(kotlin.math.abs(how), if (how < 0) "sooner" else "later"),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }.onFailure {
+                Toast.makeText(this@AnimePlayerActivity, "${it.message ?: "Couldn't sync them"}. You can move them by hand with Sooner and Later.", Toast.LENGTH_LONG).show()
+            }
+            syncing.value = false
+        }
+    }
+
+    /** The video's own subtitles, to compare with. */
+    private fun otherSubtitles(s: AnimeCatalogueSource, v: Video) = v.subtitleTracks.take(6).mapNotNull { t ->
+        runCatching {
+            val text = if (t.url.startsWith("data:")) {
+                Subtitles.fromDataUrl(t.url)
+            } else {
+                val http = s as? AnimeHttpSource
+                val request = okhttp3.Request.Builder().url(t.url).apply { (v.headers ?: http?.headers)?.let(::headers) }.build()
+                (http?.client ?: Injekt.get<NetworkHelper>().client).newCall(request).execute().use { r ->
+                    if (!r.isSuccessful) error("")
+                    Subtitles.decode(r.body.bytes())
+                }
+            }
+            OwnSubtitle.parse(Subtitles.toVtt(text))
+        }.getOrNull()
+    }
     /** AniSkip's opening/ending times, for sources that give none */
     private val aniSkip = mutableStateOf<List<eu.kanade.tachiyomi.animesource.model.TimeStamp>>(emptyList())
     private var aniSkipFor: String? = null
@@ -450,6 +541,12 @@ class AnimePlayerActivity : BaseActivity() {
             }
         }
         lifecycleScope.launch {
+            while (isActive) {
+                delay(100)
+                ownSubtitle.value?.let { playerView.subtitleView?.setCues(it.at(player.currentPosition)) }
+            }
+        }
+        lifecycleScope.launch {
             TwCast.error.collect { why ->
                 if (why == null) return@collect
                 Toast.makeText(this@AnimePlayerActivity, why, Toast.LENGTH_LONG).show()
@@ -554,6 +651,9 @@ class AnimePlayerActivity : BaseActivity() {
         tried.clear()
         manualPick = false
         playingOffline = false
+        showOwn(null)
+        ownSubtitles.value = emptyList()
+        ownOffered = false
         startTimeout?.cancel()
         player.stop()
         player.clearMediaItems()
@@ -579,6 +679,7 @@ class AnimePlayerActivity : BaseActivity() {
             fail("This anime's extension isn't installed")
             return
         }
+        loadServerSubtitles(s, ep)
         // in a watch party, where the party is wins over where you stopped
         resumeAt = if (partyId == null && !ep.seen && ep.lastSecondSeen > 0) (ep.lastSecondSeen * 1000).toLong() else 0L
         if (partyId != null) {
@@ -723,6 +824,7 @@ class AnimePlayerActivity : BaseActivity() {
 
     /** null = none. onTracksChanged remembers it for this show. */
     private fun pickSubtitle(track: TrackSelectionOverride?) {
+        showOwn(null)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, track == null)
@@ -736,6 +838,8 @@ class AnimePlayerActivity : BaseActivity() {
         pick?.audio?.let { a ->
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguage(a).build()
         }
+        // your own file stays on with another server or quality
+        if (ownSubtitle.value != null) return
         val lang = pick?.subtitle ?: return
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, lang.isEmpty())
@@ -797,6 +901,7 @@ class AnimePlayerActivity : BaseActivity() {
                         currentServer.value?.let { AnimePicks.save(a.id, server = it, quality = AnimeVideos.label(v)) }
                     }
                     loadAniSkip()
+                    offerOwn()
                     quiet()
                     pendingParty?.let { (st, got) -> applyParty(st, got) }
                 }
@@ -835,7 +940,7 @@ class AnimePlayerActivity : BaseActivity() {
                     ?.let { f -> (f.language ?: f.label)?.let { AnimePicks.save(a.id, audio = it) } }
             }
             val text = textTracks.value
-            if (text.isEmpty()) return
+            if (text.isEmpty() || ownSubtitle.value != null) return
             val selected = text.firstOrNull { it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
             AnimePicks.save(a.id, subtitle = selected?.let { it.language ?: it.label ?: "" } ?: "")
         }
@@ -1227,8 +1332,14 @@ class AnimePlayerActivity : BaseActivity() {
                     SubtitleStyle.Language(name, g.isTrackSelected(i)) { pickSubtitle(TrackSelectionOverride(g.mediaTrackGroup, i)) }
                 }
             }
+            val own = ownSubtitle.value
+            val all = languages + ownSubtitles.value.map { SubtitleStyle.Language(it.name, it === own) { showOwn(it) } }
             SubtitleStyle.Dialog(
-                languages = if (languages.isEmpty()) languages else listOf(SubtitleStyle.Language("Off", languages.none { it.selected }) { pickSubtitle(null) }) + languages,
+                languages = if (all.isEmpty()) all else listOf(SubtitleStyle.Language("Off", all.none { it.selected }) { pickSubtitle(null) }) + all,
+                own = own,
+                syncing = syncing.value,
+                onOpen = { openSubtitle.launch(arrayOf("*/*")) },
+                onSync = ::syncOwn,
                 onChange = { SubtitleStyle.apply(playerView) },
             ) { showSubtitles.value = false }
         }

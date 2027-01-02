@@ -69,6 +69,7 @@ object TwLocalVideos : AnimeHttpSource() {
                 videoUrl = AnimeSync.websiteUrl(PATH + play.getString("url")),
                 videoTitle = v.getString("title"),
                 subtitleTracks = objects(play.optJSONArray("subtitles")).map { Track(AnimeSync.websiteUrl(PATH + it.getString("url")), it.getString("lang")) },
+                preferred = v.optBoolean("preferred"),
                 initialized = true,
             )
         }

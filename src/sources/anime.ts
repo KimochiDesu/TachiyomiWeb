@@ -9,6 +9,9 @@ import { sourceShown } from '../lib/nsfw';
 /** "Local": the videos in a folder on the server (server/localvideos.mjs). */
 export const LOCAL_VIDEOS = '80970';
 
+/** HEVC, also with 10 bit colors: what the server needn't convert for this browser. */
+const playsHevc = () => !!globalThis.MediaSource?.isTypeSupported?.('video/mp4; codecs="hvc1.2.4.L120.90"');
+
 export interface SAnime {
   url: string;
   title: string;
@@ -46,6 +49,8 @@ export interface VideoOption {
   preferred: boolean;
   subtitles: number;
   audioTracks: number;
+  /** of the server's own videos: the one a TV plays */
+  tv?: boolean;
 }
 
 export interface HosterInfo {
@@ -193,7 +198,7 @@ export class AnimeSource {
 
   /** The servers (hosters) of an episode, each with its videos (lazy ones list theirs when asked). */
   async getHosters(episode: { url: string; name: string }) {
-    const list = await call<HosterInfo[]>(this.path('videos'), { episode: { url: episode.url, name: episode.name } });
+    const list = await call<HosterInfo[]>(this.path('videos'), { episode: { url: episode.url, name: episode.name }, ...(this.id === LOCAL_VIDEOS && { hevc: playsHevc() }) });
     // extensions without servers get one unnamed server from Aniyomi ("no_hoster_list")
     return list.map((h) => (h.name === 'no_hoster_list' ? { ...h, name: list.length === 1 ? '' : 'Videos' } : h));
   }
@@ -211,6 +216,12 @@ export class AnimeSource {
       subtitles: p.subtitles.map((t) => ({ ...t, url: base + t.url })),
       audioTracks: p.audioTracks.map((t) => ({ ...t, url: base + t.url })),
     };
+  }
+
+  /** Where subtitles shown at `own` belong in the video playing (server/autosync.mjs). */
+  autosync(play: PlayInfo, own: number[][], refs: number[][][]) {
+    const token = new URL(play.url, location.href).searchParams.get('t');
+    return call<{ shift: number; scale: number }>(this.path('autosync'), { token, hls: play.type === 'hls', own, refs });
   }
 
   getWebUrl(url: string) {

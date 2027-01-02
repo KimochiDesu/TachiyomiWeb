@@ -9,6 +9,7 @@
 //   POST   /__admin/source-checks              { enabled }: see server/sourcecheck.mjs
 //   POST   /__admin/source-checks/run
 //   POST   /__admin/books                      { limitMb }: see server/books.mjs
+//   *      /__admin/videos                     the videos in Local: see server/uploads.mjs
 //   GET    /__admin/invites                    see server/invites.mjs
 //   POST   /__admin/invites                    { uses?, days?, note?, group? }
 //   DELETE /__admin/invites/<id>
@@ -21,6 +22,9 @@ import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { freemem, totalmem } from 'node:os';
+import { VIDEO_CACHE } from './convert.mjs';
+import { LOCAL_DIR } from './localvideos.mjs';
+import { deleteVideo, listVideos, SUBTITLES_DIR, uploadVideo } from './uploads.mjs';
 import { BOOKS_DIR, booksStatus, setBooks } from './books.mjs';
 import { listBackups, makeBackup } from './backups.mjs';
 import { extensionUpdatesStatus, runExtensionUpdates, setExtensionUpdates } from './extupdates.mjs';
@@ -87,6 +91,9 @@ async function storage() {
     ['Backups', resolve(process.env.BACKUP_DIR ?? join(data, 'backups'))],
     ['Profile pictures', join(data, 'avatars')],
     ['Books', BOOKS_DIR],
+    ['Videos', LOCAL_DIR],
+    ['Videos converted for browsers', VIDEO_CACHE],
+    ['Uploaded subtitles', SUBTITLES_DIR],
   ];
   const value = [];
   for (const [label, path] of parts) if (existsSync(path)) value.push({ label, ...(await sizeOf(path)) });
@@ -165,6 +172,13 @@ export async function handleAdmin(req, res, path) {
       return send(res, 202, sourceChecksStatus());
     }
     if (path === '/__admin/books' && req.method === 'POST') return send(res, 200, setBooks(await readJson(req)));
+    if (path === '/__admin/videos') {
+      const q = new URL(req.url, 'http://localhost').searchParams;
+      if (req.method === 'POST') return send(res, 200, await uploadVideo(req, q));
+      if (req.method === 'DELETE') await deleteVideo(q.get('path'));
+      storageCache = null;
+      return send(res, 200, await listVideos());
+    }
     if (path === '/__admin/errors') return adminErrors(req, res);
     if (path === '/__admin/problems' || path.startsWith('/__admin/problems/')) return adminProblems(req, res, path);
     if (path === '/__admin/invites') {

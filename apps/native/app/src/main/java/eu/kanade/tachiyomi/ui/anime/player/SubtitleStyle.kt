@@ -101,7 +101,15 @@ object SubtitleStyle {
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    fun Dialog(languages: List<Language>, onChange: () -> Unit, onClose: () -> Unit) {
+    fun Dialog(
+        languages: List<Language>,
+        own: OwnSubtitle?,
+        syncing: Boolean,
+        onOpen: () -> Unit,
+        onSync: (OwnSubtitle) -> Unit,
+        onChange: () -> Unit,
+        onClose: () -> Unit,
+    ) {
         // bumped on each change so the chips redraw from the saved values
         var version by remember { mutableIntStateOf(0) }
         val change: (() -> Unit) -> Unit = { set ->
@@ -121,6 +129,14 @@ object SubtitleStyle {
                             Text("This video has no subtitles to choose from. Another server may have them.")
                         } else {
                             Row("Language") { languages.forEach { Chip(it.name, it.selected, onClick = it.pick) } }
+                        }
+                        Row("Your own") { Chip("Open a file", false, onClick = onOpen) }
+                        if (own != null) {
+                            Row(if (own.shift == 0.0) "Timing" else "Timing: %.1f s %s".format(kotlin.math.abs(own.shift), if (own.shift < 0) "sooner" else "later")) {
+                                Chip(if (syncing) "Syncing…" else "Auto-sync", false) { onSync(own) }
+                                Chip("Sooner", false) { change { own.shift -= 0.25 } }
+                                Chip("Later", false) { change { own.shift += 0.25 } }
+                            }
                         }
                         Row("Size") {
                             listOf(75, 100, 125, 150, 200).forEach { v ->

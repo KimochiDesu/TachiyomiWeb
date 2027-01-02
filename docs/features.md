@@ -92,7 +92,8 @@ Back to the [README](../README.md). [What the website and the app each have](web
 - **Anime** (since 1.2.0): Aniyomi anime extensions, with an anime library (categories, filters, sorting, Continue
   watching), new episodes in Updates, history and a player (MP4 and HLS, servers and qualities, subtitles with your
   own size, colour and timing, skip intro for every show through AniSkip, autoplay of the next episode, on the website your
-  own subtitle files (SRT, ASS, VTT, TTML, SAMI, SBV and text SUB), and picture-in-picture
+  own subtitle files (SRT, ASS, VTT, TTML, SAMI, SBV and text SUB; those an admin adds are saved for everyone, in the app
+  too; **Auto-sync** lines up ones that come too early or late with the video), and picture-in-picture
   (with the subtitles in Chrome and Edge)
   and casting to a TV with Chromecast or AirPlay; the app casts to a Chromecast too, with the video coming from your server; the subtitles can be changed while it plays there). Updates,
   History and Browse have a Manga | Anime switch; in the app one button by the Library title switches all four. Search all anime sources at once, find an anime from a screenshot (the picture goes to
@@ -102,8 +103,10 @@ Back to the [README](../README.md). [What the website and the app each have](web
   down on the left for brightness and on the right for volume (on the website in full screen, where brightness darkens
   the picture), double-tap a side to skip 10 seconds, hold for double speed. The anime library syncs between both.
 - **Local**: your own shows and films from a folder on the server, as an anime source on the website and in the app. Nothing to
-  install: make the folder and put videos in it ([setup](setup.md#your-own-videos)). Library, history, subtitles, watching
-  together and casting work as for any show. Everyone on the server sees it, unless an admin hides it from a group.
+  install: make the folder and put videos in it ([setup](setup.md#your-own-videos)). MKV
+  files play too, with the languages and subtitles inside: the server converts what a browser can't play.
+  Admins add and remove videos on the Admin page. Library, history,
+  watching together and casting work as for any show. Everyone on the server sees it, unless an admin hides it from a group.
 - **In the player** on the website: **Lines** lists everything that's said, to search and jump to, **Repeat** plays a part
   or a line again and again, **Sound** goes up to 300% and makes quiet voices clearer (not in Safari), and **Picture**
   changes brightness, contrast and color and cuts off black bars. **Skip openings** leaves openings and endings out by

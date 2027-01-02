@@ -72,6 +72,8 @@ Then open `http://<server>:8080` on any device.
 | `BACKUP_HOUR` | `4` | The hour (server time) they're made |
 | `BOOKS_DIR` | `./data/books` | Where the books (EPUB, PDF) people add on the website are kept. In Docker, mount the folder or disk into the container first. When you change it, move the files along. The nightly backups leave them out |
 | `LOCAL_VIDEOS` | `./data/videos` | The folder with your own videos, for the source **Local** ([below](#your-own-videos)). In Docker, mount the folder or disk into the container first. The nightly backups leave it out |
+| `LOCAL_CACHE`, `LOCAL_CACHE_GB` | `./data/video-cache`, `10` | Where videos converted for browsers are kept, and how many GB they may take; the ones not watched longest go first |
+| `LOCAL_VAAPI` | none | The graphics chip to convert videos with, like `/dev/dri/renderD128` |
 | `BOOK_MAX_MB` | `95` | The largest book the server takes. Cloudflare lets no more than 100 MB through |
 | `COVER_CACHE` | `./data/cover-cache` | The server's copy of covers, shrunk to card size (400 px wide), so each is fetched from its site once |
 | `COVER_CACHE_MB` | `1024` | How much that may hold; the least recently used covers go first |
@@ -123,8 +125,10 @@ checks shows the results, checks now, or turns it off.
 
 ### Your own videos
 
-Make the folder `data/videos` (or set `LOCAL_VIDEOS`) and an anime source called **Local** is there, under Browse → Anime. The
-app finds it the next time it connects.
+On the website, an admin adds videos under More → Admin → **Videos on the server**: an episode goes in the show you name, and
+without a name it is a film. An upload that breaks off goes on when you choose the same file again. Or put files in the folder
+`data/videos` (or `LOCAL_VIDEOS`) yourself. An anime source called **Local** is then there, under Browse → Anime. The app finds it
+the next time it connects. The nightly backups leave the videos out.
 
 ```
 videos/My film.mp4                     a film
@@ -134,9 +138,14 @@ videos/My show/My show - 01.en.srt     subtitles, named as the video
 videos/My show/cover.jpg               its cover
 ```
 
-Files are sent as they are, not converted. Every browser plays MP4 with H.264 video and AAC sound; MKV and HEVC depend on the
-browser and device, and the app plays more of them. Subtitles inside an MKV show only in the app: put them beside the video for
-the website. Everyone with an account can watch what's in the folder, so put in only what you may share with them, or hide
+What a browser can play is sent as it is. The rest is converted while you watch, when the server has **ffmpeg** (the Docker image
+does; otherwise install it, or set `FFMPEG` to the program): MKV files, HEVC video, AC3 and DTS sound, files with several
+languages, and the text subtitles inside. H.264 video is only put in another wrapper, which is quick. HEVC has to be made anew
+for browsers that don't know it, which a small processor can't do as fast as you watch: with an Intel graphics chip, give the
+container `/dev/dri/renderD128` and set `LOCAL_VAAPI=/dev/dri/renderD128`. Converted videos are kept for the next time, up to
+`LOCAL_CACHE_GB`. The app gets the files as they are, as phones play most of them.
+
+Everyone with an account can watch what's in the folder, so put in only what you may share with them, or hide
 **Local** from a group (More → Admin → Groups).
 
 ## Tracking (AniList and MyAnimeList)

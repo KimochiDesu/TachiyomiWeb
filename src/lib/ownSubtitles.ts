@@ -238,12 +238,40 @@ export function decode(bytes: ArrayBuffer | Uint8Array) {
 export interface OwnSubtitle {
   url: string;
   lang: string;
+  /** on the server, for everyone */
+  id?: string;
 }
+
+const LINE_TIMES = /^((?:\d+:)?\d\d:\d\d\.\d{3}) --> ((?:\d+:)?\d\d:\d\d\.\d{3})/gm;
+/** When each line of a WebVTT shows, in seconds. */
+export const timing = (vtt: string) => [...vtt.matchAll(LINE_TIMES)].map((m) => [ms(m[1])! / 1000, ms(m[2])! / 1000]);
+/** The WebVTT with every time `t` (seconds) at `t * scale + shift`. */
+export const retime = (vtt: string, shift: number, scale: number) =>
+  vtt.replace(LINE_TIMES, (_, a: string, b: string) => [a, b].map((t) => stamp(Math.max(0, Math.round(ms(t)! * scale + shift * 1000)))).join(' --> '));
+
+export const trackOf = (vtt: string, lang: string): OwnSubtitle => ({ url: URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' })), lang });
+
+/** The subtitles admins put on the server for an episode (server/uploads.mjs). */
+const serverUrl = (source: string, episode: string, id?: string) => `/ext/anime/${source}/subtitles?${new URLSearchParams({ episode, ...(id && { id }) })}`;
+async function ask(url: string, init?: RequestInit) {
+  const res = await fetch(url, init);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data;
+}
+export const serverSubtitles = async (source: string, episode: string): Promise<OwnSubtitle[]> =>
+  (await ask(serverUrl(source, episode))).map((s: { id: string; name: string }) => ({ id: s.id, lang: s.name, url: serverUrl(source, episode, s.id) }));
+/** `id`: in place of that one. */
+export async function saveSubtitle(source: string, episode: string, s: OwnSubtitle, id?: string): Promise<OwnSubtitle> {
+  const vtt = await (await fetch(s.url)).text();
+  return { ...s, id: (await ask(serverUrl(source, episode), { method: 'POST', body: JSON.stringify({ name: s.lang, vtt, id }) })).id };
+}
+export const removeSubtitle = (source: string, episode: string, id: string) => ask(serverUrl(source, episode, id), { method: 'DELETE' });
 
 /** Reads the file into a track for the player. */
 export async function readSubtitleFile(file: File): Promise<OwnSubtitle> {
   if (file.size > 10 * 1024 * 1024) throw new Error('That file is too big for subtitles');
   const vtt = toVtt(decode(await file.arrayBuffer()));
   if (!vtt.includes('-->')) throw new Error('No subtitles found in that file. It takes .srt, .ass, .ssa, .vtt, .ttml, .smi, .sbv and text .sub files.');
-  return { url: URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' })), lang: file.name.replace(/\.[^.]+$/, '').slice(0, 60) };
+  return trackOf(vtt, file.name.replace(/\.[^.]+$/, '').slice(0, 60));
 }

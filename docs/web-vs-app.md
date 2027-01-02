@@ -97,8 +97,9 @@ this repo's own. "Same" means both have it and it syncs through the server.
 | Anime library, categories, Continue watching | Same | Same |
 | New episodes in Updates | Yes | Notification from the background check, and in Updates (Anime side) |
 | Player (servers, qualities, subtitles, AniSkip, autoplay) | Yes | Yes |
-| Your own videos from the server (**Local**) | Yes, the kinds the browser plays: best MP4 (H.264) | Yes, more kinds (MKV, often HEVC), and downloads |
-| Your own subtitle file | Yes | No |
+| Your own videos from the server (**Local**) | Yes; the server converts what the browser can't play (MKV, HEVC, AC3) | Yes, as the phone plays them, and downloads |
+| Your own subtitle file, with auto-sync | Yes; an admin's is saved on the server for everyone | Yes, on this phone; and those saved on the server |
+| Put videos and subtitles on the server | Yes, admins | No |
 | All the lines to search, repeat a part, louder sound and clearer voices | Yes | No |
 | Brightness, contrast and color of the picture, no black bars | Yes | No |
 | Openings and endings skipped by themselves | Yes (**Skip openings**) | Yes (a switch in the player) |
@@ -164,6 +165,6 @@ Social need the server. The app works offline as Mihon does.
 ## Still different
 
 - Kitsu, Shikimori, Bangumi and the other trackers are app-only.
-- Page bookmarks and your own subtitle files are website-only.
+- Page bookmarks are website-only.
 - Anime downloads are app-only.
 - Sharing a whole list at once is website-only.

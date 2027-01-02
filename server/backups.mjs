@@ -24,7 +24,7 @@ const KEEP = Math.max(1, Number(process.env.BACKUP_KEEP) || 7);
 const HOUR = Math.min(23, Math.max(0, Number(process.env.BACKUP_HOUR ?? 4) || 0));
 const SOURCES = () => [
   USERS_FILE,
-  ...['avatars', 'trackers.json', 'invites.json', 'browsers.json'].map((f) => join(DATA, f)),
+  ...['avatars', 'trackers.json', 'invites.json', 'browsers.json', 'subtitles'].map((f) => join(DATA, f)),
   resolve(process.env.SYNC_DATA ?? 'data/sync'),
   // extensions and their settings; the runner's cache is left out
   ...['extensions', 'prefs', 'origins.json'].map((f) => join(resolve(process.env.RUNNER_DATA ?? 'data/runner'), f)),

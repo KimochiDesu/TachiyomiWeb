@@ -209,6 +209,9 @@ export async function checkAccess(req, res) {
     /^\/ext\/sources\/-\d+\/(popular|latest|search|manga|text|image)$/.test(url.pathname) ||
     // and the videos in this server's own folder (server/localvideos.mjs)
     (url.pathname.startsWith(`/ext/anime/${LOCAL_ID}/`) && /\/(popular|latest|search|anime|videos|play)$/.test(url.pathname)) ||
+    // and the subtitles admins put on the server (server/uploads.mjs), and lining some up with a video (server/autosync.mjs)
+    (req.method === 'GET' && /^\/ext\/anime\/-?\d+\/subtitles$/.test(url.pathname)) ||
+    /^\/ext\/anime\/-?\d+\/autosync$/.test(url.pathname) ||
     // the app's anime library syncs with the website's sync (server/sync.mjs), for its own account
     url.pathname === '/sync' || url.pathname === '/sync/status' || url.pathname === '/sync/events' ||
     // and Social (shares, watch parties) and the skip-intro times, for its anime

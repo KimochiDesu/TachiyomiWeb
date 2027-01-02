@@ -19,6 +19,13 @@ object TwServer {
     /** What answers with a list. */
     suspend fun list(path: String, body: JSONObject): List<JSONObject> = objects(ask(path, body, "POST") as? JSONArray ?: error(OLD))
 
+    suspend fun list(path: String): List<JSONObject> = objects(ask(path, null, "GET") as? JSONArray ?: error(OLD))
+
+    /** A file's text. */
+    suspend fun text(path: String): String = withContext(Dispatchers.IO) {
+        client.newCall(AnimeSync.signedRequest(path).build()).execute().use { r -> if (r.isSuccessful) r.body.string() else error("The server answered ${r.code}") }
+    }
+
     private const val OLD = "Your server needs an update for this"
 
     private suspend fun ask(path: String, body: JSONObject?, method: String): Any = withContext(Dispatchers.IO) {
