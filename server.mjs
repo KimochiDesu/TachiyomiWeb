@@ -35,7 +35,7 @@ const CAST_PATH = /^\/ext\/anime\/-?\d+\/(stream|subtitle)$/;
 const PLAY_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** A TV's request for a video it was cast: an anime stream or subtitle with a play token (see below). */
 function castRequest(req) {
-  if (req.method !== 'GET' && req.method !== 'OPTIONS') return false;
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return false;
   try {
     const url = new URL(req.url, 'http://localhost');
     return CAST_PATH.test(url.pathname) && PLAY_TOKEN.test(url.searchParams.get('t') ?? '');
@@ -132,7 +132,7 @@ http
         res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, HEAD', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Max-Age': '86400' });
         return void res.end();
       }
-      if (req.method === 'GET') return void handleRunner(req, res);
+      return void handleRunner(req, res);
     }
     try {
       if (!(await checkAccess(req, res))) return;

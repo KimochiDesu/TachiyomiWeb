@@ -381,7 +381,9 @@ export async function handleRunner(req, res) {
       return sendJson(res, 200, { available: state.status === 'running', status: state.status, error: state.error || undefined });
     }
     if (!ALLOWED.test(path)) return sendJson(res, 404, { error: 'Not found' });
-    if (req.method !== 'GET' && req.method !== 'POST' && !(req.method === 'DELETE' && path.endsWith('/subtitles'))) return sendJson(res, 405, { error: 'Method not allowed' });
+    // a TV asks what kind of file a piece of a video is (HEAD) before it gets it: refused, it waits and asks again
+    const head = req.method === 'HEAD' && /^\/anime\/-?\d+\/(stream|subtitle)$/.test(path);
+    if (req.method !== 'GET' && req.method !== 'POST' && !head && !(req.method === 'DELETE' && path.endsWith('/subtitles'))) return sendJson(res, 405, { error: 'Method not allowed' });
     // Installing an extension runs its code on this machine: only admins may (without accounts: only from this machine).
     const admin = req.user ? req.user.admin : isLoopback(req.socket.remoteAddress);
     if (path.startsWith('/extensions/') && !admin) {
@@ -486,7 +488,7 @@ export async function handleRunner(req, res) {
     const abort = new AbortController();
     res.on('close', () => !res.writableFinished && abort.abort());
     const upstream = await fetch(`http://127.0.0.1:${PORT}${path}${url.search}`, {
-      method: req.method,
+      method: head ? 'GET' : req.method,
       headers: { 'x-runner-token': TOKEN, ...range, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body,
       signal: abort.signal,
@@ -515,7 +517,8 @@ export async function handleRunner(req, res) {
       return void res.end(text);
     }
     res.writeHead(upstream.status, headers);
-    if (!upstream.body) return res.end();
+    if (head) abort.abort();
+    if (head || !upstream.body) return res.end();
     const reader = upstream.body.getReader();
     for (;;) {
       const { done, value } = await reader.read();

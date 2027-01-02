@@ -207,8 +207,9 @@ export class AnimeSource {
     return call<HosterInfo>(this.path('hoster'), { token });
   }
 
-  async play(token: string): Promise<PlayInfo> {
-    const p = await call<PlayInfo>(this.path('play'), { token });
+  /** `tv`: to cast it (one of the server's own videos) */
+  async play(token: string, tv?: boolean): Promise<PlayInfo> {
+    const p = await call<PlayInfo>(this.path('play'), { token, tv });
     const base = `/ext/anime/${this.id}/`;
     return {
       ...p,

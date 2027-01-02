@@ -827,7 +827,7 @@ export default function Watch() {
     try {
       // of the server's own videos a TV may need another one than this browser
       const forTv = source?.id === LOCAL_VIDEOS ? hosters?.flatMap((h) => h.videos ?? []).find((v) => v.tv) : undefined;
-      const there = forTv && forTv !== video ? await source!.play(forTv.token) : play;
+      const there = forTv ? await source!.play(forTv.token, true) : play;
       const tv = await castWithGoogle({
         url: there.url,
         type: there.type,
@@ -844,7 +844,7 @@ export default function Watch() {
       });
       if (!tv) return;
       castUrl.current = there.url;
-      setOnTv(`Playing on ${tv}. Pause with the TV's remote or Chrome's cast controls; the subtitles picked here show there.`);
+      setOnTv(`Playing on ${tv}. The first picture can take half a minute. Pause with the TV's remote or Chrome's cast controls; the subtitles picked here show there.`);
     } catch (e) {
       setOnTv("");
       toast(errorMessage(e));

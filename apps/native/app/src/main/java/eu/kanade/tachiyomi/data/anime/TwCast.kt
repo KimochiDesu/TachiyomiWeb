@@ -366,7 +366,8 @@ object TwCast {
             val to = withTimeoutOrNull(20_000) { player.first { it != null } } ?: error("${tv.name} didn't answer")
             loaded.value = null
             send(to, MEDIA, what.put("sessionId", session))
-            val how = withTimeoutOrNull(30_000) { loaded.first { it != null } }
+            // a TV's player can take 20 seconds to get ready for its first stream, and the server may still be converting
+            val how = withTimeoutOrNull(60_000) { loaded.first { it != null } }
             if (how != "ok") error("${tv.name} couldn't play this video. Try another server.")
         }
 

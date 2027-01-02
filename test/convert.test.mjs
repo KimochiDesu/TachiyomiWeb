@@ -76,6 +76,9 @@ test('MKV files are converted, with every sound and the subtitles inside', { ski
   // HEVC for a browser that knows it: the picture as it is, with its beginning in a file of its own
   for (const name of ['One.mkv', 'Two.mkv']) {
     const v = await open(name, true);
+    // cast from there, a TV gets H.264
+    const tv = (await ask('videos', { episode: { url: `/${name}` }, hevc: true }))[0].videos.find((x) => x.tv);
+    assert.match(await v.text(pieces(await v.text((await ask('play', { token: tv.token, tv: true })).url))[0]), /f=v_00000\.ts/);
     const lists = (await v.text(v.play.url)).match(/stream\?t=[\w-]+&f=\w+\.m3u8/g);
     assert.equal(lists.length, name === 'One.mkv' ? 1 : 3);
     for (const l of lists) {

@@ -47,6 +47,10 @@ test('a video plays, also from the middle; nothing outside the list can be asked
   const part = await fetch(at + play.url, { headers: { Range: 'bytes=3-5' } });
   assert.deepEqual([part.status, part.headers.get('content-range'), await part.text()], [206, 'bytes 3-5/10', '345']);
   assert.equal((await fetch(at + play.url, { headers: { Range: 'bytes=10-' } })).status, 416);
+  // a TV asks what it is first
+  const head = await fetch(at + play.url, { method: 'HEAD' });
+  assert.deepEqual([head.status, head.headers.get('content-type'), head.headers.get('content-length'), await head.text()], [200, 'video/mp4', '10', '']);
+  assert.equal((await fetch(`${at}videos`, { method: 'HEAD' })).status, 405);
   assert.equal(await (await fetch(`${at}cover?url=${encodeURIComponent('/A show/cover.jpg')}`)).text(), 'show');
   for (const url of ['/secret.txt', '/../none.json', '/A show/../secret.txt', '/A show']) {
     assert.equal((await post('videos', { episode: { url } })).status, 404, url);

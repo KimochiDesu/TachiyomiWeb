@@ -152,8 +152,10 @@ async function answer(op, params, body) {
   }
   if (op === 'videos') return videos(String(body.episode?.url), typeof body.hevc === 'boolean' ? body.hevc : undefined);
   if (op === 'play') {
-    const token = String(body.token);
-    const p = played(token);
+    let token = String(body.token);
+    let p = played(token);
+    // a browser can know HEVC where the TV it casts to doesn't
+    if (body.tv && p.mode === 'hevc') token = tokenFor((p = { ...p, mode: 'make' }));
     return { url: `stream?t=${token}${p.mode ? '&f=master.m3u8' : ''}`, type: p.mode ? 'hls' : 'file', title: last(p.video), subtitles: p.subtitles.map((s, i) => ({ url: `subtitle?t=${token}&i=${i}`, lang: s.lang })), audioTracks: [], timestamps: [] };
   }
   throw new Missing('Not found');
@@ -179,7 +181,7 @@ async function sendFile(req, res, file, type) {
   const [start, end] = range ?? [0, size - 1];
   res.writeHead(range ? 206 : 200, { ...headers, 'Content-Length': end - start + 1, 'Cache-Control': type.startsWith('image/') ? 'private, max-age=86400' : 'no-store', ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` }) });
   // a player that seeks drops its request: nothing went wrong
-  if (size) await pipeline(createReadStream(file, { start, end }), res).catch(() => {});
+  if (size && req.method !== 'HEAD') await pipeline(createReadStream(file, { start, end }), res).catch(() => {});
   else res.end();
 }
 
