@@ -212,7 +212,7 @@ object TwCast {
     private val ENGLISH = Regex("^(en|eng|english)\\b", RegexOption.IGNORE_CASE)
 
     /** What the TV has to load: the server's video of [server] and [quality] when it has them, else the one it would start with. */
-    private suspend fun load(anime: AnimeRec, episode: EpisodeRec, server: String?, quality: String?, from: Double): JSONObject {
+    private suspend fun load(anime: AnimeRec, episode: EpisodeRec, server: String?, quality: String?, from: Double, own: List<Pair<String, String>>, shown: Int): JSONObject {
         val base = "/ext/anime/${anime.source}/"
         suspend fun ask(what: String, body: JSONObject) = TwServer.call(base + what, body)
         val hosters = TwServer.list(base + "videos", JSONObject().put("episode", JSONObject().put("url", episode.url).put("name", episode.name))).sortedByDescending { it.optString("name") == server }
@@ -231,8 +231,9 @@ object TwCast {
             "dash" -> "application/dash+xml"
             else -> "video/mp4"
         }
-        val subtitles = objects(play.optJSONArray("subtitles"))
-        val subtitle = subtitleFor(subtitles.map { it.optString("lang") }, AnimePicks.get(anime.id)?.subtitle)
+        val inside = objects(play.optJSONArray("subtitles"))
+        val subtitles = inside + own.map { (name, url) -> JSONObject().put("lang", name).put("url", url) }
+        val subtitle = if (shown >= 0) inside.size + shown else subtitleFor(subtitles.map { it.optString("lang") }, AnimePicks.get(anime.id)?.subtitle)
         val meta = JSONObject().put("metadataType", 0).put("title", anime.title).put("subtitle", AnimeLibrary.label(episode))
         anime.coverUrl?.takeIf { it.startsWith("http") }?.let { meta.put("images", JSONArray().put(JSONObject().put("url", it))) }
         val tracks = JSONArray()
@@ -249,9 +250,9 @@ object TwCast {
             )
     }
 
-    /** Plays it on [tv]; throws with why it couldn't. */
-    suspend fun play(tv: Tv, anime: AnimeRec, episode: EpisodeRec, server: String?, quality: String?, from: Double) = withContext(Dispatchers.IO) {
-        val what = load(anime, episode, server, quality, from)
+    /** Plays it on [tv]; throws with why it couldn't. [own]: names and addresses of more subtitles, [shown]: which of those shows. */
+    suspend fun play(tv: Tv, anime: AnimeRec, episode: EpisodeRec, server: String?, quality: String?, from: Double, own: List<Pair<String, String>> = emptyList(), shown: Int = -1) = withContext(Dispatchers.IO) {
+        val what = load(anime, episode, server, quality, from, own, shown)
         val l = link?.takeIf { it.tv.host == tv.host && it.tv.port == tv.port && it.open } ?: run {
             stop()
             Link(tv).also { link = it }

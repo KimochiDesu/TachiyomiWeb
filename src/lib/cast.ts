@@ -23,6 +23,8 @@ export interface CastVideo {
   subtitles: { url: string; lang: string }[];
   /** index in subtitles to show, or -1 */
   activeSubtitle: number;
+  /** on the TV that plays already, without asking which */
+  again?: boolean;
 }
 
 const SDK = "https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1";
@@ -71,7 +73,7 @@ export async function castWithGoogle(v: CastVideo, onTv: (name: string) => void)
   const { cast, chrome } = window;
   const context = cast.framework.CastContext.getInstance();
   try {
-    await context.requestSession();
+    if (!v.again || !context.getCurrentSession()) await context.requestSession();
   } catch (e) {
     // closing the picker isn't an error
     if (e === "cancel" || (e as any)?.code === "cancel") return null;
@@ -108,6 +110,12 @@ export async function castWithGoogle(v: CastVideo, onTv: (name: string) => void)
   const err = await session.loadMedia(request).catch((e: unknown) => e || true);
   if (err) throw new Error("The TV couldn't play this video. Try another server.");
   return name;
+}
+
+/** Where the TV is in [url], in seconds; undefined when it plays something else. */
+export function castTime(url: string): number | undefined {
+  const media = window.cast?.framework?.CastContext.getInstance().getCurrentSession()?.getMediaSession();
+  return media?.media?.contentId === absolute(url) ? media.getEstimatedTime() : undefined;
 }
 
 /** Shows other subtitles on the TV (an index in the subtitles it was cast with, or -1), while [url] plays there. */

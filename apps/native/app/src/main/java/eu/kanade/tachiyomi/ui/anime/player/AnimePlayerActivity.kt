@@ -1010,7 +1010,10 @@ class AnimePlayerActivity : BaseActivity() {
         save()
         player.pause()
         val from = if (ep == null) player.currentPosition / 1000.0 else 0.0
-        TwCast.play(tv, a, to, currentServer.value, current.value?.let(AnimeVideos::label), from)
+        // those from the server and your own files too; one that can't be had is left out
+        val own = (if (ep == null) ownSubtitles.value else runCatching { OwnSubtitle.fromServer(a.source, to.url) }.getOrDefault(emptyList()))
+            .mapNotNull { s -> runCatching { s to s.forTv(a.source) }.getOrNull() }
+        TwCast.play(tv, a, to, currentServer.value, current.value?.let(AnimeVideos::label), from, own.map { it.second }, own.indexOfFirst { it.first === ownSubtitle.value })
         if (ep != null) open(ep.id)
     }
 

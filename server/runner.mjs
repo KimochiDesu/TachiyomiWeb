@@ -19,7 +19,7 @@ import { hiddenFrom, keepHidden } from './hidden.mjs';
 import { keepTags } from './nsfw.mjs';
 import { getCover, putCover } from './covers.mjs';
 import { autosync } from './autosync.mjs';
-import { handleSubtitles } from './uploads.mjs';
+import { handleSubtitles, tvSubtitle } from './uploads.mjs';
 import { handleLocal, LOCAL_ID, localCall, localExtensions, localForSync } from './localvideos.mjs';
 import { isNovelSource, novelCall, novelExtensions, novelImage } from './novels.mjs';
 
@@ -401,6 +401,11 @@ export async function handleRunner(req, res) {
     if (hidden.sources.has(sourceId) && op !== 'cover') return sendJson(res, 403, { error: "This extension isn't available to you on this server" });
     if (hidden.sources.size && /^\/(anime-)?sources$/.test(path)) return sendJson(res, 403, { error: 'Ask for /ext/extensions' });
     if (op === 'subtitles' && path.startsWith('/anime/')) return await handleSubtitles(req, res, { source: sourceId, query: url.searchParams, admin, read: readBody });
+    const forTv = op === 'subtitle' && path.startsWith('/anime/') && tvSubtitle(url.searchParams.get('t'));
+    if (forTv) {
+      res.writeHead(200, { 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'no-store' });
+      return void res.end(forTv);
+    }
     if (op === 'autosync' && req.method === 'POST') {
       const body = JSON.parse((await readBody(req)).toString() || '{}');
       // the video's own address here, by its play token: nothing else is opened

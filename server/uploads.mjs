@@ -8,6 +8,7 @@
 //   GET    /ext/anime/<source>/subtitles?episode=<url>&id=…  the file, as WebVTT
 //   POST   /ext/anime/<source>/subtitles?episode=<url>       { name, vtt, id? } → { id }; id: in place of that one (admins)
 //   DELETE /ext/anime/<source>/subtitles?episode=<url>&id=…  (admins)
+//   POST   /ext/anime/<source>/subtitles?cast=1              { vtt, shift?, scale? } → { url }: where a TV gets them, for a while
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, stat, statfs } from 'node:fs/promises';
@@ -95,12 +96,28 @@ function keep(folder, list) {
   renameSync(join(folder, 'index.json.tmp'), join(folder, 'index.json'));
 }
 
+/** token -> WebVTT: subtitles of someone's own for the TV they cast to, which has no sign-in (server.mjs, castRequest). */
+const forTvs = new Map();
+const TV_LIMIT = 2 * 1024 * 1024;
+export const tvSubtitle = (token) => forTvs.get(token);
+let retime;
+
 /** Answers /ext/anime/<source>/subtitles, after the checks of server/runner.mjs. */
 export async function handleSubtitles(req, res, { source, query, admin, read }) {
   const send = (status, body, type = 'application/json') => {
     res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store' });
     res.end(type === 'application/json' ? JSON.stringify(body) : body);
   };
+  if (query.get('cast') && req.method === 'POST') {
+    const { vtt, shift = 0, scale = 1 } = JSON.parse((await read(req)).toString() || '{}');
+    if (typeof vtt !== 'string' || !vtt.startsWith('WEBVTT') || vtt.length > TV_LIMIT || !Number.isFinite(shift) || !(scale > 0.5 && scale < 2)) return send(400, { error: "A TV can't show those subtitles" });
+    // src/lib/ownSubtitles.ts, put there by the build
+    if (shift || scale !== 1) ({ retime } = retime ? { retime } : await import(new URL('../dist/subtitles.mjs', import.meta.url)));
+    const token = randomUUID();
+    forTvs.set(token, shift || scale !== 1 ? retime(vtt, shift, scale) : vtt);
+    if (forTvs.size > 50) forTvs.delete(forTvs.keys().next().value);
+    return send(200, { url: `subtitle?t=${token}` });
+  }
   const episode = query.get('episode'), id = query.get('id');
   if (!episode || episode.length > 4000) return send(400, { error: 'Which episode?' });
   const folder = folderOf(source, episode);

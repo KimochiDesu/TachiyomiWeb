@@ -19,7 +19,10 @@ import tachiyomiweb.subtitles.Subtitles
  * ([at]), over the video as it is: nothing loads anew, and it can be moved in time ([shift], [scale]).
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-class OwnSubtitle(val name: String, private val cues: List<CuesWithTiming>) {
+class OwnSubtitle(val name: String, private val vtt: String) {
+    private val cues = parse(vtt)
+    private val empty get() = cues.none { it.cues.isNotEmpty() }
+
     /** A line at t (seconds) shows at t * scale + shift. */
     var shift = 0.0
     var scale = 1.0
@@ -42,6 +45,10 @@ class OwnSubtitle(val name: String, private val cues: List<CuesWithTiming>) {
         scale = r.getDouble("scale")
     }
 
+    /** Its name, and an address a TV can get it from: it has no sign-in, and the phone can be out of its reach. */
+    suspend fun forTv(source: Long): Pair<String, String> =
+        name to TwServer.call("/ext/anime/$source/subtitles?cast=1", JSONObject().put("vtt", vtt).put("shift", shift).put("scale", scale)).getString("url")
+
     private fun times(list: List<CuesWithTiming>) =
         JSONArray(list.filter { it.cues.isNotEmpty() }.map { JSONArray(listOf(it.startTimeUs / 1e6, (it.startTimeUs + it.durationUs) / 1e6)) })
 
@@ -58,7 +65,7 @@ class OwnSubtitle(val name: String, private val cues: List<CuesWithTiming>) {
             if (!AnimeSync.enabled) return emptyList()
             val path = "/ext/anime/$source/subtitles?episode=${Uri.encode(episode)}"
             return TwServer.list(path).mapNotNull { s ->
-                runCatching { OwnSubtitle(s.getString("name"), parse(TwServer.text("$path&id=${s.getString("id")}"))) }.getOrNull()
+                runCatching { OwnSubtitle(s.getString("name"), TwServer.text("$path&id=${s.getString("id")}")) }.getOrNull()
             }
         }
 
@@ -74,10 +81,10 @@ class OwnSubtitle(val name: String, private val cues: List<CuesWithTiming>) {
                 }
                 out.toByteArray()
             } ?: error("That file couldn't be opened")
-            val cues = parse(Subtitles.toVtt(Subtitles.decode(bytes)))
-            if (cues.none { it.cues.isNotEmpty() }) error("No subtitles found in that file. It takes .srt, .ass, .ssa, .vtt, .ttml, .smi, .sbv and text .sub files.")
+            val own = Subtitles.toVtt(Subtitles.decode(bytes))
+            if (OwnSubtitle("", own).empty) error("No subtitles found in that file. It takes .srt, .ass, .ssa, .vtt, .ttml, .smi, .sbv and text .sub files.")
             val name = files.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-            return OwnSubtitle((name ?: "Your file").substringBeforeLast('.').take(60), cues)
+            return OwnSubtitle((name ?: "Your file").substringBeforeLast('.').take(60), own)
         }
     }
 }

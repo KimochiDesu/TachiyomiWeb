@@ -27,7 +27,7 @@ import {
   startParty,
 } from "../lib/social";
 import { useWatchParty } from "../lib/watchParty";
-import { airPlayPossible, castSubtitle, castWithGoogle, googleCastPossible, loadGoogleCast, onCastEnd, showAirPlay, stopCast } from "../lib/cast";
+import { airPlayPossible, castSubtitle, castTime, castWithGoogle, googleCastPossible, loadGoogleCast, onCastEnd, showAirPlay, stopCast } from "../lib/cast";
 import { ShareDialog } from "../components/ShareDialog";
 import { SwitchSourceDialog } from "../components/SwitchSource";
 import { switchAnime } from "../lib/switchSource";
@@ -39,7 +39,7 @@ import { PartyChat } from "../components/PartyChat";
 import { PicturePanel, RepeatPanel, SoundPanel, SubtitleLines, type Part } from "../components/PlayerExtras";
 import { isPlain, pictureStyle, savedPicture, type Picture } from "../lib/picture";
 import { CAN_SHAPE, savedSound, shapeSound, type Sound } from "../lib/sound";
-import { readSubtitleFile, removeSubtitle, retime, saveSubtitle, serverSubtitles, timing, trackOf, type OwnSubtitle } from "../lib/ownSubtitles";
+import { readSubtitleFile, removeSubtitle, retime, saveSubtitle, serverSubtitles, subtitleForTv, timing, trackOf, type OwnSubtitle } from "../lib/ownSubtitles";
 import { getSettings, useSettings } from "../settings";
 import {
   adjustCues,
@@ -180,6 +180,8 @@ export default function Watch() {
   useEffect(() => {
     setOwnSubs((o) => (o.forEach((s) => URL.revokeObjectURL(s.url)), []));
     ownPicked.current = -1;
+    // what's on the TV isn't this one
+    castUrl.current = "";
   }, [episodeId]);
   // and those an admin put on the server for everyone
   const gotSaved = useRef("");
@@ -748,10 +750,17 @@ export default function Watch() {
 
   /** what was sent to the TV, which can be another file than the one here */
   const castUrl = useRef("");
-  // the TV follows the subtitles picked here (a file of your own is only in this browser)
+  /** the addresses here of the subtitles the TV has, in its order */
+  const castSubs = useRef<string[]>([]);
+  // the TV follows the subtitles picked here
   useEffect(() => {
-    if (castKind === "google" && play) castSubtitle(castUrl.current || play.url, subtitle < play.subtitles.length ? subtitle : -1);
-  }, [subtitle, play, castKind]);
+    if (castKind !== "google" || !castUrl.current) return;
+    const url = subs[subtitle]?.url;
+    const at = url ? castSubs.current.indexOf(url) : -1;
+    // opened or synced since: a TV only takes new ones with the video
+    if (url && at < 0 && castTime(castUrl.current) !== undefined) void castToTv(castTime(castUrl.current));
+    else castSubtitle(castUrl.current, at);
+  }, [subtitle, subs, castKind]);
 
   const subtitleRef = useRef(subtitle);
   subtitleRef.current = subtitle;
@@ -820,7 +829,8 @@ export default function Watch() {
     }
   };
 
-  const castToTv = async () => {
+  /** `again`: where the TV is, to go on there with other subtitles */
+  const castToTv = async (again?: number) => {
     const el = videoRef.current;
     if (!el || !play) return;
     if (castKind === "airplay") return showAirPlay(el);
@@ -828,22 +838,27 @@ export default function Watch() {
       // of the server's own videos a TV may need another one than this browser
       const forTv = source?.id === LOCAL_VIDEOS ? hosters?.flatMap((h) => h.videos ?? []).find((v) => v.tv) : undefined;
       const there = forTv ? await source!.play(forTv.token, true) : play;
+      const own = await Promise.all(
+        ownSubs.map(async (s) => ({ here: s.url, lang: s.lang, url: await subtitleForTv(source!.id, s, subStyle.delay).catch(() => "") })),
+      ).then((all) => all.filter((s) => s.url));
+      const has = [...play.subtitles.slice(0, there.subtitles.length).map((s) => s.url), ...own.map((s) => s.here)];
       const tv = await castWithGoogle({
         url: there.url,
         type: there.type,
         title: anime?.title ?? "",
         subtitle: episode ? episodeLabel(episode) : undefined,
         image: anime?.thumbnailUrl,
-        start: el.currentTime,
-        subtitles: there.subtitles,
-        // a file of your own is only in this browser
-        activeSubtitle: subtitle < play.subtitles.length ? subtitle : -1,
+        start: again ?? el.currentTime,
+        subtitles: [...there.subtitles, ...own],
+        activeSubtitle: subs[subtitle] ? has.indexOf(subs[subtitle].url) : -1,
+        again: again !== undefined,
       }, (name) => {
         el.pause();
         setOnTv(`Loading on ${name}. This can take half a minute.`);
       });
       if (!tv) return;
       castUrl.current = there.url;
+      castSubs.current = has;
       setOnTv(`Playing on ${tv}. The first picture can take half a minute. Pause with the TV's remote or Chrome's cast controls; the subtitles picked here show there.`);
     } catch (e) {
       setOnTv("");
@@ -1185,7 +1200,7 @@ export default function Watch() {
               <IconButton
                 icon={castKind === "airplay" ? "airplay" : "cast"}
                 label={castKind === "airplay" ? "AirPlay to a TV" : "Cast to a TV"}
-                onClick={castToTv}
+                onClick={() => castToTv()}
               />
             )}
             <button

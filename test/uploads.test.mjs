@@ -66,6 +66,11 @@ test('subtitles of an episode: admins change them, everyone gets them', async ()
   assert.equal((await add({ id, name: 'Mine, synced', vtt: vtt.replace('Hi', 'Ho') })).json.id, id);
   assert.deepEqual((await ask('GET', at, { episode })).json, [{ id, name: 'Mine, synced' }]);
   assert.equal((await ask('DELETE', at, { episode, id }, undefined, 'someone')).status, 403);
+  // for a TV, moved in time: by its address alone
+  const built = existsSync('dist/subtitles.mjs');
+  const [path, query] = (await ask('POST', at, { cast: 1 }, JSON.stringify({ vtt, shift: built ? 2 : 0 }), 'someone')).json.url.split('?');
+  assert.match((await ask('GET', `/ext/anime/123/${path}`, query)).text, built ? /00:00:03\.000 --> 00:00:04\.000\nHi/ : /Hi/);
+  assert.equal((await ask('POST', at, { cast: 1 }, JSON.stringify({ vtt: '<script>' }))).status, 400);
   await ask('DELETE', at, { episode, id });
   assert.deepEqual((await ask('GET', at, { episode })).json, []);
 });

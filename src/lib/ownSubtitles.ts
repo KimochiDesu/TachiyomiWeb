@@ -266,6 +266,12 @@ export async function saveSubtitle(source: string, episode: string, s: OwnSubtit
   const vtt = await (await fetch(s.url)).text();
   return { ...s, id: (await ask(serverUrl(source, episode), { method: 'POST', body: JSON.stringify({ name: s.lang, vtt, id }) })).id };
 }
+/** An address a TV can get them from: it has no sign-in. */
+export async function subtitleForTv(source: string, s: OwnSubtitle, shift: number) {
+  const r = await fetch(s.url);
+  if (!r.ok) throw new Error("Those subtitles couldn't be loaded");
+  return `/ext/anime/${source}/${(await ask(`/ext/anime/${source}/subtitles?cast=1`, { method: 'POST', body: JSON.stringify({ vtt: await r.text(), shift }) })).url}`;
+}
 export const removeSubtitle = (source: string, episode: string, id: string) => ask(serverUrl(source, episode, id), { method: 'DELETE' });
 
 /** Reads the file into a track for the player. */
