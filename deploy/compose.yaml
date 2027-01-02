@@ -15,6 +15,12 @@ services:
       - BACKUP_COPY_DIR=/backups2
       # sources behind Cloudflare's browser check (AnimePahe) get through with FlareSolverr
       - FLARESOLVERR_URL=http://flaresolverr:8191/v1
+      # this server's graphics chip converts the videos in data/videos (server/convert.mjs); 991 is the group that may use it
+      - LOCAL_VAAPI=/dev/dri/renderD128
+    devices:
+      - /dev/dri/renderD128
+    group_add:
+      - "991"
     ports:
       # also reachable on the tailnet: http://k1mochi-server-1:8097
       - "8097:8080"
