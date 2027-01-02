@@ -1,7 +1,7 @@
 // Admin page: the whole server at a glance (accounts, the extension runner, sources that fail, storage, backups),
 // extension updates and invite links. Server side: server/admin.mjs.
 import { AnnouncementEditor } from '../components/Announcement';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog, Dialog, Icon, IconButton, Spinner, Switch, TopBar } from '../components/ui';
 import { accountStore, viewAs } from '../lib/account';
@@ -39,6 +39,12 @@ function VideosCard() {
   useEffect(() => {
     serverVideos().then(setVideos, () => {});
   }, []);
+  // opened from Local's "Add videos"
+  const top = useRef<HTMLDivElement>(null);
+  const there = !!videos;
+  useEffect(() => {
+    if (there && location.hash === '#videos') top.current?.scrollIntoView({ block: 'center' });
+  }, [there]);
   // closing the page would stop it
   useEffect(() => {
     if (!sending) return;
@@ -62,6 +68,7 @@ function VideosCard() {
   };
   if (!videos) return null;
   return (
+    <div ref={top}>
     <Card title="Videos on the server" action={!!videos.files.length && <button className="btn small tonal" onClick={() => nav('/anime/source/80970')}>Open Local</button>}>
       <Row
         icon="upload_file"
@@ -101,6 +108,7 @@ function VideosCard() {
         />
       )}
     </Card>
+    </div>
   );
 }
 

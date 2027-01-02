@@ -638,6 +638,8 @@ private fun SourcesPage(openExtensions: () -> Unit) {
                         contentDescription = null,
                         modifier = Modifier.size(40.dp),
                     )
+                } else if (e.source.id == eu.kanade.tachiyomi.data.anime.TwLocalVideos.ID) {
+                    Image(androidx.compose.ui.res.painterResource(eu.kanade.tachiyomi.R.drawable.ic_local_videos), contentDescription = null, modifier = Modifier.size(40.dp))
                 } else {
                     Icon(Icons.Outlined.Extension, contentDescription = null, modifier = Modifier.size(40.dp))
                 }

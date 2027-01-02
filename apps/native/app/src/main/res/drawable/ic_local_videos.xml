@@ -1,0 +1,14 @@
+<!-- Tachiyomi Web: the source "Local", as public/local.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="40dp" android:height="40dp" android:viewportWidth="96" android:viewportHeight="96">
+    <path android:fillColor="#1d2a4d" android:pathData="M22,0 H74 A22,22 0 0 1 96,22 V74 A22,22 0 0 1 74,96 H22 A22,22 0 0 1 0,74 V22 A22,22 0 0 1 22,0 Z" />
+    <path android:fillColor="#33467a" android:pathData="M48,34 L76,55.4 V78 A5,5 0 0 1 71,83 H25 A5,5 0 0 1 20,78 V55.4 Z" />
+    <path android:fillColor="#f6ead2" android:pathData="M48.0,14.0 L10.0,43.0 L10.0,58.0 L48.0,29.0 Z" />
+    <path android:fillColor="#e8553f" android:pathData="M10.0,43.0 L17.0,37.7 L12.0,56.5 L10.0,58.0 Z" />
+    <path android:fillColor="#e8553f" android:pathData="M27.0,30.0 L34.0,24.7 L29.0,43.5 L22.0,48.8 Z" />
+    <path android:fillColor="#e8553f" android:pathData="M41.0,19.3 L48.0,14.0 L43.0,32.8 L36.0,38.2 Z" />
+    <path android:fillColor="#f6ead2" android:pathData="M48.0,14.0 L86.0,43.0 L86.0,58.0 L48.0,29.0 Z" />
+    <path android:fillColor="#e8553f" android:pathData="M86.0,43.0 L79.0,37.7 L84.0,56.5 L86.0,58.0 Z" />
+    <path android:fillColor="#e8553f" android:pathData="M69.0,30.0 L62.0,24.7 L67.0,43.5 L74.0,48.8 Z" />
+    <path android:fillColor="#e8553f" android:pathData="M55.0,19.3 L48.0,14.0 L53.0,32.8 L60.0,38.2 Z" />
+    <path android:fillColor="#ffc04d" android:strokeColor="#ffc04d" android:strokeWidth="4" android:strokeLineJoin="round" android:pathData="M40.4,51.2 L40.4,72.8 L58.4,62.0 Z" />
+</vector>

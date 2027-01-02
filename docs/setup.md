@@ -125,7 +125,7 @@ checks shows the results, checks now, or turns it off.
 
 ### Your own videos
 
-On the website, an admin adds videos under More → Admin → **Videos on the server**: an episode goes in the show you name, and
+On the website, an admin adds videos under More → Admin → **Videos on the server** (or **Add videos** in Local): an episode goes in the show you name, and
 without a name it is a film. An upload that breaks off goes on when you choose the same file again. Or put files in the folder
 `data/videos` (or `LOCAL_VIDEOS`) yourself. An anime source called **Local** is then there, under Browse → Anime. The app finds it
 the next time it connects. The nightly backups leave the videos out.

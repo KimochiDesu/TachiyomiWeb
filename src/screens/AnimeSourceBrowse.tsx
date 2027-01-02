@@ -6,9 +6,10 @@ import { MangaCard, MangaGrid } from '../components/manga';
 import { Empty, Icon, IconButton, OverflowMenu, SearchBar, Spinner, TopBar } from '../components/ui';
 import { animeId, db } from '../db';
 import { animePath, setAnimeFavorite, upsertAnime } from '../lib/anime';
+import { accountStore } from '../lib/account';
 import { errorMessage, toast } from '../lib/store';
 import { useSettings } from '../settings';
-import { animeSource, animeSourceName, type SAnime } from '../sources/anime';
+import { animeSource, animeSourceName, LOCAL_VIDEOS, type SAnime } from '../sources/anime';
 import type { Filter, FilterValues } from '../sources/types';
 
 type Mode = 'popular' | 'latest' | 'search';
@@ -18,6 +19,7 @@ export default function AnimeSourceBrowse() {
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
   const st = useSettings();
+  const { admin } = accountStore.use();
   const source = animeSource(sourceId);
   const initialQ = params.get('q') ?? '';
   const [mode, setMode] = useState<Mode>(initialQ ? 'search' : params.get('mode') === 'latest' ? 'latest' : 'popular');
@@ -105,6 +107,8 @@ export default function AnimeSourceBrowse() {
     setMode('search');
     setParams(query.trim() ? { q: query.trim() } : {}, { replace: true });
   };
+  // the server's own videos: admins add them on the Admin page
+  const addVideos = source.id === LOCAL_VIDEOS && admin ? () => nav('/more/admin#videos') : undefined;
   const displayMode = st.displayMode === 'list' ? 'comfortable' : st.displayMode;
 
   return (
@@ -155,6 +159,11 @@ export default function AnimeSourceBrowse() {
             <Icon name="filter_list" /> Filter
           </button>
         )}
+        {addVideos && (
+          <button className="chip" onClick={addVideos}>
+            <Icon name="upload_file" /> Add videos
+          </button>
+        )}
       </div>
 
       {items.length === 0 && loading && <Spinner />}
@@ -165,7 +174,7 @@ export default function AnimeSourceBrowse() {
           </button>
         </Empty>
       )}
-      {items.length === 0 && !loading && !error && <Empty message="No results found" />}
+      {items.length === 0 && !loading && !error && <Empty message={source.id === LOCAL_VIDEOS && mode !== 'search' ? (addVideos ? 'No videos yet: add some with the button above' : 'No videos on this server yet') : 'No results found'} />}
       {items.length > 0 && (
         <MangaGrid mode={displayMode} columns={st.columns}>
           {items.map((a) => {

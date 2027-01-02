@@ -453,6 +453,8 @@ const prefsPath = (sourceId: string, kind?: ExtensionKind) => `/${kind === 'anim
  * the index; a .pb one names each icon, so until its index is loaded there's none (the initials show).
  */
 export function extensionIconUrl(pkg: string) {
+  // the server's own videos (server/localvideos.mjs)
+  if (pkg === 'tachiyomiweb.local') return '/local.svg';
   const listed = repoExtension(pkg)?.iconUrl;
   if (listed) return listed;
   const origin = runnerStore.get().extensions.find((e) => e.pkg === pkg)?.repoUrl;
